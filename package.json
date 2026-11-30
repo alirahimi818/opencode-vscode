@@ -1,5 +1,5 @@
 {
-  "name": "opencode-chat",
+  "name": "opencode-vscode",
   "displayName": "OpenCode Chat",
   "description": "Chat interface for a local OpenCode server (opencode serve) with streaming, sessions, context attachments and permission approval.",
   "version": "1.0.0",

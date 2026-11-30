@@ -102,11 +102,11 @@ automatisch). Die Base-URL lautet `http://127.0.0.1:4096` (anderer Port →
 ### Aus dem Quellbaum (Entwicklung)
 
 ```bash
-git clone <repo> opencode-chat && cd opencode-chat
+git clone https://github.com/alirahimi818/opencode-vscode.git && cd opencode-vscode
 npm install
 npm run build
-npm run package            # erzeugt opencode-chat-<version>.vsix
-code --install-extension opencode-chat-<version>.vsix
+npm run package            # erzeugt opencode-vscode-<version>.vsix
+code --install-extension opencode-vscode-<version>.vsix
 ```
 
 Danach VS Code neu starten (oder „Developer: Reload Window“).
