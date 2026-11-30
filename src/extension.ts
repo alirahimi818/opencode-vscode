@@ -13,7 +13,9 @@ import * as path from "node:path";
 import { ConfigService } from "./config";
 import { LocalTitleStore } from "./chat/sessions";
 import { resolveLocale, t, type Locale } from "./i18n";
-import { ChatController, type ChatControllerActions } from "./chatController";
+import { ChatController, type ChatControllerActions, type WebviewLike } from "./chatController";
+import { runCatalogAction, sendCatalog, type CatalogDeps } from "./catalogUi";
+import type { CatalogAction } from "./protocol";
 import { DiagnosticLog } from "./diagnostics";
 import { buildAuthHeader, buildClient } from "./server/client";
 import {
@@ -75,8 +77,27 @@ export function activate(context: vscode.ExtensionContext): void {
     () => void restartServerCommand(),
     locale,
     () => void setServerPasswordCommand(),
-    context.globalState
+    context.globalState,
+    {
+      open: (what, target) => sendCatalog(catalogDeps(), what, target),
+      action: (a, t) => runCatalogAction(catalogDeps(), a, t)
+    }
   );
+
+  /** Abhängigkeiten des Verwaltungs-Modals (Skills / MCP, src/catalogUi.ts). */
+  function catalogDeps(): CatalogDeps {
+    return {
+      controller,
+      locale,
+      serverCommand: async () => (await config.get()).serverCommand
+    };
+  }
+
+  /** Befehlspalette: Seitenleiste zeigen und dort das Modal öffnen. */
+  function showCatalog(what: "skills" | "mcp"): void {
+    void vscode.commands.executeCommand("workbench.view.extension.opencodeChat");
+    controller.showCatalog(what);
+  }
   // Privates tmp-Verzeichnis der Anhänge beim Deaktivieren entfernen.
   context.subscriptions.push({ dispose: () => removeAttachmentDir() });
 
@@ -591,6 +612,8 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("opencodeChat.attachSelection", () => {
       void controller.attachSelection();
     }),
+    vscode.commands.registerCommand("opencodeChat.manageSkills", () => showCatalog("skills")),
+    vscode.commands.registerCommand("opencodeChat.manageMcp", () => showCatalog("mcp")),
     vscode.commands.registerCommand("opencodeChat.copyMessage", async () => {
       const text = controller.getLastAssistantText();
       if (!text) {
@@ -954,7 +977,11 @@ function createActions(
   restartServer: () => void | Promise<void>,
   locale: Locale,
   requestPasswordChange?: () => void | Promise<void>,
-  globalState?: vscode.Memento
+  globalState?: vscode.Memento,
+  catalog?: {
+    open: (what: "skills" | "mcp", target?: WebviewLike) => Promise<void>;
+    action: (action: CatalogAction, target?: WebviewLike) => Promise<void>;
+  }
 ): ChatControllerActions {
   return {
     copyText: async (text) => {
@@ -969,7 +996,9 @@ function createActions(
     openNewChatTab,
     restartServer,
     requestPasswordChange,
-    confirmBypassMode: () => confirmBypassMode(locale, globalState)
+    confirmBypassMode: () => confirmBypassMode(locale, globalState),
+    openCatalog: catalog?.open,
+    catalogAction: catalog?.action
   };
 }
 

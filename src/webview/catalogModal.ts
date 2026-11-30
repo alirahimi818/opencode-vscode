@@ -1,0 +1,538 @@
+/**
+ * Verwaltungs-Modal im Webview: Skills und MCP-Server in zwei Tabs –
+ * statt der QuickPick-Dialoge oben im VS-Code-Fenster. Das Modal hält nur
+ * Anzeige-Zustand; Daten kommen als `catalog`-Nachricht, Aktionen gehen als
+ * `catalogAction` (bzw. `attachSkill`) an die Extension.
+ */
+import type {
+  CatalogAction,
+  CatalogData,
+  McpServerView,
+  SkillItem,
+  WebviewToExtension
+} from "../protocol";
+import { t, type Locale } from "../i18n";
+import { el, icon, iconButton } from "./render";
+
+type Tab = "skills" | "mcp";
+type Post = (msg: WebviewToExtension) => void;
+
+/** Gleiche Regeln wie src/chat/skillTemplate.ts bzw. mcpConfig.ts (dort mit node:path). */
+const SKILL_NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+const MCP_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+
+function button(label: string, onClick: () => void, cls = ""): HTMLButtonElement {
+  const b = el("button", "cm-btn" + (cls ? " " + cls : ""), label);
+  b.type = "button";
+  b.addEventListener("click", onClick);
+  return b;
+}
+
+function field(label: string, control: HTMLElement): HTMLElement {
+  const wrap = el("label", "cm-field");
+  wrap.append(el("span", "cm-label", label), control);
+  return wrap;
+}
+
+export class CatalogModal {
+  private readonly overlay: HTMLElement;
+  private readonly dialog: HTMLElement;
+  private readonly tabButtons = new Map<Tab, HTMLButtonElement>();
+  private readonly banner: HTMLElement;
+  private readonly body: HTMLElement;
+  private tab: Tab = "skills";
+  /** Letzter Datenstand je Tab (null = lädt). */
+  private data: Record<Tab, CatalogData | null> = { skills: null, mcp: null };
+  private query = "";
+  private formOpen = false;
+  /** MCP-Server, dessen Entfernen gerade bestätigt werden muss. */
+  private confirmRemove: string | null = null;
+  private returnFocus: HTMLElement | null = null;
+
+  constructor(
+    host: HTMLElement,
+    private readonly locale: Locale,
+    private readonly post: Post
+  ) {
+    this.overlay = el("div", "cm-overlay");
+    this.overlay.hidden = true;
+    this.overlay.addEventListener("mousedown", (e) => {
+      if (e.target === this.overlay) this.close();
+    });
+    this.dialog = el("div", "cm-dialog");
+    this.dialog.setAttribute("role", "dialog");
+    this.dialog.setAttribute("aria-modal", "true");
+    this.dialog.setAttribute("aria-label", t(locale, "catalogTitle"));
+    this.dialog.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        this.close();
+      }
+    });
+
+    const head = el("div", "cm-head");
+    const tabs = el("div", "cm-tabs");
+    tabs.setAttribute("role", "tablist");
+    for (const [id, label] of [
+      ["skills", t(locale, "tabSkills")],
+      ["mcp", t(locale, "tabMcp")]
+    ] as const) {
+      const b = el("button", "cm-tab");
+      b.type = "button";
+      b.setAttribute("role", "tab");
+      b.append(icon(id === "skills" ? "sparkle" : "plug", 13), el("span", undefined, label));
+      b.addEventListener("click", () => this.open(id));
+      this.tabButtons.set(id, b);
+      tabs.appendChild(b);
+    }
+    head.append(
+      tabs,
+      iconButton("x", t(locale, "close"), () => this.close(), "cm-close")
+    );
+    this.banner = el("div", "cm-banner");
+    this.banner.setAttribute("role", "status");
+    this.body = el("div", "cm-body");
+    this.dialog.append(head, this.banner, this.body);
+    this.overlay.appendChild(this.dialog);
+    host.appendChild(this.overlay);
+  }
+
+  get isOpen(): boolean {
+    return !this.overlay.hidden;
+  }
+
+  /** Öffnet das Modal (bzw. wechselt den Tab) und fordert frische Daten an. */
+  open(tab: Tab): void {
+    if (!this.isOpen) {
+      this.returnFocus =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      this.overlay.hidden = false;
+    }
+    if (this.tab !== tab) {
+      this.formOpen = false;
+      this.query = "";
+      this.confirmRemove = null;
+    }
+    this.tab = tab;
+    this.post({ type: "openCatalog", what: tab });
+    this.render();
+    this.tabButtons.get(tab)?.focus();
+  }
+
+  close(): void {
+    if (!this.isOpen) return;
+    this.overlay.hidden = true;
+    this.formOpen = false;
+    this.confirmRemove = null;
+    this.returnFocus?.focus();
+  }
+
+  /** Neuer Datenstand von der Extension. */
+  update(data: CatalogData): void {
+    this.data[data.what] = data;
+    if (this.isOpen && data.what === this.tab) this.render();
+  }
+
+  private send(action: CatalogAction): void {
+    this.post({ type: "catalogAction", action });
+  }
+
+  // -------------------------------------------------------------------------
+
+  private render(): void {
+    for (const [id, b] of this.tabButtons) {
+      b.classList.toggle("active", id === this.tab);
+      b.setAttribute("aria-selected", String(id === this.tab));
+    }
+    const data = this.data[this.tab];
+    this.renderBanner(data);
+    // Fokus im Formular behalten, wenn die Daten (z. B. Status) neu kommen.
+    const focusedName = document.activeElement?.getAttribute("data-cm") ?? null;
+    this.body.replaceChildren(
+      this.tab === "skills" ? this.renderSkills(data) : this.renderMcp(data)
+    );
+    if (focusedName) {
+      this.body.querySelector<HTMLElement>(`[data-cm="${focusedName}"]`)?.focus();
+    }
+  }
+
+  private renderBanner(data: CatalogData | null): void {
+    this.banner.replaceChildren();
+    this.banner.className = "cm-banner";
+    if (!data) {
+      this.banner.append(el("span", "cm-spinner"), t(this.locale, "catalogLoading"));
+      this.banner.classList.add("busy");
+    } else if (data.busy) {
+      this.banner.append(el("span", "cm-spinner"), data.busy);
+      this.banner.classList.add("busy");
+    } else if (data.notice) {
+      this.banner.append(data.notice.text);
+      this.banner.classList.add(data.notice.kind);
+    }
+    this.banner.hidden = this.banner.childNodes.length === 0;
+  }
+
+  private scopeSelect(hasWorkspace: boolean, name: string): HTMLSelectElement {
+    const sel = el("select", "cm-input");
+    sel.setAttribute("data-cm", name);
+    for (const [value, label] of [
+      ["project", t(this.locale, "scopeProject")],
+      ["global", t(this.locale, "scopeGlobal")]
+    ] as const) {
+      const o = el("option", undefined, label);
+      o.value = value;
+      if (value === "project" && !hasWorkspace) o.disabled = true;
+      sel.appendChild(o);
+    }
+    sel.value = hasWorkspace ? "project" : "global";
+    return sel;
+  }
+
+  // ---------- Skills ----------
+
+  private renderSkills(data: CatalogData | null): HTMLElement {
+    const L = this.locale;
+    const root = el("div", "cm-pane");
+    const bar = el("div", "cm-toolbar");
+    const search = el("input", "cm-input cm-search");
+    search.type = "search";
+    search.placeholder = t(L, "skillSearch");
+    search.setAttribute("aria-label", t(L, "skillSearch"));
+    search.setAttribute("data-cm", "skill-search");
+    search.value = this.query;
+    search.addEventListener("input", () => {
+      this.query = search.value;
+      this.renderSkillList(list, data?.skills ?? []);
+    });
+    const add = button(
+      t(L, "skillNew"),
+      () => {
+        this.formOpen = !this.formOpen;
+        this.render();
+        this.body.querySelector<HTMLElement>('[data-cm="skill-name"]')?.focus();
+      },
+      "primary"
+    );
+    add.prepend(icon("plus", 13));
+    bar.append(search, add);
+    root.appendChild(bar);
+    if (this.formOpen && data) root.appendChild(this.skillForm(data.hasWorkspace));
+    const list = el("div", "cm-list");
+    this.renderSkillList(list, data?.skills ?? []);
+    root.appendChild(list);
+    return root;
+  }
+
+  private renderSkillList(list: HTMLElement, skills: SkillItem[]): void {
+    const L = this.locale;
+    list.replaceChildren();
+    const q = this.query.trim().toLowerCase();
+    const shown = skills.filter(
+      (s) =>
+        q.length === 0 ||
+        s.name.toLowerCase().includes(q) ||
+        (s.description ?? "").toLowerCase().includes(q)
+    );
+    if (this.data.skills && shown.length === 0) {
+      list.appendChild(el("div", "cm-empty", t(L, "skillsEmpty")));
+      return;
+    }
+    const groups: [SkillItem["scope"], string][] = [
+      ["project", t(L, "skillGroupProject")],
+      ["user", t(L, "skillGroupUser")],
+      ["builtin", t(L, "skillGroupBuiltin")]
+    ];
+    for (const [scope, label] of groups) {
+      const items = shown.filter((s) => s.scope === scope);
+      if (items.length === 0) continue;
+      list.appendChild(el("div", "cm-group", label));
+      for (const skill of items) {
+        const row = el("div", "cm-row");
+        const main = el("div", "cm-main");
+        const title = el("div", "cm-title");
+        title.append(icon("sparkle", 12), el("span", "cm-name", skill.name));
+        main.appendChild(title);
+        if (skill.description) main.appendChild(el("div", "cm-desc", skill.description));
+        const actions = el("div", "cm-actions");
+        actions.appendChild(
+          button(
+            t(L, "skillUse"),
+            () => {
+              this.post({ type: "attachSkill", skillID: skill.id });
+              this.close();
+            },
+            "primary"
+          )
+        );
+        if (skill.path && !skill.path.startsWith("skill://")) {
+          actions.appendChild(
+            iconButton("file", t(L, "skillOpenFile"), () =>
+              this.send({ kind: "openSkillFile", id: skill.id })
+            )
+          );
+        }
+        row.append(main, actions);
+        list.appendChild(row);
+      }
+    }
+  }
+
+  private skillForm(hasWorkspace: boolean): HTMLElement {
+    const L = this.locale;
+    const form = el("div", "cm-form");
+    const name = el("input", "cm-input");
+    name.placeholder = "my-skill";
+    name.setAttribute("data-cm", "skill-name");
+    const desc = el("textarea", "cm-input");
+    desc.rows = 3;
+    desc.setAttribute("data-cm", "skill-desc");
+    const scope = this.scopeSelect(hasWorkspace, "skill-scope");
+    const error = el("div", "cm-error");
+    error.hidden = true;
+    const submit = (mode: "template" | "agent"): void => {
+      const n = name.value.trim();
+      const d = desc.value.trim();
+      let msg = "";
+      if (!SKILL_NAME.test(n) || n.length > 64) msg = t(L, "skillNameInvalid");
+      else if (d.length === 0) msg = t(L, "skillDescriptionRequired");
+      error.textContent = msg;
+      error.hidden = msg.length === 0;
+      if (msg) return;
+      this.send({
+        kind: "createSkill",
+        name: n,
+        description: d,
+        scope: scope.value === "global" ? "global" : "project",
+        mode
+      });
+      this.formOpen = false;
+      // Der Agent-Prompt landet im Eingabefeld – Modal dafür schließen.
+      if (mode === "agent") this.close();
+      else this.render();
+    };
+    const buttons = el("div", "cm-form-actions");
+    buttons.append(
+      button(t(L, "skillModeAgent"), () => submit("agent"), "primary"),
+      button(t(L, "skillModeTemplate"), () => submit("template")),
+      button(
+        t(L, "cancel"),
+        () => {
+          this.formOpen = false;
+          this.render();
+        },
+        "ghost"
+      )
+    );
+    form.append(
+      field(t(L, "skillNameLabel"), name),
+      field(t(L, "skillDescLabel"), desc),
+      field(t(L, "scopeLabel"), scope),
+      error,
+      buttons
+    );
+    return form;
+  }
+
+  // ---------- MCP ----------
+
+  private renderMcp(data: CatalogData | null): HTMLElement {
+    const L = this.locale;
+    const root = el("div", "cm-pane");
+    const bar = el("div", "cm-toolbar");
+    bar.appendChild(el("div", "cm-hint", t(L, "mcpHint")));
+    const add = button(
+      t(L, "mcpAddServer"),
+      () => {
+        this.formOpen = !this.formOpen;
+        this.render();
+      },
+      "primary"
+    );
+    add.prepend(icon("plus", 13));
+    bar.appendChild(add);
+    root.appendChild(bar);
+    if (this.formOpen && data) root.appendChild(this.mcpForm(data));
+    const list = el("div", "cm-list");
+    const servers = data?.mcp ?? [];
+    if (data && servers.length === 0) list.appendChild(el("div", "cm-empty", t(L, "mcpNoneYet")));
+    for (const s of servers) list.appendChild(this.mcpRow(s, Boolean(data?.busy)));
+    root.appendChild(list);
+    return root;
+  }
+
+  private statusLabel(status: McpServerView["status"]): string {
+    const L = this.locale;
+    switch (status) {
+      case "connected":
+        return t(L, "mcpStatusConnected");
+      case "failed":
+        return t(L, "mcpStatusFailed");
+      case "needs_auth":
+        return t(L, "mcpStatusNeedsAuth");
+      case "disabled":
+        return t(L, "mcpStatusDisabled");
+      case "pending":
+        return t(L, "mcpStatusPending");
+      default:
+        return t(L, "mcpStatusUnknown");
+    }
+  }
+
+  private mcpRow(s: McpServerView, busy: boolean): HTMLElement {
+    const L = this.locale;
+    const row = el("div", "cm-row");
+    const main = el("div", "cm-main");
+    const title = el("div", "cm-title");
+    title.append(
+      el("span", `cm-dot ${s.status}`),
+      el("span", "cm-name", s.name),
+      el("span", `cm-status ${s.status}`, this.statusLabel(s.status))
+    );
+    if (s.scope) {
+      title.appendChild(
+        el("span", "cm-badge", t(L, s.scope === "project" ? "scopeProject" : "scopeGlobal"))
+      );
+    }
+    main.appendChild(title);
+    if (s.error) main.appendChild(el("div", "cm-desc cm-err-text", s.error));
+    const actions = el("div", "cm-actions");
+    const op = (o: Extract<CatalogAction, { kind: "mcp" }>["op"]): void =>
+      this.send({ kind: "mcp", name: s.name, op: o });
+    if (this.confirmRemove === s.name) {
+      actions.append(
+        button(
+          t(L, "mcpRemoveConfirmShort"),
+          () => {
+            this.confirmRemove = null;
+            op("remove");
+          },
+          "danger"
+        ),
+        button(
+          t(L, "cancel"),
+          () => {
+            this.confirmRemove = null;
+            this.render();
+          },
+          "ghost"
+        )
+      );
+    } else {
+      if (s.status === "needs_auth")
+        actions.appendChild(button(t(L, "mcpAuth"), () => op("auth"), "primary"));
+      if (s.status === "connected") {
+        actions.appendChild(button(t(L, "mcpDisconnect"), () => op("disconnect")));
+      } else if (!s.disabled) {
+        actions.appendChild(button(t(L, "mcpConnect"), () => op("connect")));
+      }
+      if (s.scope) {
+        actions.appendChild(
+          s.disabled
+            ? button(t(L, "mcpEnableShort"), () => op("enable"))
+            : button(t(L, "mcpDisableShort"), () => op("disable"))
+        );
+        actions.append(
+          iconButton("file", t(L, "mcpOpenConfig"), () => op("openConfig")),
+          iconButton("x", t(L, "mcpRemove"), () => {
+            this.confirmRemove = s.name;
+            this.render();
+          })
+        );
+      }
+    }
+    if (busy) for (const b of Array.from(actions.querySelectorAll("button"))) b.disabled = true;
+    row.append(main, actions);
+    return row;
+  }
+
+  private mcpForm(data: CatalogData): HTMLElement {
+    const L = this.locale;
+    const form = el("div", "cm-form");
+    const kind = el("select", "cm-input");
+    kind.setAttribute("data-cm", "mcp-kind");
+    const presets = data.presets ?? [];
+    const presetLabel = (id: string): string =>
+      id === "playwright"
+        ? `Playwright – ${t(L, "mcpPresetPlaywright")}`
+        : id === "context7"
+          ? `Context7 – ${t(L, "mcpPresetContext7")}`
+          : id;
+    for (const [value, label] of [
+      ...presets.map((p) => [p, presetLabel(p)] as const),
+      ["local", t(L, "mcpCustomLocal")] as const,
+      ["remote", t(L, "mcpCustomRemote")] as const
+    ]) {
+      const o = el("option", undefined, label);
+      o.value = value;
+      kind.appendChild(o);
+    }
+    const name = el("input", "cm-input");
+    name.setAttribute("data-cm", "mcp-name");
+    const command = el("input", "cm-input");
+    command.placeholder = "npx -y @modelcontextprotocol/server-filesystem /path";
+    command.setAttribute("data-cm", "mcp-command");
+    const url = el("input", "cm-input");
+    url.placeholder = "https://example.com/mcp";
+    url.setAttribute("data-cm", "mcp-url");
+    const commandField = field(t(L, "mcpCommandPrompt"), command);
+    const urlField = field(t(L, "mcpUrlPrompt"), url);
+    const scope = this.scopeSelect(data.hasWorkspace, "mcp-scope");
+    const error = el("div", "cm-error");
+    error.hidden = true;
+    const sync = (): void => {
+      commandField.hidden = kind.value !== "local";
+      urlField.hidden = kind.value !== "remote";
+      if (presets.includes(kind.value)) name.value = kind.value;
+      else if (presets.includes(name.value)) name.value = "";
+    };
+    kind.addEventListener("change", sync);
+    sync();
+    const submit = (): void => {
+      const n = name.value.trim();
+      let msg = "";
+      if (!MCP_NAME.test(n)) msg = t(L, "mcpNameInvalid");
+      else if (kind.value === "local" && command.value.trim().length === 0) {
+        msg = t(L, "mcpCommandRequired");
+      } else if (kind.value === "remote" && !/^https?:\/\/\S+$/.test(url.value.trim())) {
+        msg = t(L, "mcpUrlInvalid");
+      }
+      error.textContent = msg;
+      error.hidden = msg.length === 0;
+      if (msg) return;
+      const action: Extract<CatalogAction, { kind: "addMcp" }> = {
+        kind: "addMcp",
+        name: n,
+        scope: scope.value === "global" ? "global" : "project"
+      };
+      if (kind.value === "local") action.command = command.value.trim();
+      else if (kind.value === "remote") action.url = url.value.trim();
+      else action.preset = kind.value;
+      this.send(action);
+      this.formOpen = false;
+      this.render();
+    };
+    const buttons = el("div", "cm-form-actions");
+    buttons.append(
+      button(t(L, "mcpAddButton"), submit, "primary"),
+      button(
+        t(L, "cancel"),
+        () => {
+          this.formOpen = false;
+          this.render();
+        },
+        "ghost"
+      )
+    );
+    form.append(
+      field(t(L, "mcpTypeLabel"), kind),
+      field(t(L, "mcpNamePrompt"), name),
+      commandField,
+      urlField,
+      field(t(L, "scopeLabel"), scope),
+      error,
+      buttons
+    );
+    return form;
+  }
+}

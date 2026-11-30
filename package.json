@@ -3,7 +3,7 @@
   "displayName": "OpenCode Local Chat",
   "icon": "media/icon.png",
   "description": "Chat interface for a local OpenCode server (opencode serve) with streaming, sessions, context attachments and permission approval.",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "publisher": "twos",
   "license": "MIT",
   "repository": {
@@ -127,6 +127,14 @@
       {
         "command": "opencodeChat.openCodeFile",
         "title": "%cmdOpenCodeFile%"
+      },
+      {
+        "command": "opencodeChat.manageSkills",
+        "title": "%cmdManageSkills%"
+      },
+      {
+        "command": "opencodeChat.manageMcp",
+        "title": "%cmdManageMcp%"
       }
     ],
     "keybindings": [
@@ -214,6 +222,7 @@
     "@opencode-ai/sdk": "1.19.6",
     "dompurify": "^3.2.6",
     "highlight.js": "^11.11.1",
+    "jsonc-parser": "3.3.1",
     "marked": "^15.0.12"
   },
   "devDependencies": {

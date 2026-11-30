@@ -33,7 +33,71 @@ export interface CommandItem {
   description?: string;
 }
 
-export type AttachmentKind = "file" | "selection" | "workspace" | "image";
+/**
+ * Ein Skill des OpenCode-Servers (`GET /api/skill`, Server 2.3.x).
+ * scope: Herkunft – "project" (im Workspace), "user" (Home-Verzeichnis,
+ * z. B. ~/.claude/skills) oder "builtin" (`skill://…`, im Server enthalten).
+ */
+export interface SkillItem {
+  id: string;
+  name: string;
+  description?: string;
+  scope: "project" | "user" | "builtin";
+  /** Absoluter Pfad der SKILL.md (bei builtin `skill://…`). */
+  path?: string;
+}
+
+/** Ein MCP-Server, wie ihn das Verwaltungs-Modal anzeigt. */
+export interface McpServerView {
+  name: string;
+  status: "connected" | "pending" | "disabled" | "failed" | "needs_auth" | "unknown";
+  error?: string;
+  /** Wo der Server eingetragen ist (fehlt = nicht in einer bekannten Datei). */
+  scope?: "project" | "global";
+  /** Dauerhaft deaktiviert (laut Konfigurationsdatei). */
+  disabled?: boolean;
+}
+
+/** Inhalt des Verwaltungs-Modals (Skills bzw. MCP). */
+export interface CatalogData {
+  what: "skills" | "mcp";
+  skills?: SkillItem[];
+  mcp?: McpServerView[];
+  /** IDs der MCP-Vorlagen (z. B. "playwright"). */
+  presets?: string[];
+  /** Ein Workspace ist offen (Projekt-Scope wählbar). */
+  hasWorkspace: boolean;
+  /** Laufende Aktion (Text) – das Modal zeigt einen Fortschrittshinweis. */
+  busy?: string;
+  notice?: { text: string; kind: "info" | "error" };
+}
+
+/** Aktionen aus dem Verwaltungs-Modal. */
+export type CatalogAction =
+  | { kind: "openSkillFile"; id: string }
+  | {
+      kind: "createSkill";
+      name: string;
+      description: string;
+      scope: "project" | "global";
+      mode: "template" | "agent";
+    }
+  | {
+      kind: "mcp";
+      name: string;
+      op: "connect" | "disconnect" | "enable" | "disable" | "remove" | "auth" | "openConfig";
+    }
+  | {
+      kind: "addMcp";
+      name: string;
+      scope: "project" | "global";
+      /** Vorlage (z. B. "playwright") oder eigener Befehl/URL. */
+      preset?: string;
+      command?: string;
+      url?: string;
+    };
+
+export type AttachmentKind = "file" | "selection" | "workspace" | "image" | "skill";
 
 export interface AttachmentRef {
   id: string;
@@ -47,6 +111,8 @@ export interface AttachmentRef {
   description?: string;
   /** Bildinhalt als data-URL (nur kind "image"). */
   dataUrl?: string;
+  /** Skill-ID (nur kind "skill") – geht als `skills: [{ id }]` an den Prompt. */
+  skillID?: string;
 }
 
 /** Eine lokal (am Rechner der Webview) gewählte Datei als data-URL. */
@@ -229,6 +295,9 @@ export type WebviewToExtension =
     }
   | { type: "openInEditor"; sessionID?: string }
   | { type: "removeAttachment"; id: string }
+  | { type: "attachSkill"; skillID: string }
+  | { type: "openCatalog"; what: "skills" | "mcp" }
+  | { type: "catalogAction"; action: CatalogAction }
   | { type: "approvePermission"; sessionID: string; requestID: string; reply: PermissionReply }
   | { type: "answerQuestion"; sessionID: string; requestID: string; answers: string[][] }
   | { type: "reconnect" }
@@ -283,7 +352,11 @@ export type ExtensionToWebview =
   | { type: "attachments"; sessionID: string; attachments: AttachmentRef[] }
   | { type: "modelChanged"; model: ModelRef | null; models: ModelChoice[] }
   | { type: "commands"; commands: CommandItem[] }
+  | { type: "skills"; skills: SkillItem[] }
+  | { type: "catalog"; data: CatalogData }
+  | { type: "showCatalog"; what: "skills" | "mcp" }
   | { type: "focusInput" }
+  | { type: "setInput"; text: string }
   | { type: "chatTabs"; tabs: PanelTabInfo[]; activeId: string }
   | { type: "toast"; text: string; kind: "info" | "error" };
 
@@ -318,6 +391,7 @@ function isAttachmentRef(x: unknown): x is AttachmentRef {
   if (x.kind === "image") {
     return typeof x.dataUrl === "string" && x.dataUrl.startsWith("data:");
   }
+  if (x.kind === "skill") return isNonEmptyString(x.skillID);
   return x.kind === "file" || x.kind === "selection" || x.kind === "workspace";
 }
 
@@ -366,6 +440,12 @@ export function isWebviewMessage(x: unknown): x is WebviewToExtension {
       );
     case "runCommand":
       return isNonEmptyString(x.name) && (x.text === undefined || typeof x.text === "string");
+    case "attachSkill":
+      return isNonEmptyString(x.skillID);
+    case "openCatalog":
+      return x.what === "skills" || x.what === "mcp";
+    case "catalogAction":
+      return isCatalogAction(x.action);
     case "editResend":
       return typeof x.text === "string";
     case "selectModel":
@@ -425,6 +505,108 @@ function isChatUsage(x: unknown): x is ChatUsage {
     x.sessionTokens >= 0 &&
     typeof x.sessionCost === "number" &&
     x.sessionCost >= 0
+  );
+}
+
+const MCP_OPS: ReadonlySet<string> = new Set([
+  "connect",
+  "disconnect",
+  "enable",
+  "disable",
+  "remove",
+  "auth",
+  "openConfig"
+]);
+
+const MCP_STATUS: ReadonlySet<string> = new Set([
+  "connected",
+  "pending",
+  "disabled",
+  "failed",
+  "needs_auth",
+  "unknown"
+]);
+
+function isScope(x: unknown): x is "project" | "global" {
+  return x === "project" || x === "global";
+}
+
+function isOptString(x: unknown): boolean {
+  return x === undefined || typeof x === "string";
+}
+
+function isCatalogAction(x: unknown): x is CatalogAction {
+  if (!isRecord(x)) return false;
+  switch (x.kind) {
+    case "openSkillFile":
+      return isNonEmptyString(x.id);
+    case "createSkill":
+      return (
+        isNonEmptyString(x.name) &&
+        isNonEmptyString(x.description) &&
+        isScope(x.scope) &&
+        (x.mode === "template" || x.mode === "agent")
+      );
+    case "mcp":
+      return isNonEmptyString(x.name) && typeof x.op === "string" && MCP_OPS.has(x.op);
+    case "addMcp":
+      return (
+        isNonEmptyString(x.name) &&
+        isScope(x.scope) &&
+        isOptString(x.preset) &&
+        isOptString(x.command) &&
+        isOptString(x.url) &&
+        (isNonEmptyString(x.preset) || isNonEmptyString(x.command) || isNonEmptyString(x.url))
+      );
+    default:
+      return false;
+  }
+}
+
+function isMcpServerView(x: unknown): x is McpServerView {
+  return (
+    isRecord(x) &&
+    isNonEmptyString(x.name) &&
+    typeof x.status === "string" &&
+    MCP_STATUS.has(x.status) &&
+    isOptString(x.error) &&
+    (x.scope === undefined || isScope(x.scope)) &&
+    (x.disabled === undefined || typeof x.disabled === "boolean")
+  );
+}
+
+function isCatalogData(x: unknown): x is CatalogData {
+  if (!isRecord(x) || (x.what !== "skills" && x.what !== "mcp")) return false;
+  if (typeof x.hasWorkspace !== "boolean" || !isOptString(x.busy)) return false;
+  if (x.skills !== undefined && !(Array.isArray(x.skills) && x.skills.every(isSkillItem))) {
+    return false;
+  }
+  if (x.mcp !== undefined && !(Array.isArray(x.mcp) && x.mcp.every(isMcpServerView))) {
+    return false;
+  }
+  if (
+    x.presets !== undefined &&
+    !(Array.isArray(x.presets) && x.presets.every((p) => typeof p === "string"))
+  ) {
+    return false;
+  }
+  if (x.notice !== undefined) {
+    const n = x.notice;
+    if (!isRecord(n) || typeof n.text !== "string" || (n.kind !== "info" && n.kind !== "error")) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function isSkillItem(x: unknown): x is SkillItem {
+  return (
+    isRecord(x) &&
+    isNonEmptyString(x.id) &&
+    isNonEmptyString(x.name) &&
+    (x.description === undefined || typeof x.description === "string") &&
+    (x.scope === "project" || x.scope === "user" || x.scope === "builtin") &&
+    (x.path === undefined || typeof x.path === "string")
   );
 }
 
@@ -515,8 +697,16 @@ export function isExtensionMessage(x: unknown): x is ExtensionToWebview {
       );
     case "commands":
       return Array.isArray(x.commands) && x.commands.every(isCommandItem);
+    case "skills":
+      return Array.isArray(x.skills) && x.skills.every(isSkillItem);
+    case "catalog":
+      return isCatalogData(x.data);
+    case "showCatalog":
+      return x.what === "skills" || x.what === "mcp";
     case "focusInput":
       return Object.keys(x).length === 1;
+    case "setInput":
+      return typeof x.text === "string";
     case "chatTabs":
       return (
         isNonEmptyString(x.activeId) &&

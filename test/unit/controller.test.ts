@@ -206,6 +206,7 @@ interface Harness {
   messages: ReturnType<typeof vi.fn>;
   /** Fetch-Aufrufe an die Form-Endpunkte (Server 2.3.2), separat vom prompt. */
   formFetch: ReturnType<typeof vi.fn>;
+  catalog: ReturnType<typeof vi.fn>;
   modelList: ReturnType<typeof vi.fn>;
   commandList: ReturnType<typeof vi.fn>;
   agentList: ReturnType<typeof vi.fn>;
@@ -255,8 +256,31 @@ function makeHarness(options: { includeWorkspace?: boolean } = {}): Harness {
         { status: 200, headers: { "Content-Type": "application/json" } }
       )
   );
+  // Katalog-Endpunkte (Server 2.3.x, direkter fetch): Skills und MCP.
+  const catalog = vi.fn(async (url: string, _init?: RequestInit) => {
+    const data = /\/api\/skill/.test(url)
+      ? [
+          {
+            id: "review-pr",
+            name: "review-pr",
+            description: "PRs reviewen",
+            path: "/w/proj/.opencode/skills/review-pr/SKILL.md",
+            content: "x"
+          },
+          { id: "opencode", name: "OpenCode", path: "skill://opencode/SKILL.md", content: "x" }
+        ]
+      : /\/api\/mcp/.test(url)
+        ? [{ name: "playwright", status: { status: "connected" } }]
+        : null;
+    if (data === null) return new Response(null, { status: 204 });
+    return new Response(JSON.stringify({ location: { directory: "/w/proj" }, data }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" }
+    });
+  });
   vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
     const url = String(input);
+    if (/\/api\/(skill|mcp)|\/api\/experimental\/mcp\//.test(url)) return catalog(url, init);
     if (/\/form(\/|$)/.test(url)) return formFetch(input, init);
     if (/\/compact(\/|$)/.test(url)) return compact(input, init);
     // createSession geht per direktem fetch (das SDK löscht leere
@@ -357,6 +381,7 @@ function makeHarness(options: { includeWorkspace?: boolean } = {}): Harness {
     questionList,
     messages,
     formFetch,
+    catalog,
     modelList,
     commandList,
     agentList,
@@ -2412,5 +2437,85 @@ describe("ChatController: Auto-Anhänge (Editor-Kontext)", () => {
 
     // Die Auto-Chips sind im Composer wieder da (Erkennung läuft weiter).
     expect(attOf(wv).map((a) => a.id)).toEqual([fileRef.id, selRef.id]);
+  });
+});
+
+describe("ChatController: Skills und MCP", () => {
+  it("lädt Skills beim Verbinden (mit Location) und schickt sie an das Webview", async () => {
+    const h = makeHarness();
+    const c = makeController(h);
+    const wv = makeWebview();
+    c.controller.registerWebview(wv.wv);
+    await connect(c);
+    await settle();
+    const url = String((h.catalog.mock.calls[0] as [string])[0]);
+    expect(url).toContain("/api/skill?location%5Bdirectory%5D=");
+    const msg = wv.last("skills");
+    expect(msg && msg.type === "skills" ? msg.skills.map((s) => [s.id, s.scope]) : []).toEqual([
+      ["opencode", "builtin"],
+      ["review-pr", "project"]
+    ]);
+  });
+
+  it("attachSkill legt einen Skill-Chip an; Senden schickt skills[{id}] mit", async () => {
+    const h = makeHarness();
+    const c = makeController(h);
+    const wv = makeWebview();
+    c.controller.registerWebview(wv.wv);
+    await connect(c);
+    await settle();
+    wv.send({ type: "attachSkill", skillID: "review-pr" });
+    await settle();
+    const att = wv.last("attachments");
+    const chips = att && att.type === "attachments" ? att.attachments : [];
+    expect(chips).toEqual([
+      { id: "skill:review-pr", kind: "skill", label: "review-pr", skillID: "review-pr" }
+    ]);
+    await c.controller.send("Bitte reviewen", chips, wv.wv);
+    expect(promptBodyOf(h.prompt)).toMatchObject({
+      text: "Bitte reviewen",
+      skills: [{ id: "review-pr" }]
+    });
+  });
+
+  it("listMcp liefert den Server-Status; openCatalog delegiert an die Aktion", async () => {
+    const h = makeHarness();
+    const openCatalog = vi.fn();
+    h.actions.openCatalog = openCatalog;
+    const c = makeController(h);
+    const wv = makeWebview();
+    c.controller.registerWebview(wv.wv);
+    await connect(c);
+    expect(await c.controller.listMcp()).toEqual([{ name: "playwright", status: "connected" }]);
+    await c.controller.setMcpConnected("playwright", false);
+    const last = h.catalog.mock.calls.at(-1) as [string, RequestInit];
+    expect(last[0]).toContain("/api/experimental/mcp/playwright/disconnect");
+    expect(last[1].method).toBe("POST");
+    wv.send({ type: "openCatalog", what: "mcp" });
+    await settle();
+    expect(openCatalog).toHaveBeenCalledWith("mcp", wv.wv);
+  });
+});
+
+describe("ChatController: leere Sessions", () => {
+  it("blendet nie beantwortete Sessions ohne Titel aus – außer die eigene", async () => {
+    const h = makeHarness();
+    h.list.mockResolvedValue(
+      ok({
+        data: [
+          sessionInfo({ id: "ses_voll", title: "Echt", cost: 0.1 }),
+          sessionInfo({ id: "ses_leer", title: undefined }),
+          // Frisch per Senden angelegt: noch ohne Titel und Tokens.
+          sessionInfo({ id: "ses_new", title: undefined })
+        ]
+      })
+    );
+    const c = makeController(h);
+    const wv = await sendInConnected(c);
+    await c.controller.reconnect();
+    await settle();
+    const sl = wv.last("sessionList");
+    const ids = sl && sl.type === "sessionList" ? sl.sessions.map((x) => x.id) : [];
+    expect(ids).toEqual(["ses_voll", "ses_new"]);
   });
 });

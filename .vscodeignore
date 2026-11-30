@@ -15,3 +15,7 @@ PLAN.md
 *.vsix
 **/*.map
 .github/**
+AGENTS.md
+opencode.json
+.playwright-mcp/**
+ui-*.png

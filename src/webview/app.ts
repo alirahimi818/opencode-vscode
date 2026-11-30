@@ -17,9 +17,17 @@ import type {
   PermissionCard,
   QuestionCard,
   SessionSummary,
+  SkillItem,
   WebviewToExtension
 } from "../protocol";
+
+/** Eintrag des "/"-Menüs: Server-Befehl, Skill oder Verwaltungs-Aktion. */
+type SlashEntry =
+  | { kind: "command"; name: string; description?: string }
+  | { kind: "skill"; name: string; id: string; description?: string }
+  | { kind: "manageSkills"; name: string };
 import { isExtensionMessage } from "../protocol";
+import { CatalogModal } from "./catalogModal";
 import { usageFor } from "../usage";
 import { PERMISSION_MODES, type PermissionMode } from "../chat/permissionMode";
 import { t, type Locale } from "../i18n";
@@ -71,6 +79,8 @@ interface WebviewState {
   agent?: string;
   /** Verfügbare Slash-Befehle des Servers (Befehlsmenü der Eingabe). */
   commands: CommandItem[];
+  /** Skills des Servers (im "/"-Menü, Auswahl hängt einen Skill-Chip an). */
+  skills: SkillItem[];
   busy: boolean;
   loading: boolean;
   messages: ChatMessageView[];
@@ -123,6 +133,7 @@ export class ChatApp {
     models: [],
     permissionMode: "ask",
     commands: [],
+    skills: [],
     busy: false,
     loading: true,
     messages: [],
@@ -136,6 +147,15 @@ export class ChatApp {
   };
 
   private root: HTMLElement | null = null;
+  /** "/"-Button der Aktionszeile (zählt beim Outside-Klick zum Menü). */
+  private slashBtn!: HTMLButtonElement;
+  /**
+   * Ein gemeinsamer mousedown-Listener schließt "/"-Menü und Chat-Liste,
+   * sobald außerhalb geklickt wird.
+   */
+  private outsidePointer: ((e: MouseEvent) => void) | null = null;
+  /** Verwaltungs-Modal für Skills und MCP-Server. */
+  private catalog: CatalogModal | null = null;
   private headerStatus!: HTMLElement;
   private headerTitle!: HTMLElement;
   /** Modell-Pill in der Composer-Zeile; öffnet das Modell-Menü (Dropdown). */
@@ -224,6 +244,9 @@ export class ChatApp {
   start(root: HTMLElement): void {
     this.root = root;
     this.buildDom();
+    this.catalog = new CatalogModal(root, this.locale, (m) => this.post(m));
+    this.outsidePointer = (e: MouseEvent) => this.onOutsidePointer(e);
+    document.addEventListener("mousedown", this.outsidePointer, true);
     this.installErrorBridge();
     this.api.onDidReceiveMessage((raw) => this.onMessage(raw));
     this.renderAll();
@@ -253,6 +276,10 @@ export class ChatApp {
 
   dispose(): void {
     this.disposed = true;
+    if (this.outsidePointer) {
+      document.removeEventListener("mousedown", this.outsidePointer, true);
+      this.outsidePointer = null;
+    }
     if (this.searchTimer) clearTimeout(this.searchTimer);
     if (this.settingsOutsideClick) {
       document.removeEventListener("click", this.settingsOutsideClick);
@@ -470,9 +497,8 @@ export class ChatApp {
     // "/"-Button: öffnet das Befehlsmenü, ohne tippen zu müssen
     // (gleiches Verhalten wie ein "/" am Anfang des Feldes); zweiter
     // Klick schließt es.
-    composerActions.appendChild(
-      iconButton("slash", t(this.locale, "openCommands"), () => this.openSlashMenu())
-    );
+    this.slashBtn = iconButton("slash", t(this.locale, "openCommands"), () => this.openSlashMenu());
+    composerActions.appendChild(this.slashBtn);
     composerActions.appendChild(this.modelPill);
     composerActions.appendChild(this.modePill);
     // Ring-Gauge hinter den Pills (am Rand stabil – der Stop-Button
@@ -545,12 +571,21 @@ export class ChatApp {
       row.appendChild(text);
       row.addEventListener("click", () => {
         this.closeSettingsMenu();
-        action();
+        // Erst fokussieren, dann handeln: ein geöffnetes Modal behält den
+        // Fokus und kehrt beim Schließen zum Einstellungs-Button zurück.
         this.settingsBtn.focus();
+        action();
       });
       return row;
     };
     this.settingsMenu.append(
+      item("sparkle", t(this.locale, "tabSkills"), t(this.locale, "settingsSkillsDesc"), () =>
+        this.catalog?.open("skills")
+      ),
+      item("plug", t(this.locale, "tabMcp"), t(this.locale, "settingsMcpDesc"), () =>
+        this.catalog?.open("mcp")
+      ),
+      el("div", "settings-sep"),
       item(
         "refresh",
         t(this.locale, "settingsRestartTitle"),
@@ -631,7 +666,7 @@ export class ChatApp {
           e.preventDefault();
           const active = matches[this.slashIndex];
           if (this.slashIndex >= 0 && active) {
-            this.applySlashCommand(active.name);
+            this.applySlashEntry(active);
             return;
           }
           // Kein aktiver Eintrag: Enter sendet normal weiter.
@@ -697,14 +732,30 @@ export class ChatApp {
    * Filter; passt kein Befehl, werden alle angezeigt statt das Menü zu
    * schließen.
    */
-  private slashMatches(): CommandItem[] {
+  private slashMatches(): SlashEntry[] {
     const value = this.input.value;
     const m = /^\/(\S*)$/.exec(value);
     if (!m && !this.slashForced) return [];
     const q = (m ? (m[1] ?? "") : value.replace(/^\//, "").trim()).toLowerCase();
-    const filtered = this.state.commands.filter((c) => c.name.toLowerCase().startsWith(q));
-    if (filtered.length === 0 && this.slashForced) return this.state.commands.slice(0, 12);
-    return filtered.slice(0, 12);
+    const all: SlashEntry[] = [
+      ...this.state.commands.map((c): SlashEntry => ({ kind: "command", ...c })),
+      ...this.state.skills.map((sk): SlashEntry => ({
+        kind: "skill",
+        name: sk.name,
+        id: sk.id,
+        description: sk.description
+      }))
+    ];
+    let filtered = all.filter(
+      (e) =>
+        e.name.toLowerCase().startsWith(q) ||
+        (e.kind === "skill" && e.id.toLowerCase().startsWith(q))
+    );
+    if (filtered.length === 0 && this.slashForced) filtered = all;
+    // Verwaltung als letzter Eintrag des ungefilterten Menüs.
+    if (q.length > 0) return filtered.slice(0, 40);
+    const manage: SlashEntry = { kind: "manageSkills", name: t(this.locale, "manageSkills") };
+    return [...filtered.slice(0, 40), manage];
   }
 
   /**
@@ -734,16 +785,49 @@ export class ChatApp {
     for (let i = 0; i < matches.length; i++) {
       const c = matches[i];
       if (!c) continue;
-      const item = el("div", "slash-item" + (i === this.slashIndex ? " active" : ""));
-      item.appendChild(el("span", "slash-name", "/" + c.name));
-      if (c.description) item.appendChild(el("span", "slash-desc", c.description));
+      const item = el(
+        "div",
+        `slash-item slash-${c.kind}` + (i === this.slashIndex ? " active" : "")
+      );
+      const head = el("span", "slash-head");
+      if (c.kind === "manageSkills") {
+        head.appendChild(icon("gear", 12));
+        head.appendChild(el("span", "slash-name", c.name));
+      } else {
+        if (c.kind === "skill") head.appendChild(icon("sparkle", 12));
+        head.appendChild(el("span", "slash-name", "/" + c.name));
+        if (c.kind === "skill")
+          head.appendChild(el("span", "slash-badge", t(this.locale, "skillBadge")));
+      }
+      item.appendChild(head);
+      if (c.kind !== "manageSkills" && c.description) {
+        item.appendChild(el("span", "slash-desc", c.description));
+      }
       item.addEventListener("mousedown", (e) => {
         e.preventDefault(); // Fokus im Textfeld behalten
-        this.applySlashCommand(c.name);
+        this.applySlashEntry(c);
       });
       this.slashMenu.appendChild(item);
     }
     this.slashMenu.hidden = false;
+  }
+
+  /**
+   * Führt einen Menü-Eintrag aus: Befehl → `/name ` ins Feld; Skill →
+   * Skill-Chip anhängen (der getippte `/filter` wird entfernt);
+   * Verwaltung → Skill-Verwaltung im Extension Host öffnen.
+   */
+  private applySlashEntry(entry: SlashEntry): void {
+    if (entry.kind === "command") {
+      this.applySlashCommand(entry.name);
+      return;
+    }
+    if (/^\/\S*$/.test(this.input.value)) this.input.value = "";
+    this.closeSlashMenu();
+    this.autogrow();
+    this.input.focus();
+    if (entry.kind === "skill") this.post({ type: "attachSkill", skillID: entry.id });
+    else this.catalog?.open("skills");
   }
 
   /** Füllt das Feld mit `/name ` und schließt das Menü. */
@@ -1227,6 +1311,24 @@ export class ChatApp {
     }, 200);
   }
 
+  /**
+   * Klick außerhalb: "/"-Menü (zählt Eingabefeld und "/"-Button mit) und
+   * Chat-Liste (zählt den Listen-Button mit) schließen.
+   */
+  private onOutsidePointer(e: MouseEvent): void {
+    if (this.disposed) return;
+    const node = e.target as Node | null;
+    if (!node) return;
+    const inside = (...els: (Element | undefined)[]): boolean =>
+      els.some((x) => x !== undefined && x.contains(node));
+    if (!this.slashMenu.hidden && !inside(this.slashMenu, this.input, this.slashBtn)) {
+      this.closeSlashMenu();
+    }
+    if (!this.sessionPanel.hidden && !inside(this.sessionPanel, this.sessionsToggle)) {
+      this.closeSessions();
+    }
+  }
+
   private toggleSessions(): void {
     const open = this.sessionPanel.hidden;
     if (open) {
@@ -1304,6 +1406,22 @@ export class ChatApp {
       case "commands":
         this.state.commands = raw.commands;
         if (!this.slashMenu.hidden) this.updateSlashMenu();
+        break;
+      case "skills":
+        this.state.skills = raw.skills;
+        if (!this.slashMenu.hidden) this.updateSlashMenu();
+        break;
+      case "catalog":
+        this.catalog?.update(raw.data);
+        break;
+      case "showCatalog":
+        this.catalog?.open(raw.what);
+        break;
+      case "setInput":
+        this.input.value = raw.text;
+        this.autogrow();
+        this.updateComposerDirection();
+        this.input.focus();
         break;
       case "messageAdded":
         if (raw.sessionID !== this.key()) break;
@@ -2463,7 +2581,9 @@ export class ChatApp {
               ? "type"
               : a.kind === "image"
                 ? "image"
-                : "folder",
+                : a.kind === "skill"
+                  ? "sparkle"
+                  : "folder",
           12
         )
       );

@@ -193,8 +193,14 @@ describe("toChatEvent: Katalog-Benachrichtigungen (agent/model/command.updated)"
     expect(r).toEqual({ kind: "catalogChanged", what: "commands" });
   });
 
-  it("ignoriert andere *-updated-Events (z. B. skill.updated) weiterhin", () => {
-    expect(toChatEvent(ev("skill.updated", {}))).toBeNull();
+  it("skill.updated → Skill-Katalog neu laden", () => {
+    expect(toChatEvent(ev("skill.updated", {}))).toEqual({
+      kind: "catalogChanged",
+      what: "skills"
+    });
+  });
+
+  it("ignoriert andere *-updated-Events (z. B. provider.updated) weiterhin", () => {
     expect(toChatEvent(ev("provider.updated", {}))).toBeNull();
   });
 });

@@ -4,6 +4,53 @@ Alle nennenswerten Änderungen an diesem Projekt werden in dieser Datei
 dokumentiert. Das Format folgt [Keep a Changelog](https://keepachangelog.com/de/1.1.0/),
 die Versionierung folgt [SemVer](https://semver.org/lang/de/).
 
+## [1.2.0] – 2026-11-30
+
+### Hinzugefügt
+
+- **Skills im Chat:** Das `/`-Menü listet neben den Befehlen alle Skills
+  des Servers (Projekt, persönlich – inkl. `~/.claude/skills` – und
+  eingebaut) mit „Skill“-Badge. Die Auswahl hängt einen Skill-Chip an,
+  der mit der nächsten Nachricht als `skills: [{ id }]` gesendet wird.
+  Die Liste aktualisiert sich über das Server-Event `skill.updated`.
+- **Verwaltungs-Modal im Chat** mit den Tabs „Skills“ und „MCP-Server“
+  (statt Dialogen in der VS-Code-Befehlsleiste); Öffnen über das
+  Einstellungen-Menü (Zahnrad oben: „Skills“, „MCP-Server“), das
+  `/`-Menü („Skills verwalten…“) oder die Befehle „OpenCode Chat: Skills verwalten“ / „MCP-Server
+  verwalten“ (öffnen das Modal in der Seitenleiste).
+- **Skill-Verwaltung:** Skills durchsuchen, im Chat verwenden,
+  `SKILL.md` öffnen und neue Skills anlegen – als Vorlage (Projekt
+  `.opencode/skills/` oder global `~/.config/opencode/skills/`) oder als
+  vorbereiteter Prompt, mit dem der Agent den Skill schreibt.
+- **MCP-Verwaltung:** Live-Status aller MCP-Server,
+  Hinzufügen per Vorlage (Playwright headless, Context7) oder eigenem
+  Befehl/URL, Verbinden/Trennen zur Laufzeit, dauerhaftes
+  (De)aktivieren und Entfernen in der `opencode.json` (Projekt oder
+  global; Kommentare bleiben dank `jsonc-parser` erhalten) sowie
+  Anmeldung über `opencode mcp auth` im Terminal. Entfernen verlangt
+  eine Bestätigung direkt in der Zeile; während des Wartens auf den
+  Server zeigt das Modal einen Fortschrittshinweis.
+- **Paket-Inhalt:** `.vscodeignore` schließt jetzt `AGENTS.md`, eine
+  Projekt-`opencode.json`, `.playwright-mcp/` und Screenshots im
+  Projektwurzelverzeichnis aus (lokale Builds enthielten `AGENTS.md`).
+- **Installations-Skript:** `npm run package` deinstalliert auch die
+  früheren Extension-IDs (`twos.opencode-chat`, `twos.opencode-vscode`),
+  die dieselbe View registrieren und sonst die neue Version verdecken.
+
+### Behoben
+
+- **Menüs schließen bei Klick außerhalb:** Das `/`-Befehlsmenü und die
+  Chat-Liste (Verlauf) blieben offen, bis man sie erneut umschaltete.
+- **Leere Sessions im Verlauf:** Sessions ohne Titel, Kosten und Tokens
+  (nie beantwortet – entstanden, wenn nach dem Anlegen der erste Prompt
+  scheiterte, z. B. der 400er bei Auswahl-Anhängen vor 1.0.1) werden in
+  der Chat-Liste ausgeblendet, sofern sie nicht gerade geöffnet sind,
+  laufen oder lokal benannt wurden.
+- **Bundle:** esbuild bevorzugt für den Extension-Host jetzt ESM-Einstiege
+  (`mainFields: ["module", "main"]`); der UMD-Build von `jsonc-parser`
+  hätte im `.vsix` die Aktivierung mit „Cannot find module
+  './impl/format'“ scheitern lassen.
+
 ## [1.1.0] – 2026-11-30
 
 ### Hinzugefügt

@@ -11,7 +11,10 @@ import type { V2Event } from "@opencode-ai/sdk/v2/types";
 import type { OpencodeClient } from "@opencode-ai/sdk/v2/client";
 import type {
   AttachmentRef,
+  CatalogAction,
+  CatalogData,
   CommandItem,
+  SkillItem,
   ConnectionStatus,
   ExtensionToWebview,
   FilePayload,
@@ -32,7 +35,13 @@ import type { ChatSessionState } from "./chat/chatState";
 import { createChatSessionState, messagesOf, reduceChatEvent } from "./chat/chatState";
 import { messagesToViews } from "./chat/history";
 import { toPromptInput } from "./chat/context";
-import { SessionService, sessionToSummary, type SessionApi } from "./chat/sessions";
+import {
+  SessionService,
+  isEmptySession,
+  sessionToSummary,
+  type McpServerItem,
+  type SessionApi
+} from "./chat/sessions";
 import { EventStreamService, type SseStream } from "./chat/stream";
 import { buildClient } from "./server/client";
 import { ChatServerError, classifyError } from "./server/errors";
@@ -87,6 +96,13 @@ export interface ChatControllerActions {
    * Ohne Implementierung wird nicht nachgefragt.
    */
   confirmBypassMode?(): Promise<boolean>;
+  /**
+   * Optional: Daten für das Verwaltungs-Modal (Skills bzw. MCP) laden und
+   * per postCatalog an das auslösende Webview schicken.
+   */
+  openCatalog?(what: "skills" | "mcp", target?: WebviewLike): void | Promise<void>;
+  /** Optional: eine Aktion aus dem Verwaltungs-Modal ausführen. */
+  catalogAction?(action: CatalogAction, target?: WebviewLike): void | Promise<void>;
 }
 
 /** Strukturiertes Minimum der ConfigService (Settings + SecretStorage). */
@@ -293,7 +309,7 @@ export class ChatController {
   private metaTimer: ReturnType<typeof setTimeout> | null = null;
   /** model/command.updated -> entprellter Katalog-Re-Fetch. */
   private catalogTimer: ReturnType<typeof setTimeout> | null = null;
-  private catalogPending = new Set<"models" | "commands">();
+  private catalogPending = new Set<"models" | "commands" | "skills">();
   private models: ModelChoice[] = [];
   private selectedModel: ModelRef | null = null;
   /**
@@ -323,6 +339,10 @@ export class ChatController {
   private readonly pendingModes = new Map<WebviewLike, PermissionMode>();
   /** Verfügbare Slash-Befehle des Servers (Name + Beschreibung). */
   private commands: CommandItem[] = [];
+  /** Skills des Servers (Slash-Menü + Skill-Verwaltung). */
+  private skills: SkillItem[] = [];
+  /** Modal-Öffnung, die auf das "ready" der Seitenleiste wartet. */
+  private pendingCatalog: "skills" | "mcp" | null = null;
   private readonly attachments = new Map<string, AttachmentRef[]>();
   /**
    * Editor-Kontext der Extension (aktive Datei + aktuelle Auswahl):
@@ -493,6 +513,7 @@ export class ChatController {
     this.startStream(client, generation);
     void this.refreshModels();
     void this.refreshCommands();
+    void this.refreshSkills();
     void this.refreshSessions();
   }
 
@@ -735,6 +756,7 @@ export class ChatController {
       models: this.models
     });
     this.postTo(target, { type: "commands", commands: this.commands });
+    this.postTo(target, { type: "skills", skills: this.skills });
     this.postTo(target, this.chatStateFor(sessionID, target));
     // Nur das Panel-Webview rendert den Tab-Strip.
     if (target === this.panelWebview) this.postTo(target, this.chatTabsMessage());
@@ -1294,7 +1316,7 @@ export class ChatController {
    * model/command.updated -> entprellte Aktualisierung der betroffenen
    * Kataloge.
    */
-  private scheduleCatalogRefresh(what: "models" | "commands"): void {
+  private scheduleCatalogRefresh(what: "models" | "commands" | "skills"): void {
     this.catalogPending.add(what);
     if (this.catalogTimer) return;
     this.catalogTimer = setTimeout(() => {
@@ -1303,6 +1325,7 @@ export class ChatController {
       this.catalogTimer = null;
       if (pending.includes("models")) void this.refreshModels();
       if (pending.includes("commands")) void this.refreshCommands();
+      if (pending.includes("skills")) void this.refreshSkills();
     }, this.catalogRefreshDelayMs);
     if (typeof this.catalogTimer.unref === "function") this.catalogTimer.unref();
   }
@@ -1325,12 +1348,27 @@ export class ChatController {
       } catch {
         active = new Set();
       }
-      list = infos.map((info) =>
-        sessionToSummary(info, {
-          localTitle: this.titles.titleOf(info.id),
-          busy: active.has(info.id)
-        })
+      // Leere Sessions (nie beantwortet) ausblenden – außer sie sind gerade
+      // in Benutzung (aktiv, geöffnet, laufend) oder lokal benannt.
+      const inUse = new Set<string>(
+        [this.activeSessionID, ...this.webviewSessions.values()].filter(
+          (id): id is string => typeof id === "string"
+        )
       );
+      list = infos
+        .filter(
+          (info) =>
+            !isEmptySession(info) ||
+            inUse.has(info.id) ||
+            active.has(info.id) ||
+            this.titles.titleOf(info.id) !== undefined
+        )
+        .map((info) =>
+          sessionToSummary(info, {
+            localTitle: this.titles.titleOf(info.id),
+            busy: active.has(info.id)
+          })
+        );
     } catch {
       return; // Server gerade nicht erreichbar: alte Liste behalten.
     }
@@ -1798,6 +1836,89 @@ export class ChatController {
     this.broadcast({ type: "commands", commands });
   }
 
+  // -------------------------------------------------------------------------
+  // Skills / MCP (Katalog-Verwaltung)
+  // -------------------------------------------------------------------------
+
+  /** Location des ersten Workspace-Ordners (Projekt-Skills/-MCP), sonst undefined. */
+  catalogLocation(): { directory: string } | undefined {
+    const ws = this.getWorkspace?.() ?? null;
+    return ws ? { directory: ws.path } : undefined;
+  }
+
+  /** Aktuell bekannte Skills (Stand des letzten refreshSkills). */
+  getSkills(): SkillItem[] {
+    return this.skills;
+  }
+
+  /**
+   * Lädt die Skills des Servers neu (mit Workspace-Location). Fehler landen
+   * in den Diagnose-Logs; die bisherige Liste bleibt dann bestehen.
+   */
+  async refreshSkills(): Promise<SkillItem[]> {
+    const s = this.sessions;
+    if (!s) return this.skills;
+    try {
+      this.skills = await s.listSkills(this.catalogLocation());
+    } catch (err) {
+      this.logLine(`Skill-Liste fehlgeschlagen: ${describeCause(err)}`);
+      return this.skills;
+    }
+    this.broadcast({ type: "skills", skills: this.skills });
+    return this.skills;
+  }
+
+  /** MCP-Server-Status (wirft ChatServerError; ohne Verbindung leere Liste). */
+  async listMcp(): Promise<McpServerItem[]> {
+    const s = this.sessions;
+    if (!s) return [];
+    return s.listMcp(this.catalogLocation());
+  }
+
+  /** MCP-Server zur Laufzeit verbinden/trennen (wirft ChatServerError). */
+  async setMcpConnected(name: string, connected: boolean): Promise<void> {
+    const s = this.sessions;
+    if (!s) return;
+    await s.setMcpConnected(name, connected, this.catalogLocation());
+    this.logLine(`MCP ${name}: ${connected ? "connect" : "disconnect"}`);
+  }
+
+  /**
+   * Hängt einen Skill als Chip an den Composer des Webviews an; er geht
+   * mit der nächsten Nachricht als `skills: [{ id }]` an den Server.
+   */
+  attachSkill(skillID: string, target?: WebviewLike): void {
+    const skill = this.skills.find((x) => x.id === skillID);
+    this.addChips(
+      [{ id: `skill:${skillID}`, kind: "skill", label: skill?.name ?? skillID, skillID }],
+      target ?? this.panelWebview ?? undefined
+    );
+  }
+
+  /** Schickt Daten an das Verwaltungs-Modal des Webviews (Default: Seitenleiste). */
+  postCatalog(data: CatalogData, target?: WebviewLike): void {
+    const wv = target ?? this.panelWebview;
+    if (wv) this.postTo(wv, { type: "catalog", data });
+  }
+
+  /**
+   * Öffnet das Verwaltungs-Modal in der Seitenleiste (Befehlspalette).
+   * Ist sie noch nicht geladen, folgt das Öffnen nach ihrem "ready".
+   */
+  showCatalog(what: "skills" | "mcp"): void {
+    if (this.panelWebview) {
+      this.postTo(this.panelWebview, { type: "showCatalog", what });
+      return;
+    }
+    this.pendingCatalog = what;
+  }
+
+  /** Setzt den Text des Eingabefelds (z. B. vorbereiteter Skill-Prompt). */
+  setComposerText(text: string, target?: WebviewLike): void {
+    const wv = target ?? this.panelWebview;
+    if (wv) this.postTo(wv, { type: "setInput", text });
+  }
+
   async selectModel(ref: ModelRef | null, target?: WebviewLike): Promise<void> {
     this.selectedModel = ref;
     void this.state.update(SELECTED_MODEL_KEY, ref ?? undefined);
@@ -2163,6 +2284,10 @@ export class ChatController {
       case "ready":
         this.logLine(`Webview bereit (aktueller Status: ${this.status})`);
         this.sendSnapshot(target);
+        if (this.pendingCatalog && target === this.panelWebview) {
+          this.postTo(target, { type: "showCatalog", what: this.pendingCatalog });
+          this.pendingCatalog = null;
+        }
         return;
       case "webviewError":
         this.logLine(`Webview-Fehler: ${msg.message}`);
@@ -2258,6 +2383,15 @@ export class ChatController {
         return;
       case "removeAttachment":
         this.removeAttachment(msg.id, target);
+        return;
+      case "attachSkill":
+        this.attachSkill(msg.skillID, target);
+        return;
+      case "openCatalog":
+        this.safeRun(() => this.actions.openCatalog?.(msg.what, target));
+        return;
+      case "catalogAction":
+        this.safeRun(() => this.actions.catalogAction?.(msg.action, target));
         return;
       case "approvePermission":
         await this.approvePermission(msg.sessionID, msg.requestID, msg.reply);

@@ -199,8 +199,9 @@ it("Einstellungen-Menü: Zahnrad öffnet, Eintrag schickt die Nachricht", async 
   gear.click();
   const before = posts.length;
   const items = Array.from(menu.querySelectorAll<HTMLElement>(".settings-item"));
-  expect(items.length).toBe(3);
-  items[0]!.click();
+  // Skills, MCP-Server, dann die Server-Einträge.
+  expect(items.length).toBe(5);
+  items[2]!.click();
   expect(menu.hidden).toBe(true);
   expect(posts.slice(before).some((p) => (p as { type?: string })?.type === "restartServer")).toBe(
     true
@@ -552,7 +553,7 @@ it('"/"-Button öffnet das Befehlsmenü ohne getipptes /', async () => {
   expect(btn).toBeTruthy();
   btn!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
   expect(menu.hidden).toBe(false);
-  expect(names()).toEqual(["/init", "/review", "/status"]);
+  expect(names()).toEqual(["/init", "/review", "/status", "Manage skills…"]);
 
   // Zweiter Klick schließt das Menü (Toggle) – und dritter öffnet es
   // wieder.
@@ -560,7 +561,7 @@ it('"/"-Button öffnet das Befehlsmenü ohne getipptes /', async () => {
   expect(menu.hidden).toBe(true);
   btn!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
   expect(menu.hidden).toBe(false);
-  expect(names()).toEqual(["/init", "/review", "/status"]);
+  expect(names()).toEqual(["/init", "/review", "/status", "Manage skills…"]);
 
   // Tippen filtert den Inhalt ohne führendes "/" als Präfix …
   input!.value = "re";
@@ -581,6 +582,266 @@ it('"/"-Button öffnet das Befehlsmenü ohne getipptes /', async () => {
   input!.dispatchEvent(new Event("input", { bubbles: true }));
   expect(menu.hidden).toBe(false);
   expect(names()).toEqual(["/init"]);
+});
+
+it("Skills im /-Menü: Auswahl hängt Skill-Chip an, Verwaltung öffnet den Katalog", async () => {
+  const app = document.querySelector(".chat-app");
+  const input = app!.querySelector<HTMLTextAreaElement>("textarea.chat-input")!;
+  const menu = app!.querySelector(".slash-menu") as HTMLElement;
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: {
+        type: "skills",
+        skills: [
+          { id: "review-pr", name: "review-pr", description: "PRs reviewen", scope: "project" }
+        ]
+      }
+    })
+  );
+  await new Promise((r) => setTimeout(r, 10));
+  const names = (): string[] =>
+    Array.from(menu.querySelectorAll(".slash-name")).map((n) => n.textContent ?? "");
+
+  // Präfix "rev" trifft Befehl und Skill; der Skill trägt ein Badge.
+  input.value = "/rev";
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  expect(names()).toEqual(["/review", "/review-pr"]);
+  expect(menu.querySelector(".slash-skill .slash-badge")?.textContent).toBe("skill");
+
+  // Auswahl des Skills: Chip-Anfrage an die Extension, getippter Filter weg.
+  posts.length = 0;
+  menu
+    .querySelector(".slash-skill")!
+    .dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+  expect(posts).toContainEqual({ type: "attachSkill", skillID: "review-pr" });
+  expect(input.value).toBe("");
+  expect(menu.hidden).toBe(true);
+
+  // "/" allein: Verwaltungs-Eintrag ganz unten → openCatalog.
+  input.value = "/";
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  posts.length = 0;
+  menu
+    .querySelector(".slash-manageSkills")!
+    .dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+  expect(posts).toContainEqual({ type: "openCatalog", what: "skills" });
+  // Modal wieder schließen (Esc).
+  document
+    .querySelector(".cm-dialog")!
+    .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  expect((document.querySelector(".cm-overlay") as HTMLElement).hidden).toBe(true);
+  // Der frühere Stecker-Button in der Aktionszeile ist entfallen.
+  expect(app!.querySelector('button[aria-label^="MCP servers"]')).toBeNull();
+});
+
+it("Klick außerhalb schließt /-Menü und Chat-Liste", async () => {
+  const app = document.querySelector(".chat-app")!;
+  const input = app.querySelector<HTMLTextAreaElement>("textarea.chat-input")!;
+  const menu = app.querySelector(".slash-menu") as HTMLElement;
+  const panel = app.querySelector(".session-panel") as HTMLElement;
+  const down = (node: Element): void => {
+    node.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+  };
+  input.value = "/";
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  expect(menu.hidden).toBe(false);
+  // Klick ins Eingabefeld lässt das Menü offen …
+  down(input);
+  expect(menu.hidden).toBe(false);
+  // … ein Klick in den Nachrichtenbereich schließt es.
+  down(app.querySelector(".chat-header")!);
+  expect(menu.hidden).toBe(true);
+
+  const toggle = app.querySelector<HTMLButtonElement>('button[aria-label="Show/hide chat list"]')!;
+  expect(toggle).toBeTruthy();
+  toggle.click();
+  expect(panel.hidden).toBe(false);
+  down(panel);
+  expect(panel.hidden).toBe(false);
+  down(input);
+  expect(panel.hidden).toBe(true);
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+});
+
+it("Verwaltungs-Modal: MCP-Tab mit Status, Aktionen und Hinzufügen", async () => {
+  const app = document.querySelector(".chat-app")!;
+  const overlay = document.querySelector(".cm-overlay") as HTMLElement;
+  const send = (data: unknown): void => {
+    window.dispatchEvent(new MessageEvent("message", { data: { type: "catalog", data } }));
+  };
+  const click = (node: Element | null | undefined): void => {
+    node!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+  };
+  const buttons = (root: Element): HTMLButtonElement[] =>
+    Array.from(root.querySelectorAll<HTMLButtonElement>("button.cm-btn"));
+  const byText = (root: Element, text: string): HTMLButtonElement | undefined =>
+    buttons(root).find((b) => b.textContent === text);
+
+  // Einstellungen → "MCP servers" öffnet das Modal im MCP-Tab und fordert Daten an.
+  posts.length = 0;
+  click(app.querySelector(".settings-wrap > button"));
+  click(Array.from(app.querySelectorAll(".settings-item"))[1]);
+  expect(overlay.hidden).toBe(false);
+  expect(posts).toContainEqual({ type: "openCatalog", what: "mcp" });
+  expect(overlay.querySelector(".cm-banner")?.textContent).toContain("Loading");
+
+  send({
+    what: "mcp",
+    hasWorkspace: true,
+    presets: ["playwright", "context7"],
+    mcp: [
+      { name: "playwright", status: "connected", scope: "project", disabled: false },
+      { name: "broken", status: "failed", error: "exit 1" }
+    ]
+  });
+  await new Promise((r) => setTimeout(r, 0));
+  const rows = Array.from(overlay.querySelectorAll(".cm-row"));
+  expect(rows.map((r) => r.querySelector(".cm-name")?.textContent)).toEqual([
+    "playwright",
+    "broken"
+  ]);
+  expect(rows[1]!.querySelector(".cm-err-text")?.textContent).toBe("exit 1");
+
+  // Trennen → catalogAction; Entfernen erst nach Bestätigung.
+  posts.length = 0;
+  click(byText(rows[0]!, "Disconnect"));
+  expect(posts).toContainEqual({
+    type: "catalogAction",
+    action: { kind: "mcp", name: "playwright", op: "disconnect" }
+  });
+  posts.length = 0;
+  click(rows[0]!.querySelector('button[aria-label="Remove"]'));
+  expect(posts).toEqual([]);
+  const confirmRow = overlay.querySelectorAll(".cm-row")[0]!;
+  click(byText(confirmRow, "Really remove?"));
+  expect(posts).toContainEqual({
+    type: "catalogAction",
+    action: { kind: "mcp", name: "playwright", op: "remove" }
+  });
+
+  // Hinzufügen: Vorlage Playwright ist vorausgewählt (Name vorbelegt).
+  click(byText(overlay, "Add server"));
+  const nameInput = overlay.querySelector<HTMLInputElement>('[data-cm="mcp-name"]')!;
+  expect(nameInput.value).toBe("playwright");
+  // Eigener Befehl ohne Eingabe → Validierungsfehler, nichts gesendet.
+  const kind = overlay.querySelector<HTMLSelectElement>('[data-cm="mcp-kind"]')!;
+  kind.value = "local";
+  kind.dispatchEvent(new Event("change"));
+  nameInput.value = "fs";
+  posts.length = 0;
+  click(byText(overlay, "Add"));
+  expect(posts).toEqual([]);
+  expect(overlay.querySelector(".cm-error")?.textContent).toBe("Please enter a command.");
+  overlay.querySelector<HTMLInputElement>('[data-cm="mcp-command"]')!.value = "npx -y srv /tmp";
+  click(byText(overlay, "Add"));
+  expect(posts).toContainEqual({
+    type: "catalogAction",
+    action: { kind: "addMcp", name: "fs", scope: "project", command: "npx -y srv /tmp" }
+  });
+
+  // Fortschritt: busy-Banner, Aktions-Buttons gesperrt.
+  send({
+    what: "mcp",
+    hasWorkspace: true,
+    busy: "Waiting for fs…",
+    mcp: [{ name: "fs", status: "pending", scope: "project" }]
+  });
+  expect(overlay.querySelector(".cm-banner.busy")?.textContent).toBe("Waiting for fs…");
+  expect(buttons(overlay.querySelector(".cm-row")!).every((b) => b.disabled)).toBe(true);
+
+  // Esc schließt.
+  overlay
+    .querySelector(".cm-dialog")!
+    .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  expect(overlay.hidden).toBe(true);
+});
+
+it("Verwaltungs-Modal: Skills-Tab – suchen, verwenden, anlegen", async () => {
+  const overlay = document.querySelector(".cm-overlay") as HTMLElement;
+  const click = (node: Element | null | undefined): void => {
+    node!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+  };
+  const byText = (text: string): HTMLButtonElement | undefined =>
+    Array.from(overlay.querySelectorAll<HTMLButtonElement>("button.cm-btn")).find(
+      (b) => b.textContent === text
+    );
+
+  // Öffnen aus der Befehlspalette (showCatalog).
+  posts.length = 0;
+  window.dispatchEvent(
+    new MessageEvent("message", { data: { type: "showCatalog", what: "skills" } })
+  );
+  expect(overlay.hidden).toBe(false);
+  expect(posts).toContainEqual({ type: "openCatalog", what: "skills" });
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: {
+        type: "catalog",
+        data: {
+          what: "skills",
+          hasWorkspace: false,
+          skills: [
+            {
+              id: "pdf",
+              name: "pdf",
+              description: "PDFs bearbeiten",
+              scope: "user",
+              path: "/h/pdf/SKILL.md"
+            },
+            {
+              id: "opencode",
+              name: "OpenCode",
+              scope: "builtin",
+              path: "skill://opencode/SKILL.md"
+            }
+          ]
+        }
+      }
+    })
+  );
+  const names = (): string[] =>
+    Array.from(overlay.querySelectorAll(".cm-row .cm-name")).map((n) => n.textContent ?? "");
+  expect(names()).toEqual(["pdf", "OpenCode"]);
+  // Eingebaute Skills haben keinen "Datei öffnen"-Button.
+  expect(overlay.querySelectorAll('.cm-row button[aria-label="Open SKILL.md"]').length).toBe(1);
+
+  const search = overlay.querySelector<HTMLInputElement>('[data-cm="skill-search"]')!;
+  search.value = "pdfs";
+  search.dispatchEvent(new Event("input"));
+  expect(names()).toEqual(["pdf"]);
+
+  // Verwenden → Skill-Chip anfordern, Modal schließt.
+  posts.length = 0;
+  click(byText("Use"));
+  expect(posts).toContainEqual({ type: "attachSkill", skillID: "pdf" });
+  expect(overlay.hidden).toBe(true);
+
+  // Neu anlegen (ohne Workspace: nur "Global" wählbar) – vom Agenten schreiben lassen.
+  window.dispatchEvent(
+    new MessageEvent("message", { data: { type: "showCatalog", what: "skills" } })
+  );
+  click(byText("New skill"));
+  const scope = overlay.querySelector<HTMLSelectElement>('[data-cm="skill-scope"]')!;
+  expect(scope.value).toBe("global");
+  overlay.querySelector<HTMLInputElement>('[data-cm="skill-name"]')!.value = "Bad Name";
+  posts.length = 0;
+  click(byText("Let the agent write it"));
+  expect(posts).toEqual([]);
+  expect(overlay.querySelector<HTMLElement>(".cm-error")?.hidden).toBe(false);
+  overlay.querySelector<HTMLInputElement>('[data-cm="skill-name"]')!.value = "release-notes";
+  overlay.querySelector<HTMLTextAreaElement>('[data-cm="skill-desc"]')!.value = "Schreibt Notizen";
+  click(byText("Let the agent write it"));
+  expect(posts).toContainEqual({
+    type: "catalogAction",
+    action: {
+      kind: "createSkill",
+      name: "release-notes",
+      description: "Schreibt Notizen",
+      scope: "global",
+      mode: "agent"
+    }
+  });
+  expect(overlay.hidden).toBe(true);
 });
 
 it("ungültige Nachrichten von der Extension werden ignoriert (kein Absturz)", async () => {

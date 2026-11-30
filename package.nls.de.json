@@ -21,5 +21,7 @@
   "cfgIncludeWorkspace": "Aktiven Workspace-Ordner-Namen und -Pfad als Kontext zum Prompt hinzufügen. Deaktiviert (Standard), da der Server ohnehin im Workspace laeuft – der Praeambul-Text waere nur Rauschen im Prompt.",
   "cfgAutoStartServer": "Lokalen OpenCode-Server automatisch starten, wenn er (auf localhost) nicht erreichbar ist. Ohne gespeichertes Passwort übernimmt die Extension das vom Server generierte Passwort selbst. Der Server bindet immer nur 127.0.0.1.",
   "cfgServerCommand": "Kommando für den OpenCode-CLI. Name aus dem PATH (Standard) oder absoluter Pfad – nötig, wenn opencode im PATH des Extension Hosts nicht auffindbar ist (z. B. nur über .bashrc ergänzt).",
-  "cfgDirection": "Textlaufrichtung der Chat-Oberfläche. \"auto\" (Standard) folgt der VS-Code-UI-Sprache (persisches/arabisches/hebräisches VS Code → RTL); die Browsersprache des Systems bleibt unberücksichtigt. \"ltr\" bzw. \"rtl\" erzwingen die Richtung. Das Eingabefeld richtet sich beim Tippen immer selbst an die eingegebene Sprache aus (Persisch → rechtsbündig)."
+  "cfgDirection": "Textlaufrichtung der Chat-Oberfläche. \"auto\" (Standard) folgt der VS-Code-UI-Sprache (persisches/arabisches/hebräisches VS Code → RTL); die Browsersprache des Systems bleibt unberücksichtigt. \"ltr\" bzw. \"rtl\" erzwingen die Richtung. Das Eingabefeld richtet sich beim Tippen immer selbst an die eingegebene Sprache aus (Persisch → rechtsbündig).",
+  "cmdManageSkills": "OpenCode Chat: Skills verwalten",
+  "cmdManageMcp": "OpenCode Chat: MCP-Server verwalten"
 }

@@ -41,7 +41,7 @@ export type ChatEvent =
    * tragen nur das Location und ein leeres `data` – sie sind ein
    * "neu laden"-Signal, nicht die neue Liste selbst.
    */
-  | { kind: "catalogChanged"; what: "agents" | "models" | "commands" }
+  | { kind: "catalogChanged"; what: "agents" | "models" | "commands" | "skills" }
   | { kind: "busyStatus"; sessionID: string; status: ChatBusyStatus }
   | { kind: "idle"; sessionID: string }
   | { kind: "sessionError"; sessionID?: string; name: string; message: string; retryable: boolean }
@@ -464,6 +464,7 @@ export function toChatEvent(ev: V2Event, locale: Locale = "de"): ChatEvent | nul
     }
     case "agent.updated":
     case "model.updated":
+    case "skill.updated":
     case "command.updated": {
       // Katalog-Änderung ohne Liste in der Payload: der Workspace-Katalog
       // kann auch erst NACH dem Connect vollständig registriert sein
@@ -471,6 +472,7 @@ export function toChatEvent(ev: V2Event, locale: Locale = "de"): ChatEvent | nul
       // Signal für einen Re-Fetch.
       if (type === "agent.updated") return { kind: "catalogChanged", what: "agents" };
       if (type === "model.updated") return { kind: "catalogChanged", what: "models" };
+      if (type === "skill.updated") return { kind: "catalogChanged", what: "skills" };
       return { kind: "catalogChanged", what: "commands" };
     }
     case "session.status": {

@@ -37,6 +37,21 @@ context attachments, model selection and tool-permission approval.
   once / always / deny; collapsible tool activity; question cards
   (single/multi choice + free text, one tab per question) answered
   inline
+- **Skills** – all skills the server knows (project `.opencode/skills`,
+  `.claude/skills`, `.agents/skills`, personal `~/.config/opencode/skills`
+  and `~/.claude/skills`, built-in) appear in the `/` menu with a
+  "skill" badge; picking one attaches it to your next message. **Manage
+  skills…** (bottom of the `/` menu) opens a management dialog inside
+  the chat: search skills, open their `SKILL.md`, or create new ones –
+  from a template, or prepared as a prompt so the agent writes it
+- **MCP servers** – the settings menu (gear, top right) opens the same
+  dialog on its MCP tab (or its Skills tab), listing all MCP
+  servers with live status (connected / failed / needs sign-in /
+  disabled): add one (presets **Playwright** and **Context7**, or any
+  local command / remote URL), connect / disconnect, enable / disable
+  permanently, remove, or sign in (`opencode mcp auth`). Changes are
+  written to `opencode.json` (project or global, comments preserved) and
+  picked up by the server within seconds
 - **Connection** – status bar (connected / connecting / disconnected /
   auth error), health check by ping, "rebuild connection", automatic
   SSE reconnection (inside the SDK and in the extension host)
@@ -130,6 +145,8 @@ port → adjust `opencodeChat.serverUrl`).
 | Copy message                        | –                          |
 | Insert code at cursor               | –                          |
 | Open code in new file               | –                          |
+| Manage skills                       | –                          |
+| Manage MCP servers                  | –                          |
 
 ## Troubleshooting
 

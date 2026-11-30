@@ -17,6 +17,7 @@ import type {
 } from "@opencode-ai/sdk/v2/types";
 import type {
   CommandItem,
+  SkillItem,
   ModelChoice,
   PermissionCard,
   PermissionReply,
@@ -90,6 +91,22 @@ function isRecord(x: unknown): x is Record<string, unknown> {
 }
 
 /** SessionV2Info in die Webview-Ansicht; lokale Titel und Busy-Flag optional. */
+/**
+ * Leere Session: ohne Titel, ohne Kosten und ohne einen einzigen Token –
+ * also nie beantwortet. Entsteht, wenn nach dem Anlegen der erste Prompt
+ * scheitert (die Extension legt die Session vor dem Senden an; z. B. der
+ * 400er bei Auswahl-Anhängen vor 1.0.1). Die v2-API kennt kein Löschen,
+ * daher blendet die Liste solche Sessions aus.
+ */
+export function isEmptySession(info: SessionV2Info): boolean {
+  if (typeof info.title === "string" && info.title.trim().length > 0) return false;
+  if (typeof info.cost === "number" && info.cost > 0) return false;
+  const tk: Record<string, unknown> = isRecord(info.tokens) ? info.tokens : {};
+  const cache: Record<string, unknown> = isRecord(tk.cache) ? tk.cache : {};
+  const counts = [tk.input, tk.output, tk.reasoning, cache.read, cache.write];
+  return counts.every((n) => typeof n !== "number" || n === 0);
+}
+
 export function sessionToSummary(
   info: SessionV2Info,
   extra?: { localTitle?: string; busy?: boolean }
@@ -545,31 +562,12 @@ export class SessionService {
    * `classifyError` unverändert weiterpassen; Transportfehler werden
    * weitergeworfen und von `call` klassifiziert.
    */
-  private async postJson(
+  private postJson(
     path: string,
     body: unknown,
     signal: AbortSignal
   ): Promise<SdkOkResult<unknown>> {
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (this.password) headers.Authorization = buildAuthHeader(this.password);
-    const response = await fetch(this.baseUrl.replace(/\/+$/, "") + path, {
-      method: "POST",
-      headers,
-      body: JSON.stringify(body),
-      signal
-    });
-    const text = await response.text();
-    let parsed: unknown;
-    try {
-      parsed = text ? JSON.parse(text) : {};
-    } catch {
-      parsed = text;
-    }
-    const status = { status: response.status, statusText: response.statusText };
-    if (!response.ok) {
-      return { error: parsed, response: status };
-    }
-    return { data: parsed, response: status };
+    return this.request("POST", path, body, signal);
   }
 
   /**
@@ -577,12 +575,27 @@ export class SessionService {
    * Wie postJson: Ergebnis-Format der SDK-Aufrufe, damit assertOk und
    * classifyError unverändert weiterpassen.
    */
-  private async getJson(path: string, signal: AbortSignal): Promise<SdkOkResult<unknown>> {
+  private getJson(path: string, signal: AbortSignal): Promise<SdkOkResult<unknown>> {
+    return this.request("GET", path, undefined, signal);
+  }
+
+  /**
+   * Gemeinsamer Roh-Request für postJson/getJson und die MCP-Aufrufe.
+   * `body === undefined` sendet keinen Body (z. B. GET, MCP-connect).
+   */
+  private async request(
+    method: "GET" | "POST" | "PUT" | "DELETE",
+    path: string,
+    body: unknown,
+    signal: AbortSignal
+  ): Promise<SdkOkResult<unknown>> {
     const headers: Record<string, string> = {};
+    if (body !== undefined) headers["Content-Type"] = "application/json";
     if (this.password) headers.Authorization = buildAuthHeader(this.password);
     const response = await fetch(this.baseUrl.replace(/\/+$/, "") + path, {
-      method: "GET",
+      method,
       headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
       signal
     });
     const text = await response.text();
@@ -781,4 +794,114 @@ export class SessionService {
     );
     this.assertOk(res);
   }
+
+  /**
+   * Skills des Servers (`GET /api/skill`, Server 2.3.x; das SDK 1.19.6
+   * beschreibt eine veraltete Form). Mit Location kommen die
+   * Projekt-Skills (.opencode/skills, .claude/skills, .agents/skills)
+   * hinzu; das Location-Verzeichnis dient zugleich der Herkunfts-Einordnung.
+   */
+  async listSkills(location?: { directory: string }): Promise<SkillItem[]> {
+    const res = await this.call((signal) =>
+      this.getJson("/api/skill" + locationQuery(location), signal)
+    );
+    this.assertOk(res);
+    return toSkillItems(payloadOf<unknown>(res.data), location?.directory);
+  }
+
+  /** Status aller MCP-Server (`GET /api/mcp`, Server 2.3.x). */
+  async listMcp(location?: { directory: string }): Promise<McpServerItem[]> {
+    const res = await this.call((signal) =>
+      this.getJson("/api/mcp" + locationQuery(location), signal)
+    );
+    this.assertOk(res);
+    return toMcpItems(payloadOf<unknown>(res.data));
+  }
+
+  /**
+   * MCP-Server zur Laufzeit verbinden/trennen
+   * (`POST /api/experimental/mcp/{name}/connect|disconnect` → 204).
+   * Nicht persistent – dauerhaft (de)aktivieren geht über opencode.json.
+   */
+  async setMcpConnected(
+    name: string,
+    connected: boolean,
+    location?: { directory: string }
+  ): Promise<void> {
+    const action = connected ? "connect" : "disconnect";
+    const path =
+      `/api/experimental/mcp/${encodeURIComponent(name)}/${action}` + locationQuery(location);
+    const res = await this.call((signal) => this.request("POST", path, undefined, signal));
+    this.ensureNoError(res);
+  }
+}
+
+/** Status eines MCP-Servers laut `GET /api/mcp`. */
+export interface McpServerItem {
+  name: string;
+  status: "connected" | "pending" | "disabled" | "failed" | "needs_auth" | "unknown";
+  error?: string;
+}
+
+/** Query-String `?location[directory]=…` (leer ohne Location). */
+export function locationQuery(location?: { directory: string }): string {
+  if (!location) return "";
+  return `?${encodeURIComponent("location[directory]")}=${encodeURIComponent(location.directory)}`;
+}
+
+/**
+ * Rohliste von `/api/skill` → SkillItem[] (defensiv; doppelte IDs einmal,
+ * nach Name sortiert). Herkunft: `skill://…` = builtin, Pfad unter dem
+ * Workspace = project, sonst user.
+ */
+export function toSkillItems(raw: unknown, workspaceDir?: string): SkillItem[] {
+  if (!Array.isArray(raw)) return [];
+  const base = workspaceDir ? workspaceDir.replace(/\/+$/, "") + "/" : undefined;
+  const seen = new Set<string>();
+  const out: SkillItem[] = [];
+  for (const s of raw) {
+    if (!isRecord(s) || typeof s.id !== "string" || s.id.length === 0) continue;
+    if (seen.has(s.id)) continue;
+    seen.add(s.id);
+    const path = typeof s.path === "string" ? s.path : "";
+    const scope: SkillItem["scope"] = path.startsWith("skill://")
+      ? "builtin"
+      : base !== undefined && path.startsWith(base)
+        ? "project"
+        : "user";
+    const item: SkillItem = {
+      id: s.id,
+      name: typeof s.name === "string" && s.name.length > 0 ? s.name : s.id,
+      scope
+    };
+    const description = typeof s.description === "string" ? s.description.trim() : "";
+    if (description.length > 0) item.description = description;
+    if (path.length > 0) item.path = path;
+    out.push(item);
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+const MCP_STATES: ReadonlySet<string> = new Set([
+  "connected",
+  "pending",
+  "disabled",
+  "failed",
+  "needs_auth"
+]);
+
+/** Rohliste von `/api/mcp` → McpServerItem[] (defensiv, nach Name sortiert). */
+export function toMcpItems(raw: unknown): McpServerItem[] {
+  if (!Array.isArray(raw)) return [];
+  const out: McpServerItem[] = [];
+  for (const m of raw) {
+    if (!isRecord(m) || typeof m.name !== "string" || m.name.length === 0) continue;
+    const st = isRecord(m.status) ? m.status : {};
+    const status =
+      typeof st.status === "string" && MCP_STATES.has(st.status) ? st.status : "unknown";
+    const item: McpServerItem = { name: m.name, status: status as McpServerItem["status"] };
+    if (typeof st.error === "string" && st.error.length > 0) item.error = st.error;
+    out.push(item);
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
 }

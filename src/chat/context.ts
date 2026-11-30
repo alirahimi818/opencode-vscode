@@ -21,6 +21,12 @@ export interface PromptFileInput {
 /** PromptInput mit der korrekten Wire-Form der Dateianhaengte. */
 export interface WirePromptInput extends Omit<PromptInput, "files"> {
   files?: PromptFileInput[];
+  /**
+   * Explizit angehängte Skills (`PromptInput.SkillAttachment`, Server 2.3.x,
+   * live verifiziert: unbekannte ID → 400 `field: "skills"`). Das SDK
+   * 1.19.6 kennt das Feld nicht.
+   */
+  skills?: { id: string }[];
 }
 
 /**
@@ -28,11 +34,17 @@ export interface WirePromptInput extends Omit<PromptInput, "files"> {
  *   (Auswahl mit Start/Ende uebergeht `mention`).
  * - "image"-Anhaengte werden als data-URI-Dateien uebergeben.
  * - "workspace"-Anhaengte werden als Text-Praeambul vor die Eingabe gesetzt.
+ * - "skill"-Anhaengte werden zu `skills: [{ id }]` (doppelte IDs einmal).
  */
 export function toPromptInput(text: string, attachments: AttachmentRef[]): WirePromptInput {
   const files: NonNullable<WirePromptInput["files"]> = [];
   const workspaces: string[] = [];
+  const skills: string[] = [];
   for (const a of attachments) {
+    if (a.kind === "skill") {
+      if (a.skillID && !skills.includes(a.skillID)) skills.push(a.skillID);
+      continue;
+    }
     if (a.kind === "workspace") {
       workspaces.push(a.uri ? `${a.label} (${a.uri})` : a.label);
       continue;
@@ -55,5 +67,10 @@ export function toPromptInput(text: string, attachments: AttachmentRef[]): WireP
     workspaces.length > 0
       ? `Workspace folders:\n${workspaces.map((w) => `- ${w}`).join("\n")}\n\n`
       : "";
-  return { text: preamble + text, files: files.length > 0 ? files : undefined };
+  const input: WirePromptInput = {
+    text: preamble + text,
+    files: files.length > 0 ? files : undefined
+  };
+  if (skills.length > 0) input.skills = skills.map((id) => ({ id }));
+  return input;
 }

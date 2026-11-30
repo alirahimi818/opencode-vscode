@@ -43,6 +43,22 @@ Kontext-Anhänge, Modellwahl und Freigabe von Tool-Permissionen.
 - **Berechtigung & Fragen** – Permission-Anfragen im Chat mit
   Einmalig/Immer/ablehnen; Tool-Aktivität einklappbar; Frage-Karten
   (einfach/mehrfach + Freitext) direkt beantworten
+- **Skills** – alle Skills des Servers (Projekt: `.opencode/skills`,
+  `.claude/skills`, `.agents/skills`; persönlich:
+  `~/.config/opencode/skills`, `~/.claude/skills`; eingebaut) erscheinen
+  im `/`-Menü mit „Skill“-Badge; die Auswahl hängt den Skill an die
+  nächste Nachricht an. **Skills verwalten…** (unten im `/`-Menü) öffnet
+  einen Verwaltungs-Dialog direkt im Chat: Skills durchsuchen, ihre
+  `SKILL.md` öffnen oder neue anlegen – aus einer Vorlage oder als
+  vorbereiteter Prompt, mit dem der Agent den Skill selbst schreibt
+- **MCP-Server** – das Einstellungen-Menü (Zahnrad oben rechts) öffnet
+  denselben Dialog im MCP-Tab (bzw. im Skills-Tab) und zeigt alle MCP-Server
+  mit Live-Status (verbunden / fehlgeschlagen / Anmeldung nötig /
+  deaktiviert): hinzufügen (Vorlagen **Playwright** und **Context7** oder
+  beliebiger lokaler Befehl / Remote-URL), verbinden / trennen, dauerhaft
+  (de)aktivieren, entfernen oder anmelden (`opencode mcp auth`).
+  Änderungen landen in der `opencode.json` (Projekt oder global,
+  Kommentare bleiben erhalten); der Server übernimmt sie in Sekunden
 - **Verbindung** – Statusleiste (verbunden / verbindet / getrennt /
   Auth-Fehler), Health-Check per Ping, „Verbindung neu aufbauen“,
   automatische SSE-Reconnects (intern im SDK + außen im Extension Host)
@@ -157,6 +173,8 @@ Danach VS Code neu starten (oder „Developer: Reload Window“).
 | Nachricht kopieren           | –                          |
 | Code an Cursor einfügen      | –                          |
 | Code in neuer Datei öffnen   | –                          |
+| Skills verwalten             | –                          |
+| MCP-Server verwalten         | –                          |
 
 ## Fehlerbehandlung
 
