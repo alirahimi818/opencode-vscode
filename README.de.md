@@ -2,6 +2,8 @@
 
 > **English:** [README.md](README.md)
 
+![OpenCode Chat in VS Code](media/screenshots/chat-editor.png)
+
 Chat-Interface für einen lokalen [OpenCode](https://opencode.ai)-Server
 (`opencode serve`) direkt in VS Code: Token-Streaming, Sitzungen,
 Kontext-Anhänge, Modellwahl und Freigabe von Tool-Permissionen.

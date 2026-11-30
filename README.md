@@ -8,9 +8,7 @@ context attachments, model selection and tool-permission approval.
 
 ## Screenshot
 
-| Sidebar panel | Editor tab |
-| ------------- | ---------- |
-| ![OpenCode Chat in the sidebar](media/screenshots/chat-sidebar.png) | ![OpenCode Chat as an editor tab](media/screenshots/chat-editor.png) |
+![OpenCode Chat in VS Code](media/screenshots/chat-editor.png)
 
 ## Features
 
