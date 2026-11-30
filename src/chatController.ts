@@ -41,7 +41,9 @@ import { toPromptInput } from "./chat/context";
 import {
   SessionService,
   isEmptySession,
+  revertPatchOf,
   sessionToSummary,
+  toRevertView,
   type McpServerItem,
   type SessionApi
 } from "./chat/sessions";
@@ -104,6 +106,8 @@ export interface ChatControllerActions {
    * per postCatalog an das auslösende Webview schicken.
    */
   openCatalog?(what: CatalogTab, target?: WebviewLike): void | Promise<void>;
+  /** Optional: einen Patch (unified diff) einer Datei anzeigen. */
+  openPatch?(file: string, patch: string): void | Promise<void>;
   /** Optional: eine Aktion aus dem Verwaltungs-Modal ausführen. */
   catalogAction?(action: CatalogAction, target?: WebviewLike): void | Promise<void>;
 }
@@ -349,6 +353,8 @@ export class ChatController {
   private commands: CommandItem[] = [];
   /** Skills des Servers (Slash-Menü + Skill-Verwaltung). */
   private skills: SkillItem[] = [];
+  /** Roh-Revert-Zustand je Session (`Session.Revert` inkl. Patches). */
+  private readonly reverts = new Map<string, unknown>();
   /** Modal-Öffnung, die auf das "ready" der Seitenleiste wartet. */
   private pendingCatalog: CatalogTab | null = null;
   private readonly attachments = new Map<string, AttachmentRef[]>();
@@ -792,7 +798,10 @@ export class ChatController {
       // Snapshot aus derselben Funktion, die auch das Webview live nutzt
       // (src/usage.ts) – dort wird der Wert nach jedem Schritt selbst
       // neu berechnet, hier dient er als konsistenter Startwert.
-      usage: st ? usageFor(messages, this.effectiveModelRef(), this.models) : undefined
+      usage: st ? usageFor(messages, this.effectiveModelRef(), this.models) : undefined,
+      ...(sessionID && this.reverts.has(sessionID)
+        ? { revert: toRevertView(this.reverts.get(sessionID)) }
+        : {})
     };
   }
 
@@ -1117,6 +1126,25 @@ export class ChatController {
     // Kompaktierung abgeschlossen: der Server hat die Historie asynchron
     // umgeschrieben. Neu laden und alle Webviews benachrichtigen, damit
     // Nachrichtenliste und Nutzungsanzeige die Zusammenfassung zeigen.
+    // Zurückspulen (Server-Events, auch aus anderen Clients): Zustand
+    // übernehmen; nach dem commit sind Nachrichten weg → Historie neu.
+    if (ev.kind === "revertStaged") {
+      this.reverts.set(ev.sessionID, ev.revert);
+      this.postRevert(ev.sessionID);
+      return;
+    }
+    if (ev.kind === "revertCleared") {
+      this.reverts.delete(ev.sessionID);
+      this.postRevert(ev.sessionID);
+      return;
+    }
+    if (ev.kind === "revertCommitted") {
+      this.reverts.delete(ev.sessionID);
+      void this.loadHistory(ev.sessionID)
+        .then(() => this.notifyWebviewsOf(ev.sessionID))
+        .catch((err) => this.notifyError(err));
+      return;
+    }
     if (ev.kind === "compactionEnded") {
       void this.loadHistory(ev.sessionID)
         .then(() => this.notifyWebviewsOf(ev.sessionID))
@@ -1505,7 +1533,15 @@ export class ChatController {
         // Reconnect nicht erneut, ohne diesen Abruf bleiben verpasste
         // Fragen/Permissions unsichtbar (Session hängt "busy").
         s.listPendingQuestions(sessionID).catch(() => null),
-        s.listPendingPermissions(sessionID).catch(() => null)
+        s.listPendingPermissions(sessionID).catch(() => null),
+        // Vorgemerktes Zurückspulen (überlebt Neuladen/Reconnect).
+        s
+          .getRevertRaw(sessionID)
+          .then((raw) => {
+            if (raw !== undefined) this.reverts.set(sessionID, raw);
+            else this.reverts.delete(sessionID);
+          })
+          .catch(() => undefined)
       ]);
       const views = messagesToViews(sessionID, messages, this.locale);
       const old = this.sessionStates.get(sessionID);
@@ -1688,6 +1724,8 @@ export class ChatController {
       this.setActive(sessionID);
       this.attachments.set(sessionID, chips);
       this.broadcast({ type: "attachments", sessionID, attachments: chips });
+      // Vorgemerktes Zurückspulen gilt mit der neuen Nachricht als bestätigt.
+      await this.commitPendingRevert(sessionID);
       const input = toPromptInput(trimmed, this.collectSendAttachments(chips));
       await s.sendPrompt(sessionID, input);
       // Der Prompt ist angenommen: die Composer-Chips wandern jetzt in der
@@ -2016,6 +2054,71 @@ export class ChatController {
       [{ id: `skill:${skillID}`, kind: "skill", label: skill?.name ?? skillID, skillID }],
       target ?? this.panelWebview ?? undefined
     );
+  }
+
+  // -------------------------------------------------------------------------
+  // Zurückspulen (Revert)
+  // -------------------------------------------------------------------------
+
+  /** Allen Webviews der Session den Revert-Zustand schicken (inkl. Dimmen). */
+  private postRevert(sessionID: string): void {
+    const revert = toRevertView(this.reverts.get(sessionID)) ?? null;
+    for (const wv of this.webviews) {
+      if (this.sessionOf(wv) === sessionID)
+        this.postTo(wv, { type: "revertChanged", sessionID, revert });
+    }
+  }
+
+  /**
+   * Zurückspulen bis vor `messageID` (eine Nutzernachricht): Dateien sofort
+   * auf den damaligen Stand, Nachricht zum Bearbeiten ins Eingabefeld.
+   * Bestätigt wird mit rewindConfirm oder der nächsten Nachricht.
+   */
+  async rewind(messageID: string, target?: WebviewLike): Promise<void> {
+    const s = this.sessions;
+    const id = this.sessionOf(target);
+    if (!s || !id) return;
+    // Ein bereits vorgemerkter Punkt wird erst bestätigt bzw. ersetzt –
+    // der Server erlaubt genau einen.
+    const raw = await s.revertStageRaw(id, messageID);
+    if (raw !== undefined) this.reverts.set(id, raw);
+    this.postRevert(id);
+    const text = this.sessionStates.get(id)?.messages.get(messageID)?.text;
+    if (text) this.setComposerText(text, target);
+    this.logLine(`Zurückgespult: ${id} vor ${messageID}`);
+  }
+
+  /** Vorgemerktes Zurückspulen zurücknehmen: Dateien wieder wie vorher. */
+  async rewindUndo(target?: WebviewLike): Promise<void> {
+    const s = this.sessions;
+    const id = this.sessionOf(target);
+    if (!s || !id || !this.reverts.has(id)) return;
+    await s.revertClear(id);
+    this.reverts.delete(id);
+    this.postRevert(id);
+  }
+
+  /** Zurückspulen bestätigen: Nachrichten ab dem Punkt endgültig entfernen. */
+  async rewindConfirm(target?: WebviewLike): Promise<void> {
+    const id = this.sessionOf(target);
+    if (!id) return;
+    await this.commitPendingRevert(id);
+  }
+
+  private async commitPendingRevert(sessionID: string): Promise<void> {
+    const s = this.sessions;
+    if (!s || !this.reverts.has(sessionID)) return;
+    await s.revertCommit(sessionID);
+    this.reverts.delete(sessionID);
+    await this.loadHistory(sessionID);
+    this.notifyWebviewsOf(sessionID);
+  }
+
+  /** Patch einer wiederhergestellten Datei anzeigen (aus dem Revert-Zustand). */
+  openRevertFile(file: string, target?: WebviewLike): void {
+    const id = this.sessionOf(target);
+    const patch = id ? revertPatchOf(this.reverts.get(id), file) : undefined;
+    if (patch) this.safeRun(() => this.actions.openPatch?.(file, patch));
   }
 
   /** Bricht einen laufenden Subagenten (Kind-Session) ab. */
@@ -2481,6 +2584,20 @@ export class ChatController {
         } catch (err) {
           this.notifyError(err);
         }
+        return;
+      case "rewind":
+      case "rewindUndo":
+      case "rewindConfirm":
+        try {
+          if (msg.type === "rewind") await this.rewind(msg.messageID, target);
+          else if (msg.type === "rewindUndo") await this.rewindUndo(target);
+          else await this.rewindConfirm(target);
+        } catch (err) {
+          this.notifyError(err);
+        }
+        return;
+      case "openRevertFile":
+        this.openRevertFile(msg.file, target);
         return;
       case "deleteSession":
         try {

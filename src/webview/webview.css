@@ -2744,3 +2744,74 @@ textarea.cm-input {
 .session-delete:hover {
   color: var(--oc-err);
 }
+
+/* ---------- Zurückspulen ---------- */
+
+.msg.reverted {
+  opacity: 0.45;
+}
+
+.revert-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 6px;
+  padding: 7px 9px;
+  font-size: 12px;
+  border: 1px solid var(--vscode-widget-border, var(--oc-panel-border));
+  border-inline-start: 3px solid var(--oc-warn);
+  border-radius: var(--oc-radius-sm);
+  background: color-mix(in srgb, var(--oc-warn) 8%, transparent);
+}
+
+.revert-bar[hidden] {
+  display: none;
+}
+
+.revert-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.revert-text {
+  flex: 1;
+  min-width: 160px;
+}
+
+.revert-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.revert-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 7px;
+  font: inherit;
+  font-size: 11px;
+  color: var(--vscode-foreground);
+  background: color-mix(in srgb, var(--vscode-foreground) 6%, transparent);
+  border: 1px solid transparent;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.revert-file:hover {
+  border-color: var(--vscode-focusBorder);
+}
+
+.revert-file-name {
+  font-family: var(--oc-mono);
+}
+
+.revert-add {
+  color: var(--oc-ok);
+}
+
+.revert-del {
+  color: var(--oc-err);
+}

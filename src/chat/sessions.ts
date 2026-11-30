@@ -17,6 +17,8 @@ import type {
 } from "@opencode-ai/sdk/v2/types";
 import type {
   AgentView,
+  RevertFile,
+  RevertView,
   CommandItem,
   SkillItem,
   ModelChoice,
@@ -865,6 +867,45 @@ export class SessionService {
     this.ensureNoError(res);
   }
 
+  /**
+   * Zurückspulen vormerken (`POST /api/session/{id}/revert/stage`
+   * `{ messageID, files: true }`, live verifiziert): stellt die Dateien
+   * sofort auf den Stand vor `messageID` her; Nachrichten bleiben bis zum
+   * commit erhalten. 409 `SessionBusyError`, solange die Session läuft.
+   */
+  async revertStageRaw(sessionID: string, messageID: string): Promise<unknown> {
+    const path = `/api/session/${encodeURIComponent(sessionID)}/revert/stage`;
+    const res = await this.call((signal) =>
+      this.request("POST", path, { messageID, files: true }, signal)
+    );
+    this.ensureNoError(res);
+    // Flacher Body `{ data: Session.Revert }` (keine Location-Envelope, live
+    // verifiziert) – roh inkl. Patches; toRevertView liefert die Anzeigeform.
+    const body = payloadOf<unknown>(res.data);
+    const raw = isRecord(body) && isRecord(body.data) ? body.data : body;
+    return toRevertView(raw) ? raw : undefined;
+  }
+
+  /** Vorgemerktes Zurückspulen zurücknehmen (`DELETE …/revert`): Dateien wie vorher. */
+  async revertClear(sessionID: string): Promise<void> {
+    const path = `/api/session/${encodeURIComponent(sessionID)}/revert`;
+    const res = await this.call((signal) => this.request("DELETE", path, undefined, signal));
+    this.ensureNoError(res);
+  }
+
+  /** Zurückspulen bestätigen (`POST …/revert/commit`): Nachrichten ab dem Punkt weg. */
+  async revertCommit(sessionID: string): Promise<void> {
+    const path = `/api/session/${encodeURIComponent(sessionID)}/revert/commit`;
+    const res = await this.call((signal) => this.request("POST", path, undefined, signal));
+    this.ensureNoError(res);
+  }
+
+  /** Aktueller Roh-Revert-Zustand der Session (aus `GET /api/session/{id}`). */
+  async getRevertRaw(sessionID: string): Promise<unknown> {
+    const info = (await this.getSession(sessionID)) as unknown as { revert?: unknown };
+    return toRevertView(info?.revert) ? info.revert : undefined;
+  }
+
   async setMcpConnected(
     name: string,
     connected: boolean,
@@ -876,6 +917,34 @@ export class SessionService {
     const res = await this.call((signal) => this.request("POST", path, undefined, signal));
     this.ensureNoError(res);
   }
+}
+
+/** `Session.Revert` (Server) → RevertView; ohne messageID undefined. */
+export function toRevertView(raw: unknown): RevertView | undefined {
+  if (!isRecord(raw) || typeof raw.messageID !== "string" || raw.messageID.length === 0) {
+    return undefined;
+  }
+  const files: RevertFile[] = [];
+  for (const f of Array.isArray(raw.files) ? raw.files : []) {
+    if (!isRecord(f) || typeof f.file !== "string") continue;
+    const status = f.status === "added" || f.status === "deleted" ? f.status : "modified";
+    files.push({
+      file: f.file,
+      status,
+      additions: typeof f.additions === "number" ? f.additions : 0,
+      deletions: typeof f.deletions === "number" ? f.deletions : 0
+    });
+  }
+  return { messageID: raw.messageID, files };
+}
+
+/** Patch einer Datei aus dem Revert-Rohzustand (für die Diff-Anzeige). */
+export function revertPatchOf(raw: unknown, file: string): string | undefined {
+  if (!isRecord(raw) || !Array.isArray(raw.files)) return undefined;
+  for (const f of raw.files) {
+    if (isRecord(f) && f.file === file && typeof f.patch === "string") return f.patch;
+  }
+  return undefined;
 }
 
 /** Rohliste von `/api/agent` → AgentView[] (versteckte Agenten entfallen). */

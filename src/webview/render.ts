@@ -96,6 +96,7 @@ export type IconName =
   | "sparkle"
   | "plug"
   | "trash"
+  | "undo"
   | "chevron-down";
 
 const ICON_PATHS: Record<IconName, string[]> = {
@@ -155,6 +156,8 @@ const ICON_PATHS: Record<IconName, string[]> = {
     "M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z",
     "M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"
   ],
+  // Pfeil zurück: zurückspulen.
+  undo: ["M9 14L4 9l5-5", "M4 9h10.5a5.5 5.5 0 0 1 0 11H11"],
   // Mülleimer: Chat löschen.
   trash: ["M3 6h18", "M8 6V4h8v2", "M19 6l-1 14H6L5 6", "M10 11v6", "M14 11v6"],
   // Stecker: MCP-Server.

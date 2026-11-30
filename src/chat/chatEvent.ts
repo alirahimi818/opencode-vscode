@@ -166,6 +166,9 @@ export type ChatEvent =
       childSessionID?: string;
       timestamp: number;
     }
+  | { kind: "revertStaged"; sessionID: string; revert: unknown }
+  | { kind: "revertCleared"; sessionID: string }
+  | { kind: "revertCommitted"; sessionID: string }
   | {
       kind: "synthetic";
       sessionID: string;
@@ -726,6 +729,22 @@ export function toChatEvent(ev: V2Event, locale: Locale = "de"): ChatEvent | nul
         timestamp: isNum(data.timestamp) ? data.timestamp : created
       };
     }
+    case "session.revert.staged":
+    case "session.next.revert.staged": {
+      // Roh weitergeben: der Controller braucht auch die Patches (Diff-Anzeige).
+      if (!data || !isStr(data.sessionID) || !isRecord(data.revert)) return null;
+      return { kind: "revertStaged", sessionID: data.sessionID, revert: data.revert };
+    }
+    case "session.revert.cleared":
+    case "session.next.revert.cleared":
+      return data && isStr(data.sessionID)
+        ? { kind: "revertCleared", sessionID: data.sessionID }
+        : null;
+    case "session.revert.committed":
+    case "session.next.revert.committed":
+      return data && isStr(data.sessionID)
+        ? { kind: "revertCommitted", sessionID: data.sessionID }
+        : null;
     case "session.synthetic":
     case "session.next.synthetic": {
       // Synthetische Nachricht (z. B. Subagent-Ergebnis, metadata.source).

@@ -11,7 +11,7 @@ import { messagesToViews } from "../../src/chat/history";
 import { toChatEvent, type ChatEvent } from "../../src/chat/chatEvent";
 import { createChatSessionState, messagesOf, reduceChatEvent } from "../../src/chat/chatState";
 import { isWebviewMessage } from "../../src/protocol";
-import { toAgentViews } from "../../src/chat/sessions";
+import { revertPatchOf, toAgentViews, toRevertView } from "../../src/chat/sessions";
 import { toPromptInput } from "../../src/chat/context";
 import {
   agentAuthoringPrompt,
@@ -339,5 +339,61 @@ describe("Agenten", () => {
         }
       })
     ).toBe(false);
+  });
+});
+
+describe("Zurückspulen: Server-Formen", () => {
+  const raw = {
+    messageID: "msg_1",
+    snapshot: "s",
+    files: [
+      { file: "a.ts", patch: "P", additions: 1, deletions: 2, status: "deleted" },
+      { file: "b.ts", patch: "Q", additions: 3, deletions: 0, status: "seltsam" },
+      { patch: "ohne-name" }
+    ]
+  };
+
+  it("toRevertView: Dateien ohne Patches, unbekannter Status → modified", () => {
+    expect(toRevertView(raw)).toEqual({
+      messageID: "msg_1",
+      files: [
+        { file: "a.ts", status: "deleted", additions: 1, deletions: 2 },
+        { file: "b.ts", status: "modified", additions: 3, deletions: 0 }
+      ]
+    });
+    expect(toRevertView({ files: [] })).toBeUndefined();
+    expect(toRevertView(null)).toBeUndefined();
+  });
+
+  it("revertPatchOf findet den Patch einer Datei", () => {
+    expect(revertPatchOf(raw, "b.ts")).toBe("Q");
+    expect(revertPatchOf(raw, "c.ts")).toBeUndefined();
+  });
+
+  it("Events staged/cleared/committed (live verifiziert)", () => {
+    const e = (type: string, data: Record<string, unknown>) =>
+      toChatEvent({ id: "e", type, created: 1, data } as unknown as Parameters<
+        typeof toChatEvent
+      >[0]);
+    expect(e("session.revert.staged", { sessionID: "s", revert: raw })).toMatchObject({
+      kind: "revertStaged",
+      sessionID: "s"
+    });
+    expect(e("session.revert.cleared", { sessionID: "s" })).toEqual({
+      kind: "revertCleared",
+      sessionID: "s"
+    });
+    expect(e("session.revert.committed", { sessionID: "s", to: "msg_1" })).toEqual({
+      kind: "revertCommitted",
+      sessionID: "s"
+    });
+    expect(e("session.revert.staged", { sessionID: "s" })).toBeNull();
+  });
+
+  it("Protokoll: rewind nur mit Server-Nachrichten-ID", () => {
+    expect(isWebviewMessage({ type: "rewind", messageID: "msg_1" })).toBe(true);
+    expect(isWebviewMessage({ type: "rewind", messageID: "u-lokal" })).toBe(false);
+    expect(isWebviewMessage({ type: "rewindConfirm" })).toBe(true);
+    expect(isWebviewMessage({ type: "openRevertFile", file: "a.ts" })).toBe(true);
   });
 });

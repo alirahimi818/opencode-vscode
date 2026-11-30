@@ -175,6 +175,24 @@ export interface SessionSummary {
 
 export type ChatPartKind = "text" | "reasoning" | "tool" | "shell";
 
+/** Eine durch das Zurückspulen wiederhergestellte Datei (`FileDiff.Info`). */
+export interface RevertFile {
+  file: string;
+  status: "added" | "deleted" | "modified";
+  additions: number;
+  deletions: number;
+}
+
+/**
+ * Vorgemerktes Zurückspulen (`Session.Revert`, Server 2.3.2): ab
+ * `messageID` sind die Nachrichten verworfen und die Dateien bereits
+ * wiederhergestellt – bis zur Bestätigung (commit) oder Rücknahme (clear).
+ */
+export interface RevertView {
+  messageID: string;
+  files: RevertFile[];
+}
+
 /** Vom Agenten gestarteter Subagent (Tool `subagent`, Server 2.3.x). */
 export interface SubagentInfo {
   agent: string;
@@ -326,6 +344,10 @@ export type WebviewToExtension =
   | { type: "switchSession"; sessionID: string }
   | { type: "renameSession"; sessionID: string; title: string }
   | { type: "deleteSession"; sessionID: string }
+  | { type: "rewind"; messageID: string }
+  | { type: "rewindUndo" }
+  | { type: "rewindConfirm" }
+  | { type: "openRevertFile"; file: string }
   | { type: "searchSessions"; query: string }
   /** Chat-Liste auf das Projekt beschränken oder alle Chats zeigen. */
   | { type: "setSessionScope"; scope: SessionScope }
@@ -417,7 +439,10 @@ export type ExtensionToWebview =
       agent?: string;
       /** Nutzungsstatus (Kontext + Session-Gesamt); ohne Session abwesend. */
       usage?: ChatUsage;
+      /** Vorgemerktes Zurückspulen der Session (fehlt = keines). */
+      revert?: RevertView;
     }
+  | { type: "revertChanged"; sessionID: string; revert: RevertView | null }
   | { type: "messageAdded"; sessionID: string; message: ChatMessageView }
   | { type: "textDelta"; sessionID: string; messageID: string; partID: string; delta: string }
   | { type: "partUpdated"; sessionID: string; messageID: string; part: ChatPart }
@@ -515,6 +540,13 @@ export function isWebviewMessage(x: unknown): x is WebviewToExtension {
       );
     case "deleteSession":
       return isNonEmptyString(x.sessionID) && x.sessionID.startsWith("ses");
+    case "rewind":
+      return isNonEmptyString(x.messageID) && x.messageID.startsWith("msg_");
+    case "rewindUndo":
+    case "rewindConfirm":
+      return Object.keys(x).length === 1;
+    case "openRevertFile":
+      return isNonEmptyString(x.file);
     case "searchSessions":
       return typeof x.query === "string";
     case "setSessionScope":
@@ -832,6 +864,14 @@ export function isExtensionMessage(x: unknown): x is ExtensionToWebview {
       return isCatalogData(x.data);
     case "showCatalog":
       return isCatalogTab(x.what);
+    case "revertChanged":
+      return (
+        isNonEmptyString(x.sessionID) &&
+        (x.revert === null ||
+          (isRecord(x.revert) &&
+            isNonEmptyString(x.revert.messageID) &&
+            Array.isArray(x.revert.files)))
+      );
     case "focusInput":
       return Object.keys(x).length === 1;
     case "setInput":

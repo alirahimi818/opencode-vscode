@@ -998,6 +998,14 @@ function createActions(
     },
     insertAtCursor: (text, language) => insertAtCursor(text, language),
     openCodeFile: (code, language) => openCodeFile(code, language),
+    // Patch einer beim Zurückspulen wiederhergestellten Datei (farbiges Diff).
+    openPatch: async (file, patch) => {
+      const doc = await vscode.workspace.openTextDocument({
+        content: `# ${file}\n${patch}`,
+        language: "diff"
+      });
+      await vscode.window.showTextDocument(doc, { preview: true });
+    },
     attachActiveFile: () => attachActiveFile(),
     attachSelection: () => attachSelectionAction(),
     saveLocalFiles: (files) => saveLocalFiles(files, locale),

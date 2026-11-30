@@ -61,6 +61,12 @@ Kontext-Anhänge, Modellwahl und Freigabe von Tool-Permissionen.
   (de)aktivieren, entfernen oder anmelden (`opencode mcp auth`).
   Änderungen landen in der `opencode.json` (Projekt oder global,
   Kommentare bleiben erhalten); der Server übernimmt sie in Sekunden
+- **Zurückspulen** – jede eigene Nachricht hat „Bis hierher
+  zurückspulen“: die Dateien kehren auf den Stand davor zurück, der Text
+  landet zum Bearbeiten im Eingabefeld, spätere Nachrichten werden
+  gedimmt. Eine Leiste zeigt die wiederhergestellten Dateien (Klick zeigt
+  den Patch) mit „Rückgängig“ und „Bestätigen“; Weiterschreiben setzt dort
+  fort
 - **Agenten & Subagenten** – startet der Agent einen Subagenten,
   zeigt der Chat eine Karte mit Aufgabe und Live-Status (Kind-Session
   als Tab öffnen oder stoppen); sein Bericht erscheint als einklappbare

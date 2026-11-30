@@ -19,6 +19,7 @@ import type {
   SessionScope,
   SessionSummary,
   SkillItem,
+  RevertView,
   SubagentResult,
   TodoItem,
   WebviewToExtension
@@ -84,6 +85,8 @@ interface WebviewState {
   permissionMode: PermissionMode;
   /** Aktueller Agent der Session (Server-Wahrheit); "plan" = Plan-Modus. */
   agent?: string;
+  /** Vorgemerktes Zurückspulen der Session (Leiste + gedimmte Nachrichten). */
+  revert?: RevertView;
   /** Verfügbare Slash-Befehle des Servers (Befehlsmenü der Eingabe). */
   commands: CommandItem[];
   /** Skills des Servers (im "/"-Menü, Auswahl hängt einen Skill-Chip an). */
@@ -163,6 +166,8 @@ export class ChatApp {
   };
 
   private root: HTMLElement | null = null;
+  /** Leiste "Zurückgespult – rückgängig / bestätigen". */
+  private revertBar!: HTMLElement;
   /** "/"-Button der Aktionszeile (zählt beim Outside-Klick zum Menü). */
   private slashBtn!: HTMLButtonElement;
   /**
@@ -560,7 +565,11 @@ export class ChatApp {
       this.modelMenu,
       this.modeMenu
     );
-    footer.append(this.editHint, this.workingRow, composer);
+    // Leiste für ein vorgemerktes Zurückspulen (über dem Composer).
+    this.revertBar = el("div", "revert-bar");
+    this.revertBar.hidden = true;
+    this.revertBar.setAttribute("role", "status");
+    footer.append(this.editHint, this.workingRow, this.revertBar, composer);
 
     this.toastsEl = el("div", "toasts");
     this.toastsEl.setAttribute("role", "status");
@@ -1436,6 +1445,7 @@ export class ChatApp {
         this.state.models = raw.models;
         this.state.permissionMode = raw.permissionMode;
         this.state.agent = raw.agent;
+        this.state.revert = raw.revert;
         // Hinweis: Das `usage`-Feld im chatState wird nicht übernommen –
         // renderUsage() berechnet den Wert live aus den Nachrichten
         // (src/usage.ts), damit er sofort nach jedem Schritt aktuell ist.
@@ -1460,6 +1470,12 @@ export class ChatApp {
       case "skills":
         this.state.skills = raw.skills;
         if (!this.slashMenu.hidden) this.updateSlashMenu();
+        break;
+      case "revertChanged":
+        if (raw.sessionID !== this.key()) break;
+        this.state.revert = raw.revert ?? undefined;
+        this.renderMessages();
+        this.renderRevertBar();
         break;
       case "catalog":
         this.catalog?.update(raw.data);
@@ -1637,6 +1653,51 @@ export class ChatApp {
   // Rendering
   // -------------------------------------------------------------------------
 
+  /** Leiste für das vorgemerkte Zurückspulen (Dateien + Aktionen). */
+  private renderRevertBar(): void {
+    const bar = this.revertBar;
+    const rv = this.state.revert;
+    bar.replaceChildren();
+    bar.hidden = !rv;
+    if (!rv) return;
+    const L = this.locale;
+    const head = el("div", "revert-head");
+    head.appendChild(icon("undo", 13));
+    head.appendChild(
+      el(
+        "span",
+        "revert-text",
+        rv.files.length > 0
+          ? t(L, "rewindActive", { count: rv.files.length })
+          : t(L, "rewindActiveNoFiles")
+      )
+    );
+    const undo = el("button", "cm-btn", t(L, "rewindUndo"));
+    undo.type = "button";
+    undo.addEventListener("click", () => this.post({ type: "rewindUndo" }));
+    const ok = el("button", "cm-btn primary", t(L, "rewindConfirm"));
+    ok.type = "button";
+    ok.addEventListener("click", () => this.post({ type: "rewindConfirm" }));
+    head.append(undo, ok);
+    bar.appendChild(head);
+    if (rv.files.length > 0) {
+      const files = el("div", "revert-files");
+      for (const f of rv.files) {
+        const b = el("button", "revert-file " + f.status);
+        b.type = "button";
+        b.title = t(L, "rewindShowPatch");
+        b.append(
+          el("span", "revert-file-name", f.file),
+          el("span", "revert-add", "+" + f.additions),
+          el("span", "revert-del", "−" + f.deletions)
+        );
+        b.addEventListener("click", () => this.post({ type: "openRevertFile", file: f.file }));
+        files.appendChild(b);
+      }
+      bar.appendChild(files);
+    }
+  }
+
   private renderAll(): void {
     this.renderHeaderStatus();
     this.renderHeaderTitle();
@@ -1649,6 +1710,7 @@ export class ChatApp {
     this.renderBanner();
     this.renderChips();
     this.renderUsage();
+    this.renderRevertBar();
     this.renderInput();
   }
 
@@ -2155,11 +2217,17 @@ export class ChatApp {
     }
     const lastUser = this.lastMessageOfRole("user");
     const lastAssistant = this.lastMessageOfRole("assistant");
-    for (const msg of this.state.messages) {
-      container.appendChild(
-        this.buildMessageEl(msg, msg.id === lastUser?.id, msg.id === lastAssistant?.id)
-      );
-    }
+    // Vorgemerktes Zurückspulen: ab dem Punkt gedimmt (wird verworfen).
+    const cut = this.state.revert
+      ? this.state.messages.findIndex((m) => m.id === this.state.revert?.messageID)
+      : -1;
+    this.state.messages.forEach((msg, i) => {
+      const node = el("div", "msg " + msg.role);
+      if (cut >= 0 && i >= cut) node.classList.add("reverted");
+      this.fillMessageEl(node, msg, msg.id === lastUser?.id, msg.id === lastAssistant?.id);
+      this.messageEls.set(msg.id, node);
+      container.appendChild(node);
+    });
     this.updateJumpButton();
   }
 
@@ -2216,6 +2284,20 @@ export class ChatApp {
     actions.appendChild(
       iconButton("copy", t(this.locale, "copyMessage"), () => this.copyMessage(msg))
     );
+    // Zurückspulen bis vor diese Nachricht (nur Server-Nachrichten, nicht
+    // während einer Antwort und nicht im bereits verworfenen Bereich).
+    if (
+      msg.role === "user" &&
+      msg.id.startsWith("msg_") &&
+      !this.state.busy &&
+      !wrap.classList.contains("reverted")
+    ) {
+      actions.appendChild(
+        iconButton("undo", t(this.locale, "rewindHere"), () =>
+          this.post({ type: "rewind", messageID: msg.id })
+        )
+      );
+    }
     if (msg.role === "user" && isLastUser && !this.state.busy) {
       actions.appendChild(
         iconButton("edit", t(this.locale, "editResend"), () => this.editResend(msg))

@@ -1127,6 +1127,82 @@ it("Chat-Liste: Umschalter Projekt/Alle und Ordner-Kennzeichen", async () => {
   expect(bar.hidden).toBe(true);
 });
 
+it("Zurückspulen: Button an Nutzernachrichten, Leiste, gedimmte Nachrichten", async () => {
+  const app = document.querySelector(".chat-app")!;
+  const base = {
+    type: "chatState",
+    sessionID: "ses_r",
+    busy: false,
+    attachments: [],
+    permissions: [],
+    questions: [],
+    model: null,
+    models: [],
+    permissionMode: "ask",
+    messages: [
+      { id: "msg_u1", sessionID: "ses_r", role: "user", timestamp: 1, text: "Erste" },
+      { id: "msg_a1", sessionID: "ses_r", role: "assistant", timestamp: 2, parts: [] },
+      { id: "msg_u2", sessionID: "ses_r", role: "user", timestamp: 3, text: "Zweite" },
+      { id: "msg_a2", sessionID: "ses_r", role: "assistant", timestamp: 4, parts: [] }
+    ]
+  };
+  window.dispatchEvent(new MessageEvent("message", { data: base }));
+  await new Promise((r) => setTimeout(r, 10));
+  const bar = app.querySelector<HTMLElement>(".revert-bar")!;
+  expect(bar.hidden).toBe(true);
+  const rewindBtn = (id: string): HTMLButtonElement | null =>
+    app.querySelector<HTMLButtonElement>(
+      `[data-id="${id}"] button[aria-label="Rewind to here (restore files to this point)"]`
+    );
+  expect(rewindBtn("msg_u1")).not.toBeNull();
+  expect(rewindBtn("msg_a1")).toBeNull();
+  posts.length = 0;
+  rewindBtn("msg_u2")!.click();
+  expect(posts).toEqual([{ type: "rewind", messageID: "msg_u2" }]);
+
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: {
+        type: "revertChanged",
+        sessionID: "ses_r",
+        revert: {
+          messageID: "msg_u2",
+          files: [{ file: "a.ts", status: "modified", additions: 1, deletions: 3 }]
+        }
+      }
+    })
+  );
+  await new Promise((r) => setTimeout(r, 10));
+  expect(bar.hidden).toBe(false);
+  expect(bar.querySelector(".revert-text")?.textContent).toContain("1 file(s) restored");
+  // Ab dem Punkt gedimmt, davor nicht; im gedimmten Bereich kein Rewind-Button.
+  expect(app.querySelector('[data-id="msg_u1"]')!.classList.contains("reverted")).toBe(false);
+  expect(app.querySelector('[data-id="msg_u2"]')!.classList.contains("reverted")).toBe(true);
+  expect(app.querySelector('[data-id="msg_a2"]')!.classList.contains("reverted")).toBe(true);
+  expect(rewindBtn("msg_u2")).toBeNull();
+  posts.length = 0;
+  bar.querySelector<HTMLButtonElement>(".revert-file")!.click();
+  const btn = (text: string): HTMLButtonElement =>
+    Array.from(bar.querySelectorAll<HTMLButtonElement>("button")).find(
+      (b) => b.textContent === text
+    )!;
+  btn("Undo rewind").click();
+  btn("Confirm").click();
+  expect(posts).toEqual([
+    { type: "openRevertFile", file: "a.ts" },
+    { type: "rewindUndo" },
+    { type: "rewindConfirm" }
+  ]);
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: { type: "revertChanged", sessionID: "ses_r", revert: null }
+    })
+  );
+  await new Promise((r) => setTimeout(r, 10));
+  expect(bar.hidden).toBe(true);
+  expect(app.querySelector('[data-id="msg_u2"]')!.classList.contains("reverted")).toBe(false);
+});
+
 it("ungültige Nachrichten von der Extension werden ignoriert (kein Absturz)", async () => {
   window.dispatchEvent(new MessageEvent("message", { data: { type: "ready" } }));
   window.dispatchEvent(new MessageEvent("message", { data: "quatsch" }));

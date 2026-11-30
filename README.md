@@ -54,6 +54,10 @@ context attachments, model selection and tool-permission approval.
   permanently, remove, or sign in (`opencode mcp auth`). Changes are
   written to `opencode.json` (project or global, comments preserved) and
   picked up by the server within seconds
+- **Rewind** – every message of yours has "Rewind to here": files return
+  to their state before that message, the text goes back into the input
+  for editing, later messages are dimmed. A bar lists the restored files
+  (click for the patch) with Undo and Confirm; sending continues from there
 - **Agents & subagents** – when the agent starts a subagent, the chat
   shows a card with its task and live status (open the subagent's
   session in a tab, or stop it); its report appears as a collapsible

@@ -54,6 +54,13 @@ die Versionierung folgt [SemVer](https://semver.org/lang/de/).
 /api/session/{id}`, Subagenten-Sitzungen werden mitgelöscht);
   Umbenennen schreibt den Titel per `PATCH` auf den Server und fällt nur
   bei einem Fehler (ältere Server) auf den lokalen Anzeigetitel zurück.
+- **Zurückspulen (Rewind):** Jede Nutzernachricht hat „Bis hierher
+  zurückspulen“: die Dateien kehren sofort auf den Stand vor dieser
+  Nachricht zurück, der Text landet zum Bearbeiten im Eingabefeld, spätere
+  Nachrichten werden gedimmt. Eine Leiste über dem Eingabefeld zeigt die
+  wiederhergestellten Dateien (Klick zeigt den Patch als Diff) mit
+  „Rückgängig“ und „Bestätigen“; die nächste Nachricht bestätigt
+  automatisch (Revert-API des Servers, live verifiziert).
 - **Farbiges Logo** (`media/icon.png`) als Icon der Chat-Editor-Tabs, des
   Titelleisten-Buttons und auf dem Startbildschirm des Chats. Das Icon der
   Seitenleiste bleibt einfarbig (VS Code zeichnet es als Maske).

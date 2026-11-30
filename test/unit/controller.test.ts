@@ -208,6 +208,7 @@ interface Harness {
   formFetch: ReturnType<typeof vi.fn>;
   catalog: ReturnType<typeof vi.fn>;
   sessionMutate: ReturnType<typeof vi.fn>;
+  revertFetch: ReturnType<typeof vi.fn>;
   modelList: ReturnType<typeof vi.fn>;
   commandList: ReturnType<typeof vi.fn>;
   agentList: ReturnType<typeof vi.fn>;
@@ -279,6 +280,30 @@ function makeHarness(options: { includeWorkspace?: boolean } = {}): Harness {
       headers: { "Content-Type": "application/json" }
     });
   });
+  // Zurückspulen (Server 2.3.2): stage liefert einen flachen `{ data }`-Body.
+  const revertFetch = vi.fn(async (url: string, _init?: RequestInit) => {
+    if (/\/revert\/stage$/.test(url)) {
+      return new Response(
+        JSON.stringify({
+          data: {
+            messageID: "msg_u1",
+            snapshot: "abc",
+            files: [
+              {
+                file: "a.ts",
+                status: "modified",
+                additions: 0,
+                deletions: 2,
+                patch: "diff --git a/a.ts b/a.ts\n-x\n-y\n"
+              }
+            ]
+          }
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
+    return new Response(null, { status: 204 });
+  });
   // Session umbenennen/löschen (PATCH/DELETE /api/session/{id}, Server 2.3.2).
   const sessionMutate = vi.fn(
     async (_url: string, _init?: RequestInit) => new Response(null, { status: 204 })
@@ -286,6 +311,7 @@ function makeHarness(options: { includeWorkspace?: boolean } = {}): Harness {
   vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
     const url = String(input);
     const method = String(init?.method ?? "GET").toUpperCase();
+    if (/\/revert(\/|$)/.test(url)) return revertFetch(url, init);
     if ((method === "PATCH" || method === "DELETE") && /\/api\/session\/ses/.test(url)) {
       return sessionMutate(url, init);
     }
@@ -392,6 +418,7 @@ function makeHarness(options: { includeWorkspace?: boolean } = {}): Harness {
     formFetch,
     catalog,
     sessionMutate,
+    revertFetch,
     modelList,
     commandList,
     agentList,
@@ -2701,5 +2728,85 @@ describe("ChatController: Sessions umbenennen und löschen (Server)", () => {
     wv.send({ type: "deleteSession", sessionID: "ses_weg" });
     await settle();
     expect(c.notified.some((n) => n.kind === "error")).toBe(true);
+  });
+});
+
+describe("ChatController: Zurückspulen", () => {
+  it("rewind: stage mit files, Leiste + Nachrichtentext ins Eingabefeld; undo/confirm", async () => {
+    const h = makeHarness();
+    const openPatch = vi.fn();
+    h.actions.openPatch = openPatch;
+    const c = makeController(h);
+    const wv = await sendInConnected(c, "Bitte a.ts ändern");
+    // Die Nutzernachricht kennt der Controller aus dem Server-Echo.
+    h.queue.push(
+      ev("session.inbox.enqueued", {
+        inboxID: "msg_u1",
+        sessionID: "ses_new",
+        item: { type: "user", payload: { text: "Bitte a.ts ändern" } }
+      })
+    );
+    await settle();
+    wv.send({ type: "rewind", messageID: "msg_u1" });
+    await settle();
+    const [stageUrl, stageInit] = h.revertFetch.mock.calls[0] as [string, RequestInit];
+    expect(stageUrl).toMatch(/\/api\/session\/ses_new\/revert\/stage$/);
+    expect(JSON.parse(String(stageInit.body))).toEqual({ messageID: "msg_u1", files: true });
+    expect(wv.last("revertChanged")).toEqual({
+      type: "revertChanged",
+      sessionID: "ses_new",
+      revert: {
+        messageID: "msg_u1",
+        files: [{ file: "a.ts", status: "modified", additions: 0, deletions: 2 }]
+      }
+    });
+    expect(wv.last("setInput")).toEqual({ type: "setInput", text: "Bitte a.ts ändern" });
+    // Patch anzeigen
+    wv.send({ type: "openRevertFile", file: "a.ts" });
+    await settle();
+    expect(openPatch).toHaveBeenCalledWith("a.ts", "diff --git a/a.ts b/a.ts\n-x\n-y\n");
+    // Rückgängig → DELETE …/revert, Leiste weg
+    wv.send({ type: "rewindUndo" });
+    await settle();
+    const [clearUrl, clearInit] = h.revertFetch.mock.calls[1] as [string, RequestInit];
+    expect(clearUrl).toMatch(/\/revert$/);
+    expect(clearInit.method).toBe("DELETE");
+    expect(wv.last("revertChanged")).toEqual({
+      type: "revertChanged",
+      sessionID: "ses_new",
+      revert: null
+    });
+  });
+
+  it("Senden bei vorgemerktem Zurückspulen bestätigt es zuerst (commit)", async () => {
+    const h = makeHarness();
+    const c = makeController(h);
+    const wv = await sendInConnected(c);
+    wv.send({ type: "rewind", messageID: "msg_u1" });
+    await settle();
+    await c.controller.send("Neuer Versuch", [], wv.wv);
+    const urls = h.revertFetch.mock.calls.map((x) => String(x[0]));
+    expect(urls.some((u) => /\/revert\/commit$/.test(u))).toBe(true);
+    // Ohne vorgemerkten Punkt kein weiterer commit.
+    const before = h.revertFetch.mock.calls.length;
+    await c.controller.send("Noch einer", [], wv.wv);
+    expect(h.revertFetch.mock.calls.length).toBe(before);
+  });
+
+  it("Server-Events staged/cleared aus anderen Clients aktualisieren die Leiste", async () => {
+    const h = makeHarness();
+    const c = makeController(h);
+    const wv = await sendInConnected(c);
+    h.queue.push(
+      ev("session.revert.staged", {
+        sessionID: "ses_new",
+        revert: { messageID: "msg_x", files: [] }
+      })
+    );
+    await settle();
+    expect(wv.last("revertChanged")).toMatchObject({ revert: { messageID: "msg_x", files: [] } });
+    h.queue.push(ev("session.revert.cleared", { sessionID: "ses_new" }));
+    await settle();
+    expect(wv.last("revertChanged")).toMatchObject({ revert: null });
   });
 });
