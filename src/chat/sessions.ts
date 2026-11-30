@@ -449,13 +449,19 @@ export class SessionService {
     this.assertOk(res);
   }
 
-  /** Sessions neueste zuerst; optional mit Suchbegriff (Server-seitig). */
-  async listSessions(search?: string): Promise<SessionV2Info[]> {
-    const params: { order: "desc"; limit: number; search?: string } = {
+  /**
+   * Sessions neueste zuerst; optional mit Suchbegriff und Projektordner
+   * (beides Server-seitig). `directory` filtert exakt auf
+   * `location.directory` – Unter- und Elternordner zählen nicht
+   * (live verifiziert, Server 2.3.2).
+   */
+  async listSessions(search?: string, directory?: string): Promise<SessionV2Info[]> {
+    const params: { order: "desc"; limit: number; search?: string; directory?: string } = {
       order: "desc",
       limit: 200
     };
     if (search && search.length > 0) params.search = search;
+    if (directory && directory.length > 0) params.directory = directory;
     const res = await this.call((signal) => this.api.session.list(params, { signal }));
     this.assertOk(res);
     const list = res.data.data;

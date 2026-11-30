@@ -155,6 +155,12 @@ export interface FilePayload {
 export type ConnectionStatus =
   "connected" | "connecting" | "disconnected" | "auth-error" | "unreachable";
 
+/**
+ * Umfang der Chat-Liste: nur Chats des geöffneten Projekts (erster
+ * Workspace-Ordner) oder alle Chats des Servers.
+ */
+export type SessionScope = "project" | "all";
+
 export interface SessionSummary {
   id: string;
   title: string;
@@ -321,6 +327,8 @@ export type WebviewToExtension =
   | { type: "renameSession"; sessionID: string; title: string }
   | { type: "deleteSession"; sessionID: string }
   | { type: "searchSessions"; query: string }
+  /** Chat-Liste auf das Projekt beschränken oder alle Chats zeigen. */
+  | { type: "setSessionScope"; scope: SessionScope }
   | { type: "send"; text: string; attachments: AttachmentRef[] }
   | {
       type: "runCommand";
@@ -384,7 +392,15 @@ export interface PanelTabInfo {
 
 export type ExtensionToWebview =
   | { type: "connection"; status: ConnectionStatus; detail?: string }
-  | { type: "sessionList"; sessions: SessionSummary[]; activeID: string | null }
+  | {
+      type: "sessionList";
+      sessions: SessionSummary[];
+      activeID: string | null;
+      /** Aktueller Umfang der Liste. */
+      scope: SessionScope;
+      /** False ohne Workspace-Ordner: dann gibt es nur "alle", ohne Umschalter. */
+      projectAvailable: boolean;
+    }
   | {
       type: "chatState";
       sessionID: string;
@@ -430,6 +446,10 @@ export type ExtensionToWebview =
 
 function isRecord(x: unknown): x is Record<string, unknown> {
   return typeof x === "object" && x !== null && !Array.isArray(x);
+}
+
+function isSessionScope(x: unknown): x is SessionScope {
+  return x === "project" || x === "all";
 }
 
 function isNonEmptyString(x: unknown): x is string {
@@ -497,6 +517,8 @@ export function isWebviewMessage(x: unknown): x is WebviewToExtension {
       return isNonEmptyString(x.sessionID) && x.sessionID.startsWith("ses");
     case "searchSessions":
       return typeof x.query === "string";
+    case "setSessionScope":
+      return isSessionScope(x.scope);
     case "webviewError":
       return typeof x.message === "string";
     case "send":
@@ -733,7 +755,12 @@ export function isExtensionMessage(x: unknown): x is ExtensionToWebview {
         x.status === "unreachable"
       );
     case "sessionList":
-      return Array.isArray(x.sessions) && (x.activeID === null || typeof x.activeID === "string");
+      return (
+        Array.isArray(x.sessions) &&
+        (x.activeID === null || typeof x.activeID === "string") &&
+        isSessionScope(x.scope) &&
+        typeof x.projectAvailable === "boolean"
+      );
     case "chatState":
       return (
         typeof x.sessionID === "string" &&

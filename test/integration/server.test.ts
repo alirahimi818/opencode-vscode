@@ -227,6 +227,24 @@ describe("SessionService gegen Mock-Server", () => {
     expect(mock.requests.at(-1)?.query.search).toBe("projekt");
   });
 
+  it("listSessions() filtert per directory exakt auf den Projektordner", async () => {
+    const svc = new SessionService(
+      buildClient({ baseUrl: mock.baseUrl, password: PW }).v2,
+      mock.baseUrl,
+      5000,
+      PW
+    );
+    mock.addSession(sessionFixture("ses_here"));
+    mock.addSession(sessionFixture("ses_other", { location: { directory: "/andere/proj" } }));
+    mock.addSession(sessionFixture("ses_sub", { location: { directory: DIR + "/src" } }));
+    const mine = await svc.listSessions(undefined, DIR);
+    expect(mine.map((s) => s.id)).toEqual(["ses_here"]);
+    // Das SDK serialisiert flach als ?directory=… (nicht location[directory]).
+    expect(mock.requests.at(-1)?.query.directory).toBe(DIR);
+    const all = await svc.listSessions();
+    expect(all.map((s) => s.id).sort()).toEqual(["ses_here", "ses_other", "ses_sub"]);
+  });
+
   it("unbekannte Session wird als 'not-found' klassifiziert", async () => {
     const svc = new SessionService(
       buildClient({ baseUrl: mock.baseUrl, password: PW }).v2,

@@ -18,6 +18,8 @@ const validMessages: WebviewToExtension[] = [
   { type: "renameSession", sessionID: "ses_abc", title: "Neuer Titel" },
   { type: "searchSessions", query: "foo" },
   { type: "searchSessions", query: "" },
+  { type: "setSessionScope", scope: "project" },
+  { type: "setSessionScope", scope: "all" },
   {
     type: "send",
     text: "Hallo",
@@ -132,6 +134,8 @@ describe("isWebviewMessage – abgelehnte Nachrichten", () => {
     { type: "setPassword", extra: true },
     { type: "webviewError" },
     { type: "webviewError", message: 42 },
+    { type: "setSessionScope" },
+    { type: "setSessionScope", scope: "workspace" },
     // fehlende / ungültige Pflichtfelder
     { type: "switchSession" },
     { type: "switchSession", sessionID: "" },
@@ -219,11 +223,13 @@ const validExtensionMessages: ExtensionToWebview[] = [
   { type: "connection", status: "disconnected" },
   { type: "connection", status: "auth-error", detail: "401" },
   { type: "connection", status: "unreachable", detail: "ECONNREFUSED" },
-  { type: "sessionList", sessions: [], activeID: null },
+  { type: "sessionList", sessions: [], activeID: null, scope: "all", projectAvailable: false },
   {
     type: "sessionList",
-    sessions: [{ id: "ses_1", title: "Hallo", updatedAt: 1 }],
-    activeID: "ses_1"
+    sessions: [{ id: "ses_1", title: "Hallo", updatedAt: 1, location: "/w/p" }],
+    activeID: "ses_1",
+    scope: "project",
+    projectAvailable: true
   },
   {
     type: "chatState",
@@ -420,6 +426,10 @@ describe("isExtensionMessage – abgelehnte Nachrichten", () => {
     { type: "connection", status: "bogus" },
     { type: "sessionList" },
     { type: "sessionList", sessions: "x", activeID: null },
+    // Umfang ist Pflicht
+    { type: "sessionList", sessions: [], activeID: null },
+    { type: "sessionList", sessions: [], activeID: null, scope: "mine", projectAvailable: true },
+    { type: "sessionList", sessions: [], activeID: null, scope: "all" },
     {
       type: "chatState",
       sessionID: "s",

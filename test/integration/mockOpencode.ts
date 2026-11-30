@@ -369,6 +369,10 @@ export class MockOpencode {
     const search = query.search;
     const limit = query.limit ? Number.parseInt(query.limit, 10) : undefined;
     let list = [...this.sessions.values()];
+    // Wie Server 2.3.2: `directory` filtert exakt auf location.directory
+    // (keine Unter-/Elternordner).
+    const dir = query.directory;
+    if (dir) list = list.filter((info) => info.location?.directory === dir);
     if (search) {
       const s = search.toLowerCase();
       list = list.filter((info) => info.title.toLowerCase().includes(s));

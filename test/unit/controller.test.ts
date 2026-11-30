@@ -1103,6 +1103,58 @@ describe("ChatController: Webview-Handshake und -Nachrichten", () => {
     );
   });
 
+  it("Chat-Liste ist standardmäßig auf den Projektordner beschränkt", async () => {
+    const h = makeHarness();
+    const c = makeController(h);
+    const wv = makeWebview();
+    c.controller.registerWebview(wv.wv);
+    await connect(c);
+    await settle();
+    expect(h.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ directory: "/w/proj" }),
+      expect.anything()
+    );
+    expect(wv.last("sessionList")).toMatchObject({ scope: "project", projectAvailable: true });
+  });
+
+  it("setSessionScope 'all' lädt ohne Filter und wird gespeichert", async () => {
+    const h = makeHarness();
+    const c = makeController(h);
+    const wv = makeWebview();
+    c.controller.registerWebview(wv.wv);
+    await connect(c);
+    wv.send({ type: "setSessionScope", scope: "all" });
+    await settle();
+    const last = h.list.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+    expect(last.directory).toBeUndefined();
+    expect(wv.last("sessionList")).toMatchObject({ scope: "all" });
+    expect(h.memento.map.get("opencodeChat.sessionScope")).toBe("all");
+    // Neuer Controller übernimmt den gespeicherten Umfang.
+    const c2 = makeController(h);
+    await connect(c2);
+    await settle();
+    expect((h.list.mock.calls.at(-1)?.[0] as Record<string, unknown>).directory).toBeUndefined();
+    // Zurück auf Projekt: Schlüssel wird entfernt.
+    await c2.controller.setSessionScope("project");
+    expect(h.memento.map.has("opencodeChat.sessionScope")).toBe(false);
+    expect(h.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ directory: "/w/proj" }),
+      expect.anything()
+    );
+  });
+
+  it("ohne Workspace-Ordner: alle Chats, kein Umschalter", async () => {
+    const h = makeHarness();
+    h.workspace = null;
+    const c = makeController(h);
+    const wv = makeWebview();
+    c.controller.registerWebview(wv.wv);
+    await connect(c);
+    await settle();
+    expect((h.list.mock.calls.at(-1)?.[0] as Record<string, unknown>).directory).toBeUndefined();
+    expect(wv.last("sessionList")).toMatchObject({ scope: "all", projectAvailable: false });
+  });
+
   it("stop-Nachricht aus dem Webview unterbricht", async () => {
     const h = makeHarness();
     const c = makeController(h);

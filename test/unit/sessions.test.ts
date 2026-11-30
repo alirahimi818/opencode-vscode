@@ -495,6 +495,21 @@ describe("SessionService", () => {
     );
   });
 
+  it("listSessions gibt den Projektordner als directory weiter", async () => {
+    const { api, session } = makeApi();
+    session.list.mockResolvedValue(ok({ data: [], cursor: null }));
+    await svc(api).listSessions(undefined, "/w/proj");
+    expect(session.list).toHaveBeenCalledWith(
+      { order: "desc", limit: 200, directory: "/w/proj" },
+      expect.anything()
+    );
+    await svc(api).listSessions("foo", "");
+    expect(session.list).toHaveBeenLastCalledWith(
+      { order: "desc", limit: 200, search: "foo" },
+      expect.anything()
+    );
+  });
+
   it("listSessions ohne Suchbegriff und mit ungültiger Antwort", async () => {
     const { api, session } = makeApi();
     session.list.mockResolvedValue(ok({ data: "kaputt" }));

@@ -138,7 +138,9 @@ it("Auswahl eines Chats in der Chat-Liste schließt die Liste wieder", async () 
           { id: "ses-a", title: "Chat A", updatedAt: Date.now() },
           { id: "ses-b", title: "Chat B", updatedAt: Date.now() }
         ],
-        activeID: "ses-a"
+        activeID: "ses-a",
+        scope: "all",
+        projectAvailable: false
       }
     })
   );
@@ -1058,7 +1060,9 @@ it("Chat-Liste: Löschen mit Bestätigung in der Zeile", async () => {
       data: {
         type: "sessionList",
         sessions: [{ id: "ses_x", title: "Alter Chat", updatedAt: 1 }],
-        activeID: null
+        activeID: null,
+        scope: "project",
+        projectAvailable: true
       }
     })
   );
@@ -1078,6 +1082,49 @@ it("Chat-Liste: Löschen mit Bestätigung in der Zeile", async () => {
   )!;
   yes.click();
   expect(posts).toEqual([{ type: "deleteSession", sessionID: "ses_x" }]);
+});
+
+it("Chat-Liste: Umschalter Projekt/Alle und Ordner-Kennzeichen", async () => {
+  const app = document.querySelector(".chat-app")!;
+  const bar = app.querySelector<HTMLElement>(".session-scope")!;
+  const list = (scope: "project" | "all", projectAvailable: boolean): void => {
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        data: {
+          type: "sessionList",
+          sessions: [{ id: "ses_1", title: "Eins", updatedAt: 1, location: "/home/u/dev/alpha" }],
+          activeID: null,
+          scope,
+          projectAvailable
+        }
+      })
+    );
+  };
+  list("project", true);
+  await new Promise((r) => setTimeout(r, 10));
+  expect(bar.hidden).toBe(false);
+  const [projBtn, allBtn] = Array.from(bar.querySelectorAll<HTMLButtonElement>("button")) as [
+    HTMLButtonElement,
+    HTMLButtonElement
+  ];
+  expect(projBtn.textContent).toBe("This project");
+  expect(projBtn.getAttribute("aria-pressed")).toBe("true");
+  expect(app.querySelector(".session-folder")).toBeNull();
+
+  posts.length = 0;
+  allBtn.click();
+  expect(posts).toEqual([{ type: "setSessionScope", scope: "all" }]);
+  expect(allBtn.getAttribute("aria-pressed")).toBe("true");
+  list("all", true);
+  await new Promise((r) => setTimeout(r, 10));
+  const tag = app.querySelector<HTMLElement>(".session-folder");
+  expect(tag?.textContent).toBe("alpha");
+  expect(tag?.title).toBe("/home/u/dev/alpha");
+
+  // Ohne Workspace-Ordner kein Umschalter.
+  list("all", false);
+  await new Promise((r) => setTimeout(r, 10));
+  expect(bar.hidden).toBe(true);
 });
 
 it("ungültige Nachrichten von der Extension werden ignoriert (kein Absturz)", async () => {

@@ -23,7 +23,8 @@ context attachments, model selection and tool-permission approval.
     with retry
 - **Sessions** – 1:1 with OpenCode sessions: create, switch, rename
   and delete on the server (delete asks for confirmation and also removes
-  the chat's subagent sessions), searchable list
+  the chat's subagent sessions), searchable list – by default only the
+  chats of the open project, switchable to all projects
 - **Context** – attach the active file, the current selection or any
   files (picker or `@`-mention), removable as chips; optionally include
   the workspace folder (name + path) in the prompt

@@ -26,7 +26,8 @@ Kontext-Anhänge, Modellwahl und Freigabe von Tool-Permissionen.
     Ladeskelett, Leerzustand mit Beispiel-Prompts, Fehlerbanner mit Retry
 - **Sitzungen** – 1:1 mit OpenCode-Sitzungen: neu anlegen, umschalten,
   auf dem Server umbenennen und löschen (mit Bestätigung; Subagenten-
-  Sitzungen des Chats werden mitgelöscht), durchsuchbare Liste
+  Sitzungen des Chats werden mitgelöscht), durchsuchbare Liste – standardmäßig
+  nur die Chats des geöffneten Projekts, umschaltbar auf alle Projekte
 - **Kontext** – aktive Datei, Auswahl oder beliebige Dateien anhängen
   (Picker oder `@`-Erwähnung), entfernbar als Chips; optional
   Workspace-Ordner (Name + Pfad) mit im Prompt

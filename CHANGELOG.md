@@ -60,6 +60,15 @@ die Versionierung folgt [SemVer](https://semver.org/lang/de/).
 
 ### Geändert
 
+- **Chat-Liste pro Projekt:** Die Liste zeigt standardmäßig nur die Chats
+  des geöffneten Projekts (erster Workspace-Ordner – derselbe Pfad, mit
+  dem neue Chats angelegt werden); bisher erschienen die Chats aller
+  Projekte in jedem Fenster. Ein Umschalter „Dieses Projekt / Alle
+  Projekte“ unter der Suche wechselt den Umfang (pro Workspace
+  gespeichert); bei „Alle Projekte“ trägt jede Zeile den Projektordner.
+  Gefiltert wird server-seitig über `GET /api/session?directory=…`
+  (exakter Pfad, live verifiziert). Ohne Workspace-Ordner bleibt es bei
+  allen Chats.
 - **Playwright-Vorlage:** Im Projekt-Scope landen alle Playwright-Dateien
   (Screenshots, Snapshots – auch mit explizitem Namen) in
   `.playwright-mcp/`: `cwd: ".playwright-mcp"` + `--ignore-roots` +

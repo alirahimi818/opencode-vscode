@@ -25,6 +25,7 @@ import type {
   PermissionCard,
   PermissionReply,
   QuestionCard,
+  SessionScope,
   SessionSummary,
   WebviewToExtension
 } from "./protocol";
@@ -171,6 +172,7 @@ const STUCK_CHECK_DELAY_MS = 15000;
 const SELECTED_MODEL_KEY = "opencodeChat.selectedModel";
 const ACTIVE_SESSION_KEY = "opencodeChat.activeSession";
 const PANEL_TABS_KEY = "opencodeChat.panelTabs";
+const SESSION_SCOPE_KEY = "opencodeChat.sessionScope";
 
 function isModelRefValue(x: unknown): x is ModelRef {
   if (!x || typeof x !== "object") return false;
@@ -308,6 +310,8 @@ export class ChatController {
   private readonly pendingEvents = new Map<string, ChatEvent[]>();
   private sessionList: SessionSummary[] = [];
   private searchQuery = "";
+  /** Umfang der Chat-Liste (pro Workspace gespeichert, Default: Projekt). */
+  private sessionScope: SessionScope = "project";
   private metaTimer: ReturnType<typeof setTimeout> | null = null;
   /** model/command.updated -> entprellter Katalog-Re-Fetch. */
   private catalogTimer: ReturnType<typeof setTimeout> | null = null;
@@ -409,6 +413,7 @@ export class ChatController {
     const storedSession = this.state.get<string>(ACTIVE_SESSION_KEY);
     this.activeSessionID =
       typeof storedSession === "string" && storedSession.length > 0 ? storedSession : null;
+    if (this.state.get<unknown>(SESSION_SCOPE_KEY) === "all") this.sessionScope = "all";
     const storedTabs = parseStoredPanelTabs(this.state.get<unknown>(PANEL_TABS_KEY));
     if (storedTabs) {
       this.panelTabs = storedTabs.tabs;
@@ -751,11 +756,7 @@ export class ChatController {
   private sendSnapshot(target: WebviewLike): void {
     const sessionID = this.sessionOf(target);
     this.postTo(target, { type: "connection", status: this.status, detail: this.statusDetail });
-    this.postTo(target, {
-      type: "sessionList",
-      sessions: this.sessionList,
-      activeID: sessionID
-    });
+    this.postTo(target, this.sessionListMessage(sessionID));
     this.postTo(target, {
       type: "modelChanged",
       model: this.effectiveModelRef(),
@@ -870,12 +871,33 @@ export class ChatController {
   /** Sendet jedem Webview die Session-Liste mit seiner eigenen aktiven ID. */
   private broadcastSessionLists(): void {
     for (const wv of this.webviews) {
-      this.postTo(wv, {
-        type: "sessionList",
-        sessions: this.sessionList,
-        activeID: this.sessionOf(wv)
-      });
+      this.postTo(wv, this.sessionListMessage(this.sessionOf(wv)));
     }
+  }
+
+  private sessionListMessage(activeID: string | null): ExtensionToWebview {
+    const projectAvailable = this.hasWorkspace();
+    return {
+      type: "sessionList",
+      sessions: this.sessionList,
+      activeID,
+      scope: projectAvailable ? this.sessionScope : "all",
+      projectAvailable
+    };
+  }
+
+  private hasWorkspace(): boolean {
+    return (this.getWorkspace?.() ?? null) !== null;
+  }
+
+  /**
+   * Projektordner für den Listen-Filter: derselbe Pfad, mit dem neue
+   * Sessions angelegt werden (erster Workspace-Ordner). undefined bei
+   * Umfang "alle" oder ohne Workspace.
+   */
+  private sessionListDirectory(): string | undefined {
+    if (this.sessionScope !== "project") return undefined;
+    return this.getWorkspace?.()?.path;
   }
 
   /** Nur Webviews, die genau an sessionID gebunden sind, bekommen den chatState. */
@@ -1392,7 +1414,8 @@ export class ChatController {
     let list: SessionSummary[];
     try {
       const infos = await s.listSessions(
-        this.searchQuery.length > 0 ? this.searchQuery : undefined
+        this.searchQuery.length > 0 ? this.searchQuery : undefined,
+        this.sessionListDirectory()
       );
       let active: Set<string>;
       try {
@@ -1597,6 +1620,16 @@ export class ChatController {
   async searchSessions(query: string): Promise<void> {
     this.searchQuery = query.trim();
     void this.refreshSessions();
+  }
+
+  /** Chat-Liste auf das Projekt beschränken oder alle Chats zeigen. */
+  async setSessionScope(scope: SessionScope): Promise<void> {
+    if (scope === this.sessionScope) return;
+    this.sessionScope = scope;
+    void this.state.update(SESSION_SCOPE_KEY, scope === "all" ? "all" : undefined);
+    // Sofort umschalten (Umschalter-Zustand), Liste folgt vom Server.
+    this.broadcastSessionLists();
+    await this.refreshSessions();
   }
 
   // -------------------------------------------------------------------------
@@ -2458,6 +2491,9 @@ export class ChatController {
         return;
       case "searchSessions":
         await this.searchSessions(msg.query);
+        return;
+      case "setSessionScope":
+        await this.setSessionScope(msg.scope);
         return;
       case "send":
         await this.send(msg.text, msg.attachments, target);

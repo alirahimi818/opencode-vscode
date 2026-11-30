@@ -16,6 +16,7 @@ import type {
   PanelTabInfo,
   PermissionCard,
   QuestionCard,
+  SessionScope,
   SessionSummary,
   SkillItem,
   SubagentResult,
@@ -73,6 +74,10 @@ interface WebviewState {
   statusDetail?: string;
   sessions: SessionSummary[];
   activeSessionID: string | null;
+  /** Umfang der Chat-Liste (Projekt oder alle). */
+  sessionScope: SessionScope;
+  /** False ohne Workspace-Ordner: Umschalter ausgeblendet. */
+  projectAvailable: boolean;
   model: ModelRef | null;
   models: ModelChoice[];
   /** Permission-Modus der eigenen Session (Default "ask"). */
@@ -94,6 +99,13 @@ interface WebviewState {
   /** Chat-Tabs des Panels (nur im Panel-Webview gefüllt). */
   tabs: PanelTabInfo[];
   activeTabId: string | null;
+}
+
+/** Letztes Segment eines Ordnerpfads ("/a/b/proj" → "proj"); undefined ohne Pfad. */
+export function folderName(path: string | undefined): string | undefined {
+  if (!path) return undefined;
+  const parts = path.split(/[\\/]+/).filter((p) => p.length > 0);
+  return parts.length > 0 ? parts[parts.length - 1] : path;
 }
 
 function statusLabel(locale: Locale, s: ConnectionStatus): string {
@@ -131,6 +143,8 @@ export class ChatApp {
     status: "connecting",
     sessions: [],
     activeSessionID: null,
+    sessionScope: "project",
+    projectAvailable: false,
     model: null,
     models: [],
     permissionMode: "ask",
@@ -182,6 +196,7 @@ export class ChatApp {
   private tabStrip!: HTMLElement;
   private sessionsToggle!: HTMLElement;
   private sessionSearch!: HTMLInputElement;
+  private sessionScopeBar!: HTMLElement;
   private sessionList!: HTMLElement;
   private bannerEl!: HTMLElement;
   private messagesEl!: HTMLElement;
@@ -352,7 +367,29 @@ export class ChatApp {
     this.sessionList = el("ul", "session-list");
     this.sessionList.setAttribute("role", "listbox");
     this.sessionList.setAttribute("aria-label", t(this.locale, "chatsLabel"));
-    this.sessionPanel.append(this.sessionSearch, this.sessionList);
+    // Umfang: "Dieses Projekt" / "Alle Projekte" (Segment-Umschalter)
+    this.sessionScopeBar = el("div", "session-scope");
+    this.sessionScopeBar.setAttribute("role", "group");
+    this.sessionScopeBar.setAttribute("aria-label", t(this.locale, "sessionScopeLabel"));
+    this.sessionScopeBar.hidden = true;
+    const scopes: [SessionScope, "sessionScopeProject" | "sessionScopeAll"][] = [
+      ["project", "sessionScopeProject"],
+      ["all", "sessionScopeAll"]
+    ];
+    for (const [scope, key] of scopes) {
+      const b = el("button", "session-scope-btn", t(this.locale, key));
+      b.type = "button";
+      b.dataset.scope = scope;
+      b.setAttribute("aria-pressed", "false");
+      b.addEventListener("click", () => {
+        if (this.state.sessionScope === scope) return;
+        this.state.sessionScope = scope;
+        this.renderSessionScope();
+        this.post({ type: "setSessionScope", scope });
+      });
+      this.sessionScopeBar.appendChild(b);
+    }
+    this.sessionPanel.append(this.sessionSearch, this.sessionScopeBar, this.sessionList);
 
     // Nachrichtenbereich
     const region = el("div", "message-region");
@@ -1375,6 +1412,9 @@ export class ChatApp {
       case "sessionList":
         this.state.sessions = raw.sessions;
         this.state.activeSessionID = raw.activeID;
+        this.state.sessionScope = raw.scope;
+        this.state.projectAvailable = raw.projectAvailable;
+        this.renderSessionScope();
         this.renderSessionList();
         this.renderHeaderTitle();
         // Busy-Punkte und Titel der Tabs aktualisieren.
@@ -1955,11 +1995,31 @@ export class ChatApp {
     if (this.modelMenuOpen) this.renderModelMenu();
   }
 
+  private renderSessionScope(): void {
+    this.sessionScopeBar.hidden = !this.state.projectAvailable;
+    for (const b of Array.from(this.sessionScopeBar.children) as HTMLElement[]) {
+      const on = b.dataset.scope === this.state.sessionScope;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", String(on));
+    }
+  }
+
   private renderSessionList(): void {
     const list = this.sessionList;
     list.replaceChildren();
     if (this.state.sessions.length === 0) {
-      list.appendChild(el("li", "session-empty", t(this.locale, "noChatsFound")));
+      list.appendChild(
+        el(
+          "li",
+          "session-empty",
+          t(
+            this.locale,
+            this.state.projectAvailable && this.state.sessionScope === "project"
+              ? "noChatsInProject"
+              : "noChatsFound"
+          )
+        )
+      );
       return;
     }
     for (const s of this.state.sessions) {
@@ -1970,6 +2030,10 @@ export class ChatApp {
       row.tabIndex = 0;
       const title = s.localTitle ?? s.title;
       const titleEl = el("span", "session-title", title);
+      // Bei "Alle Projekte": Projektordner der Session als Kennzeichen.
+      const folder = this.state.sessionScope === "all" ? folderName(s.location) : undefined;
+      const folderEl = folder ? el("span", "session-folder", folder) : null;
+      if (folderEl) folderEl.title = s.location ?? "";
       const meta = el(
         "span",
         "session-meta",
@@ -1986,7 +2050,9 @@ export class ChatApp {
         this.confirmDelete(s, row)
       );
       del.classList.add("session-delete");
-      row.append(titleEl, meta, tabBtn, rename, del);
+      row.append(titleEl);
+      if (folderEl) row.append(folderEl);
+      row.append(meta, tabBtn, rename, del);
       row.addEventListener("click", (e) => {
         const target = e.target as Node;
         if (rename.contains(target) || tabBtn.contains(target) || del.contains(target)) return;

@@ -555,6 +555,59 @@ html[dir="rtl"] .settings-wrap {
   border-radius: var(--oc-radius-sm);
 }
 
+.session-scope {
+  display: flex;
+  gap: 2px;
+  margin-bottom: 6px;
+  padding: 2px;
+  border-radius: var(--oc-radius-sm);
+  background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-input-border, transparent);
+}
+
+.session-scope[hidden] {
+  display: none;
+}
+
+.session-scope-btn {
+  flex: 1;
+  padding: 2px 6px;
+  font: inherit;
+  font-size: 11.5px;
+  color: var(--vscode-descriptionForeground);
+  background: transparent;
+  border: none;
+  border-radius: calc(var(--oc-radius-sm) - 1px);
+  cursor: pointer;
+}
+
+.session-scope-btn:hover {
+  color: var(--vscode-foreground);
+}
+
+.session-scope-btn.active {
+  color: var(--vscode-button-foreground);
+  background: var(--vscode-button-background);
+}
+
+.session-scope-btn:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: 1px;
+}
+
+.session-folder {
+  flex: none;
+  max-width: 40%;
+  padding: 0 5px;
+  font-size: 10.5px;
+  color: var(--vscode-badge-foreground);
+  background: var(--vscode-badge-background);
+  border-radius: 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .session-list {
   list-style: none;
   margin: 0;
