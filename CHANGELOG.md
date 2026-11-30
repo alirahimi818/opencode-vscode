@@ -4,6 +4,32 @@ Alle nennenswerten Änderungen an diesem Projekt werden in dieser Datei
 dokumentiert. Das Format folgt [Keep a Changelog](https://keepachangelog.com/de/1.1.0/),
 die Versionierung folgt [SemVer](https://semver.org/lang/de/).
 
+## [1.1.0] – 2026-11-30
+
+### Hinzugefügt
+
+- **Bestätigung vor dem Bypass-Modus:** Der Wechsel in „Bypass“ (gibt
+  jede Berechtigungsanfrage frei, auch Shell-Befehle) zeigt jetzt einen
+  modalen Warnhinweis; „Aktivieren, nicht mehr fragen“ merkt sich die
+  Wahl global.
+- **Warnung bei unverschlüsselter Remote-Server-URL:** Zeigt
+  `opencodeChat.serverUrl` per `http://` auf einen nicht-lokalen Host und
+  ist ein Passwort gesetzt, warnt die Extension einmal pro URL, dass das
+  Passwort im Klartext übertragen wird.
+- **CI:** GitHub-Actions-Workflow (`lint`, `typecheck`, `test`, `build`)
+  für Pushes auf `main` und Pull Requests.
+
+### Geändert
+
+- **Private Ablage für Datei-Anhänge:** Statt des festen, geteilten
+  Verzeichnisses `/tmp/opencode-chat-attachments` legt jeder
+  Extension-Host per `mkdtemp` ein eigenes Verzeichnis (Modus 0700) an;
+  Dateien werden mit 0600 geschrieben und das Verzeichnis beim
+  Deaktivieren entfernt.
+- **README:** Hinweis, dass `opencodeChat.password` im Klartext in der
+  `settings.json` liegt – der Befehl „Server-Passwort setzen“
+  (SecretStorage) ist vorzuziehen.
+
 ## [1.0.1] – 2026-11-30
 
 ### Hinzugefügt

@@ -7,6 +7,7 @@
 import * as vscode from "vscode";
 import { randomBytes } from "node:crypto";
 import * as fs from "node:fs/promises";
+import { rmSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { ConfigService } from "./config";
@@ -18,6 +19,7 @@ import { buildAuthHeader, buildClient } from "./server/client";
 import {
   LOCAL_HOSTS,
   ServerProcess,
+  isInsecureRemoteUrl,
   parseGeneratedPassword,
   parseServerTarget
 } from "./serverProcess";
@@ -72,8 +74,11 @@ export function activate(context: vscode.ExtensionContext): void {
     () => openNewChatTab(),
     () => void restartServerCommand(),
     locale,
-    () => void setServerPasswordCommand()
+    () => void setServerPasswordCommand(),
+    context.globalState
   );
+  // Privates tmp-Verzeichnis der Anhänge beim Deaktivieren entfernen.
+  context.subscriptions.push({ dispose: () => removeAttachmentDir() });
 
   const statusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
   context.subscriptions.push(statusItem);
@@ -184,10 +189,19 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push({ dispose: () => controller.dispose() });
   context.subscriptions.push(config);
   config.startWatching();
+  // Warnung bei Klartext-Passwort an entfernte Hosts – je URL einmal pro Fenster.
+  const warnedInsecureUrls = new Set<string>();
+  const warnIfInsecure = (baseUrl: string, password: string | undefined): void => {
+    if (!password || warnedInsecureUrls.has(baseUrl) || !isInsecureRemoteUrl(baseUrl)) return;
+    warnedInsecureUrls.add(baseUrl);
+    void vscode.window.showWarningMessage(t(locale, "insecureServerUrl", { url: baseUrl }));
+  };
+  void config.get().then((cfg) => warnIfInsecure(cfg.baseUrl, cfg.password));
   context.subscriptions.push(
     config.onDidChange(() => {
       void (async () => {
         const cfg = await config.get();
+        warnIfInsecure(cfg.baseUrl, cfg.password);
         // Läuft ein von der Extension gestarteter Server mit einem anderen
         // Passwort als dem aktuellen? OpenCode lässt sich nicht zur
         // Laufzeit umauthentifizieren – der Server wird neu gestartet.
@@ -939,7 +953,8 @@ function createActions(
   openNewChatTab: () => void,
   restartServer: () => void | Promise<void>,
   locale: Locale,
-  requestPasswordChange?: () => void | Promise<void>
+  requestPasswordChange?: () => void | Promise<void>,
+  globalState?: vscode.Memento
 ): ChatControllerActions {
   return {
     copyText: async (text) => {
@@ -953,8 +968,29 @@ function createActions(
     openEditorPanel,
     openNewChatTab,
     restartServer,
-    requestPasswordChange
+    requestPasswordChange,
+    confirmBypassMode: () => confirmBypassMode(locale, globalState)
   };
+}
+
+const BYPASS_CONFIRMED_KEY = "opencodeChat.bypassConfirmed";
+
+/**
+ * Modaler Warnhinweis vor dem Bypass-Modus. "Nicht mehr fragen" wird
+ * global (fensterübergreifend) gemerkt.
+ */
+async function confirmBypassMode(locale: Locale, state?: vscode.Memento): Promise<boolean> {
+  if (state?.get<boolean>(BYPASS_CONFIRMED_KEY) === true) return true;
+  const enable = t(locale, "bypassEnable");
+  const always = t(locale, "bypassEnableAlways");
+  const choice = await vscode.window.showWarningMessage(
+    t(locale, "bypassConfirm"),
+    { modal: true },
+    enable,
+    always
+  );
+  if (choice === always) await state?.update(BYPASS_CONFIRMED_KEY, true);
+  return choice === enable || choice === always;
 }
 
 /** Laufende Nummern für eindeutige tmp-Dateinamen und -Chips (pro Host). */
@@ -962,19 +998,61 @@ let localFileSeq = 0;
 let localImageSeq = 0;
 
 /**
+ * Privates Anhang-Verzeichnis dieses Extension-Hosts (mkdtemp → Modus 0700,
+ * zufälliger Name), lazy angelegt. Ein fester, geteilter Pfad unter /tmp
+ * wäre für andere Nutzer lesbar bzw. vorab anlegbar.
+ */
+let attachmentDir: Promise<string> | null = null;
+/** Aufgelöster Pfad, damit das Aufräumen synchron laufen kann. */
+let attachmentDirPath: string | undefined;
+
+function ensureAttachmentDir(): Promise<string> {
+  if (attachmentDir === null) {
+    const created = fs.mkdtemp(path.join(os.tmpdir(), "opencode-chat-"));
+    attachmentDir = created;
+    created.then(
+      (dir) => {
+        attachmentDirPath = dir;
+      },
+      () => {
+        // Fehlgeschlagenes Anlegen nicht cachen – nächster Versuch legt neu an.
+        if (attachmentDir === created) attachmentDir = null;
+      }
+    );
+  }
+  return attachmentDir;
+}
+
+/**
+ * Entfernt das Anhang-Verzeichnis samt Inhalt (beim Deaktivieren).
+ * Synchron, weil der Extension-Host beim Schließen des Fensters nicht
+ * auf ausstehende Promises wartet.
+ */
+function removeAttachmentDir(): void {
+  const dir = attachmentDirPath;
+  attachmentDir = null;
+  attachmentDirPath = undefined;
+  if (dir === undefined) return;
+  try {
+    rmSync(dir, { recursive: true, force: true });
+  } catch {
+    // bereits entfernt bzw. nicht löschbar – /tmp wird ohnehin geleert.
+  }
+}
+
+/**
  * Aus dem System-Dateidialog des Webviews übergebene Dateien (als data-URLs)
  * auf dem Extension-Host anhängen. Bilder bleiben inline (data-URL-Chips);
  * alle anderen Dateien werden als temporäre Datei im tmp-Verzeichnis des
  * Hosts abgelegt, damit der OpenCode-Server sie als file://-URI von der
- * Platte lesen kann. /tmp ist flüchtig, die Dateien werden daher nicht
- * aktiv aufgeräumt.
+ * Platte lesen kann. Ablage im privaten Verzeichnis (ensureAttachmentDir,
+ * Dateien 0600), das beim Deaktivieren der Erweiterung entfernt wird.
  */
 async function saveLocalFiles(
   files: FilePayload[],
   locale: Locale
 ): Promise<AttachmentRef[] | null> {
   const out: AttachmentRef[] = [];
-  const dir = path.join(os.tmpdir(), "opencode-chat-attachments");
   for (const f of files) {
     // data-URL in MIME-Präfix und Base64-Körper zerlegen.
     const match = /^data:([^;,]+)?(;base64)?,([\s\S]*)$/.exec(f.dataUrl);
@@ -995,9 +1073,9 @@ async function saveLocalFiles(
     const safeName = path.basename(f.name).replace(/[^\w.-]+/g, "_") || "datei";
     let p: string;
     try {
-      await fs.mkdir(dir, { recursive: true });
+      const dir = await ensureAttachmentDir();
       p = path.join(dir, `${Date.now()}-${localFileSeq++}-${safeName}`);
-      await fs.writeFile(p, bytes);
+      await fs.writeFile(p, bytes, { mode: 0o600 });
     } catch {
       void vscode.window.showErrorMessage(t(locale, "fileSaveError", { label }));
       continue;

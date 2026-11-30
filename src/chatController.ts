@@ -81,6 +81,12 @@ export interface ChatControllerActions {
   restartServer?(): void | Promise<void>;
   /** Optional: Server-Passwort-Dialog im Extension-Host öffnen. */
   requestPasswordChange?(): void | Promise<void>;
+  /**
+   * Optional: Bestätigung vor dem Wechsel in den Modus "bypass" (gibt
+   * auch Shell-Befehle ungefragt frei). false = Wechsel abbrechen.
+   * Ohne Implementierung wird nicht nachgefragt.
+   */
+  confirmBypassMode?(): Promise<boolean>;
 }
 
 /** Strukturiertes Minimum der ConfigService (Settings + SecretStorage). */
@@ -2220,6 +2226,16 @@ export class ChatController {
         await this.selectModel(msg.model, target);
         return;
       case "setPermissionMode":
+        if (msg.mode === "bypass" && this.actions.confirmBypassMode) {
+          // Nur fragen, wenn sich tatsächlich etwas ändert.
+          if (
+            this.modeFor(this.sessionOf(target), target) !== "bypass" &&
+            !(await this.actions.confirmBypassMode())
+          ) {
+            this.logLine("Bypass-Modus vom Nutzer abgelehnt");
+            return;
+          }
+        }
         this.setPermissionMode(msg.mode, target);
         return;
       case "enterPlan":

@@ -73,6 +73,22 @@ export function parseServerTarget(baseUrl: string): ServerTarget | null {
 }
 
 /**
+ * True, wenn die Base-URL per unverschlüsseltem HTTP auf einen nicht-lokalen
+ * Host zeigt – dann ginge der Basic-Auth-Header (Passwort) im Klartext
+ * übers Netz. Ungültige URLs gelten nicht als unsicher (eigene Meldung).
+ */
+export function isInsecureRemoteUrl(baseUrl: string): boolean {
+  let u: URL;
+  try {
+    u = new URL(baseUrl);
+  } catch {
+    return false;
+  }
+  const host = u.hostname.replace(/^\[|\]$/g, "");
+  return u.protocol === "http:" && !LOCAL_HOSTS.has(host);
+}
+
+/**
  * Startet, überwacht und beendet genau einen "opencode serve"-Prozess.
  * Mehrere parallele Instanzen werden abgelehnt (already-running).
  */

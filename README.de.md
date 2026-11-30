@@ -80,6 +80,11 @@ gestartet. Das Passwort liegt im SecretStorage bzw. (optional) in der
 Einstellung – ein nicht-leerer Einstellungswert hat Vorrang vor dem
 SecretStorage-Wert.
 
+> **Besser den Befehl als die Einstellung verwenden.** Ein Wert in
+> `opencodeChat.password` steht im Klartext in der `settings.json` und
+> wird ggf. per Settings Sync auf andere Rechner übertragen. „Server-Passwort
+> setzen“ legt ihn stattdessen im verschlüsselten SecretStorage ab.
+
 Der gestartete Server bindet immer nur `127.0.0.1`, und seine
 Server-Ausgabe landet im Ausgabe-Kanal **„OpenCode Server“**.
 

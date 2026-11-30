@@ -73,6 +73,11 @@ the extension already runs a server, it is restarted with the new
 password automatically. The password lives in SecretStorage or
 (optionally) the setting – a non-empty setting value wins.
 
+> **Prefer the command over the setting.** A value in `opencodeChat.password`
+> is stored in plain text in `settings.json` and may be synced to other
+> machines via Settings Sync. **Set server password** keeps it in the
+> encrypted SecretStorage instead.
+
 The started server binds `127.0.0.1` only, and its output goes to the
 **"OpenCode Server"** output channel.
 

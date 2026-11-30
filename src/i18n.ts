@@ -114,6 +114,12 @@ const EN = {
   noAnswer: "No response available.",
   fileLabelDefault: "File",
   fileSaveError: 'Could not save file "{label}".',
+  bypassConfirm:
+    "Bypass mode auto-approves EVERY permission request of this session – including shell commands and web requests. Only deny rules in opencode.json still apply. Enable it?",
+  bypassEnable: "Enable bypass",
+  bypassEnableAlways: "Enable, don't ask again",
+  insecureServerUrl:
+    "The server URL {url} points to a remote host over unencrypted HTTP – the server password is sent in clear text. Use https:// or an SSH tunnel to 127.0.0.1.",
   newChatTabTitle: "OpenCode Chat – new",
 
   // --- webview/app.ts: Status & Vorschläge --------------------------------
@@ -319,6 +325,12 @@ const DE: Record<keyof typeof EN, string> = {
   noAnswer: "Keine Antwort vorhanden.",
   fileLabelDefault: "Datei",
   fileSaveError: 'Datei "{label}" konnte nicht gespeichert werden.',
+  bypassConfirm:
+    "Der Bypass-Modus gibt JEDE Berechtigungsanfrage dieser Session automatisch frei – auch Shell-Befehle und Web-Zugriffe. Es greifen nur noch deny-Regeln aus opencode.json. Aktivieren?",
+  bypassEnable: "Bypass aktivieren",
+  bypassEnableAlways: "Aktivieren, nicht mehr fragen",
+  insecureServerUrl:
+    "Die Server-URL {url} zeigt per unverschlüsseltem HTTP auf einen entfernten Host – das Server-Passwort wird im Klartext übertragen. Besser https:// oder einen SSH-Tunnel auf 127.0.0.1 verwenden.",
   newChatTabTitle: "OpenCode Chat – neu",
 
   webStatusConnected: "Verbunden",

@@ -4,6 +4,7 @@ import type { ChildProcess } from "node:child_process";
 import {
   LOCAL_HOSTS,
   ServerProcess,
+  isInsecureRemoteUrl,
   parseGeneratedPassword,
   parseServerTarget
 } from "../../src/serverProcess";
@@ -246,5 +247,23 @@ describe("ServerProcess", () => {
     proc.dispose();
     expect(fake.kill).toHaveBeenCalledWith("SIGTERM");
     expect(proc.isRunning()).toBe(false);
+  });
+});
+
+describe("isInsecureRemoteUrl", () => {
+  it("lokale Hosts sind auch per http sicher", () => {
+    expect(isInsecureRemoteUrl("http://127.0.0.1:4096")).toBe(false);
+    expect(isInsecureRemoteUrl("http://localhost:4096")).toBe(false);
+    expect(isInsecureRemoteUrl("http://[::1]:4096")).toBe(false);
+  });
+
+  it("entfernte Hosts per http sind unsicher, per https nicht", () => {
+    expect(isInsecureRemoteUrl("http://192.168.1.5:4096")).toBe(true);
+    expect(isInsecureRemoteUrl("http://devbox.example:4096")).toBe(true);
+    expect(isInsecureRemoteUrl("https://devbox.example")).toBe(false);
+  });
+
+  it("ungueltige URLs gelten nicht als unsicher", () => {
+    expect(isInsecureRemoteUrl("kein url")).toBe(false);
   });
 });

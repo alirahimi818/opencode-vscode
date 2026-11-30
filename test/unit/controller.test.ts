@@ -1167,6 +1167,47 @@ describe("ChatController: Permission-Modi", () => {
     }
   });
 
+  it("bypass fragt vorher nach; Ablehnen laesst den Modus unveraendert", async () => {
+    const h = makeHarness();
+    const confirm = vi.fn(async () => false);
+    h.actions.confirmBypassMode = confirm;
+    const c = makeController(h);
+    const wv = await sendInConnected(c);
+    wv.send({ type: "setPermissionMode", mode: "bypass" });
+    await settle();
+    expect(confirm).toHaveBeenCalledTimes(1);
+    const cs = wv.last("chatState");
+    if (cs && cs.type === "chatState") {
+      expect(cs.permissionMode).toBe("ask");
+    }
+  });
+
+  it("bypass nach Bestaetigung aktiv; erneute Wahl fragt nicht noch einmal", async () => {
+    const h = makeHarness();
+    const confirm = vi.fn(async () => true);
+    h.actions.confirmBypassMode = confirm;
+    const c = makeController(h);
+    const wv = await sendInConnected(c);
+    wv.send({ type: "setPermissionMode", mode: "bypass" });
+    await settle();
+    const cs = wv.last("chatState");
+    expect(cs && cs.type === "chatState" ? cs.permissionMode : undefined).toBe("bypass");
+    wv.send({ type: "setPermissionMode", mode: "bypass" });
+    await settle();
+    expect(confirm).toHaveBeenCalledTimes(1);
+  });
+
+  it("auto fragt nicht nach", async () => {
+    const h = makeHarness();
+    const confirm = vi.fn(async () => false);
+    h.actions.confirmBypassMode = confirm;
+    const c = makeController(h);
+    const wv = await sendInConnected(c);
+    wv.send({ type: "setPermissionMode", mode: "auto" });
+    await settle();
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
   it("Modus auto genehmigt Datei-Permissionen automatisch (reply once)", async () => {
     const h = makeHarness();
     const c = makeController(h);
