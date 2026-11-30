@@ -61,9 +61,11 @@ die Versionierung folgt [SemVer](https://semver.org/lang/de/).
   wiederhergestellten Dateien (Klick zeigt den Patch als Diff) mit
   „Rückgängig“ und „Bestätigen“; die nächste Nachricht bestätigt
   automatisch (Revert-API des Servers, live verifiziert).
-- **Neues Logo:** Sprechblase mit `</>` (Chat + Code) statt des bisherigen
-  Icons, das dem VS-Code-Logo ähnelte (Marken-Richtlinien des Marketplace);
-  Quelle `media/icon.svg`, das einfarbige Seitenleisten-Icon passt dazu.
+- **Neues Logo:** das OpenCode-App-Icon mit einer Chat-Sprechblase als
+  Badge (statt des bisherigen, dem VS-Code-Logo ähnelnden Icons); Quelle
+  `media/icon.svg`, das einfarbige Seitenleisten-Icon passt dazu.
+- **README neu:** kürzer, mit Installation in zwei Schritten und neuen
+  Screenshots (Chat, Subagenten, Zurückspulen, Skills, Agenten, MCP).
 - **Farbiges Logo** (`media/icon.png`) als Icon der Chat-Editor-Tabs, des
   Titelleisten-Buttons und auf dem Startbildschirm des Chats. Das Icon der
   Seitenleiste bleibt einfarbig (VS Code zeichnet es als Maske).

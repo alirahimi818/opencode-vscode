@@ -19,3 +19,4 @@ AGENTS.md
 opencode.json
 .playwright-mcp/**
 *.png
+media/screenshots/**
