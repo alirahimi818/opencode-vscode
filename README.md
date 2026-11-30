@@ -99,45 +99,45 @@ port → adjust `opencodeChat.serverUrl`).
 
 ## Settings
 
-| Setting                    | Default                 | Meaning                                                                                                                        |
-| -------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `opencodeChat.serverUrl`   | `http://127.0.0.1:4096` | Base URL of the OpenCode server                                                                                                  |
-| `opencodeChat.password`    | _(empty)_               | Server password as a setting; non-empty wins over the SecretStorage value (command "Set server password")                        |
-| `opencodeChat.defaultModel`| _(empty)_               | Default model `providerID/modelID`; empty = server default                                                                       |
-| `opencodeChat.requestTimeout` | `30000`              | Timeout (ms) for non-streaming calls                                                                                             |
-| `opencodeChat.includeWorkspace` | `false`            | Attach the workspace folder (name + path) as context (off by default – the server already runs in the workspace)                |
-| `opencodeChat.autoStartServer` | `true`              | Automatically start an unreachable local server (localhost)                                                                      |
-| `opencodeChat.serverCommand` | `opencode`            | Command used to start the server: name from PATH or absolute path                                                                |
+| Setting                         | Default                 | Meaning                                                                                                          |
+| ------------------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `opencodeChat.serverUrl`        | `http://127.0.0.1:4096` | Base URL of the OpenCode server                                                                                  |
+| `opencodeChat.password`         | _(empty)_               | Server password as a setting; non-empty wins over the SecretStorage value (command "Set server password")        |
+| `opencodeChat.defaultModel`     | _(empty)_               | Default model `providerID/modelID`; empty = server default                                                       |
+| `opencodeChat.requestTimeout`   | `30000`                 | Timeout (ms) for non-streaming calls                                                                             |
+| `opencodeChat.includeWorkspace` | `false`                 | Attach the workspace folder (name + path) as context (off by default – the server already runs in the workspace) |
+| `opencodeChat.autoStartServer`  | `true`                  | Automatically start an unreachable local server (localhost)                                                      |
+| `opencodeChat.serverCommand`    | `opencode`              | Command used to start the server: name from PATH or absolute path                                                |
 
 ## Commands & keyboard
 
-| Command                      | Shortcut                   |
-| ---------------------------- | -------------------------- |
-| Open chat                    | `Ctrl+Alt+C` / `Cmd+Alt+C` |
-| New chat                     | `Ctrl+Alt+N` / `Cmd+Alt+N` |
-| Stop response                | `Esc` (chat focused)       |
-| Open chat in editor          | –                          |
-| Rebuild connection           | –                          |
-| Print diagnostics            | –                          |
-| Set server password          | –                          |
-| Start / restart / stop local server | –                     |
-| Attach selection as context  | –                          |
-| Copy message                 | –                          |
-| Insert code at cursor        | –                          |
-| Open code in new file        | –                          |
+| Command                             | Shortcut                   |
+| ----------------------------------- | -------------------------- |
+| Open chat                           | `Ctrl+Alt+C` / `Cmd+Alt+C` |
+| New chat                            | `Ctrl+Alt+N` / `Cmd+Alt+N` |
+| Stop response                       | `Esc` (chat focused)       |
+| Open chat in editor                 | –                          |
+| Rebuild connection                  | –                          |
+| Print diagnostics                   | –                          |
+| Set server password                 | –                          |
+| Start / restart / stop local server | –                          |
+| Attach selection as context         | –                          |
+| Copy message                        | –                          |
+| Insert code at cursor               | –                          |
+| Open code in new file               | –                          |
 
 ## Troubleshooting
 
-| Symptom                                              | Cause / fix                                                                                                                                                                                                                     |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| "OpenCode server not reachable at …"                 | Server not running or wrong port/URL. Run "Start local server" (or auto-start if `opencodeChat.autoStartServer` is on), check `opencodeChat.serverUrl`.                                                                          |
-| "Could not start the OpenCode server …"              | `opencode` not on the extension host's `PATH` (e.g. only added in `.bashrc`). Set `opencodeChat.serverCommand` to the absolute path (under WSL typically `~/.opencode/bin/opencode`). Server output: channel "OpenCode Server". |
-| "Wrong server password …"                            | Fix via the banner/status-bar button "Set password", the "Set server password" command, or `opencodeChat.password`. For a server started by the extension it is restarted automatically; for a manual server set `OPENCODE_SERVER_PASSWORD` there. |
-| Changed an API key in `opencode.json`, server still uses the old one | Config is only read at start → "Restart local server" (menu under the gear button in the chat header or the command palette).                                               |
-| "The server does not support this API version"       | OpenCode server too old → `opencode update`.                                                                                                                                                                                    |
-| Response aborted (timeout)                           | Non-streaming calls take too long → raise `opencodeChat.requestTimeout`.                                                                                                                                                        |
-| Status bar stuck on "connecting …"                   | SSE stream has problems → "Rebuild connection".                                                                                                                                                                                 |
-| Connection status "unreachable" persists             | Run "OpenCode Chat: Print diagnostics" (F1) – logs target, fetch self-test, SDK call and event stream to the "OpenCode Chat" output channel.                                                                                  |
+| Symptom                                                              | Cause / fix                                                                                                                                                                                                                                        |
+| -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "OpenCode server not reachable at …"                                 | Server not running or wrong port/URL. Run "Start local server" (or auto-start if `opencodeChat.autoStartServer` is on), check `opencodeChat.serverUrl`.                                                                                            |
+| "Could not start the OpenCode server …"                              | `opencode` not on the extension host's `PATH` (e.g. only added in `.bashrc`). Set `opencodeChat.serverCommand` to the absolute path (under WSL typically `~/.opencode/bin/opencode`). Server output: channel "OpenCode Server".                    |
+| "Wrong server password …"                                            | Fix via the banner/status-bar button "Set password", the "Set server password" command, or `opencodeChat.password`. For a server started by the extension it is restarted automatically; for a manual server set `OPENCODE_SERVER_PASSWORD` there. |
+| Changed an API key in `opencode.json`, server still uses the old one | Config is only read at start → "Restart local server" (menu under the gear button in the chat header or the command palette).                                                                                                                      |
+| "The server does not support this API version"                       | OpenCode server too old → `opencode update`.                                                                                                                                                                                                       |
+| Response aborted (timeout)                                           | Non-streaming calls take too long → raise `opencodeChat.requestTimeout`.                                                                                                                                                                           |
+| Status bar stuck on "connecting …"                                   | SSE stream has problems → "Rebuild connection".                                                                                                                                                                                                    |
+| Connection status "unreachable" persists                             | Run "OpenCode Chat: Print diagnostics" (F1) – logs target, fetch self-test, SDK call and event stream to the "OpenCode Chat" output channel.                                                                                                       |
 
 ## Known limitations
 

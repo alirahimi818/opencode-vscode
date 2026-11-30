@@ -259,6 +259,20 @@ function makeHarness(options: { includeWorkspace?: boolean } = {}): Harness {
     const url = String(input);
     if (/\/form(\/|$)/.test(url)) return formFetch(input, init);
     if (/\/compact(\/|$)/.test(url)) return compact(input, init);
+    // createSession geht per direktem fetch (das SDK löscht leere
+    // Bodies) – über den `create`-Spy weiterleiten, damit die
+    // Bestands-Assertions an `h.create` gültig bleiben.
+    if (url.endsWith("/api/session")) {
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+      const result = (await create(body)) as {
+        data?: unknown;
+        response?: { status?: number } | null;
+      };
+      return new Response(result.data === undefined ? "null" : JSON.stringify(result.data), {
+        status: result.response?.status ?? 200,
+        headers: { "Content-Type": "application/json" }
+      });
+    }
     return prompt(input, init);
   });
   const interrupt = vi.fn().mockResolvedValue(ok(undefined));
@@ -2348,12 +2362,12 @@ describe("ChatController: Auto-Anhänge (Editor-Kontext)", () => {
     wv.send({ type: "send", text: "Erkläre das", attachments: attOf(wv) });
     await settle(8);
 
-    // Der Prompt trägt beide Anhänge (Auswahl mit Source-Bereich).
+    // Der Prompt trägt beide Anhänge (Auswahl mit Mention-Bereich).
     const body = promptBodyOf(h.prompt);
     expect(body.text).toBe("Erkläre das");
-    const files = (body.files ?? []) as Array<{ uri?: string; source?: unknown }>;
+    const files = (body.files ?? []) as Array<{ uri?: string; mention?: unknown }>;
     expect(files.map((f) => f.uri)).toContain(fileRef.uri);
-    expect(files.some((f) => f.source !== undefined)).toBe(true);
+    expect(files.some((f) => f.mention !== undefined)).toBe(true);
 
     // Die Auto-Chips sind im Composer wieder da (Erkennung läuft weiter).
     expect(attOf(wv).map((a) => a.id)).toEqual([fileRef.id, selRef.id]);

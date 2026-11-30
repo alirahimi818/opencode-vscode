@@ -642,6 +642,43 @@ describe("filesToAttachments", () => {
     ]);
   });
 
+  it("markiert Auswahl im Speicher-Format (data + source.uri + mention) als selection", () => {
+    const out = filesToAttachments([
+      {
+        data: "bGluZQ==",
+        mime: "text/plain",
+        name: "b.ts:2-2",
+        source: { type: "uri", uri: "file:///w/b.ts" },
+        mention: { start: 10, end: 20, text: "snippet" }
+      }
+    ]);
+    expect(out).toEqual([
+      {
+        id: "sel:file:///w/b.ts:10:20",
+        kind: "selection",
+        label: "b.ts:2-2",
+        uri: "file:///w/b.ts",
+        start: 10,
+        end: 20,
+        text: "snippet"
+      }
+    ]);
+  });
+
+  it("mappt Speicher-Datei (source.uri, ohne mention) auf Datei-Referenz", () => {
+    const out = filesToAttachments([
+      {
+        data: "QUJD",
+        mime: "text/plain",
+        name: "c.txt",
+        source: { type: "uri", uri: "file:///w/c.txt" }
+      }
+    ]);
+    expect(out).toEqual([
+      { id: "file:0", kind: "file", label: "c.txt", uri: "data:text/plain;base64,QUJD" }
+    ]);
+  });
+
   it("leitet Label aus URI-Basisnamen ab, wenn kein name da ist", () => {
     const out = filesToAttachments([{ uri: "file:///w/c.ts", mime: "text/typescript" }]);
     expect(out[0]?.label).toBe("c.ts");

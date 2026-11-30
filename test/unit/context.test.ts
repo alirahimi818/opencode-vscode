@@ -27,7 +27,7 @@ describe("toPromptInput", () => {
     ]);
   });
 
-  it("mappt Auswahl-Anhaengte ueber source mit Start/Ende/Text", () => {
+  it("mappt Auswahl-Anhaengte ueber mention mit Start/Ende/Text", () => {
     const out = toPromptInput("Fix", [
       file({
         id: "s1",
@@ -40,7 +40,7 @@ describe("toPromptInput", () => {
       })
     ]);
     expect(out.files).toEqual([
-      { uri: "file:///w/b.ts", name: "b.ts", source: { start: 10, end: 20, text: "ausgewaehlt" } }
+      { uri: "file:///w/b.ts", name: "b.ts", mention: { start: 10, end: 20, text: "ausgewaehlt" } }
     ]);
   });
 

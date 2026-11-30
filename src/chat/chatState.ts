@@ -57,12 +57,12 @@ export function messagesOf(state: ChatSessionState): ChatMessageView[] {
  * Ein Dateianhang einer Nutzernachricht, wie er vom Server zurueckkommt.
  * Zwei Formen existieren parallel (Netzwerkdaten, daher defensiv lesen):
  * - Prompt-Input-Form (Live-Echo `session.inbox.enqueued`): `uri`
- *   (Bilder als data:-URL), plus `source` fuer Auswahl-Ausschnitte.
+ *   (Bilder als data:-URL), plus `mention` fuer Auswahl-Ausschnitte.
  * - Speicher-Form (Historie / `GET message` der laufenden Server-Version):
  *   inline-Gehalt als `{data (Base64), mime, source: {type: "inline"}}`
- *   – ohne `uri`.
- * Der SDK-Typ PromptFileAttachment deckt nur die erste Form ab, daher
- * dieses lockerere strukturelle Typ.
+ *   bzw. `{source: {type: "uri", uri}}` – ohne eigenes `uri`.
+ * Der SDK-Typ PromptFileAttachment deckt keine der Formen exakt ab,
+ * daher dieses lockerere strukturelle Typ.
  */
 export interface MessageFile {
   uri?: string;
@@ -70,12 +70,20 @@ export interface MessageFile {
   mime?: string;
   name?: string;
   description?: string;
-  source?: { start?: number; end?: number; text?: string; type?: string };
+  /**
+   * Speicher-Form: `{type: "inline"} | {type: "uri", uri}`.
+   * `start`/`end`/`text` werden defensiv belassen (fruehere
+   * Prompt-Input-Variante, wird vom Server 2.3.x abgelehnt, aber
+   * moeglicherweise in alten Daten vorhanden).
+   */
+  source?: { start?: number; end?: number; text?: string; type?: string; uri?: string };
+  /** Auswahl-Ausschnitt (Server 2.3.x, `Prompt.Mention`). */
+  mention?: { start?: number; end?: number; text?: string };
 }
 
 /**
  * Mappt Dateianhaengungen des Servers auf Anzeigeeintraege.
- * Eine Auswahl (source mit Start/Ende) wird als "selection" markiert.
+ * Eine Auswahl (mention mit Start/Ende) wird als "selection" markiert.
  * Inline-Bilder (data:-URL oder {data, mime}) werden als "image" mit
  * data-URL geliefert, damit die Webview sie in der Nachricht anzeigen kann.
  */
@@ -86,6 +94,38 @@ export function filesToAttachments(files?: MessageFile[], locale: Locale = "de")
     if (!f || typeof f !== "object") continue;
     const name = typeof f.name === "string" && f.name.length > 0 ? f.name : undefined;
     const description = typeof f.description === "string" ? f.description : undefined;
+    // Auswahl-Ausschnitt: neu ueber `mention` (Server 2.3.x), alt ueber
+    // `source` mit Start/Ende (defensiv belassen).
+    const m = f.mention;
+    const hasMention =
+      !!m && typeof m.start === "number" && typeof m.end === "number"
+        ? m
+        : f.source && typeof f.source.start === "number" && typeof f.source.end === "number"
+          ? f.source
+          : undefined;
+    // Die URI steht in der Speicher-Form in source.uri, nicht in uri.
+    const uri =
+      typeof f.uri === "string" && f.uri.length > 0
+        ? f.uri
+        : f.source &&
+            f.source.type === "uri" &&
+            typeof f.source.uri === "string" &&
+            f.source.uri.length > 0
+          ? f.source.uri
+          : undefined;
+    if (hasMention && uri && !uri.startsWith("data:")) {
+      out.push({
+        id: `sel:${uri}:${hasMention.start}:${hasMention.end}`,
+        kind: "selection",
+        label: name ?? basenameOfUri(uri),
+        uri,
+        start: hasMention.start,
+        end: hasMention.end,
+        text: typeof hasMention.text === "string" ? hasMention.text : undefined,
+        description
+      });
+      continue;
+    }
     // Inline-Gehalt aus der Historie: {data (Base64), mime}
     if (typeof f.data === "string" && f.data.length > 0) {
       const mime =
@@ -110,36 +150,24 @@ export function filesToAttachments(files?: MessageFile[], locale: Locale = "de")
       }
       continue;
     }
-    if (typeof f.uri !== "string" || f.uri.length === 0) continue;
-    const isDataUrl = f.uri.startsWith("data:");
-    const label = name ?? (isDataUrl ? t(locale, "attachmentFile") : basenameOfUri(f.uri));
-    const src = f.source;
-    if (src && typeof src.start === "number" && typeof src.end === "number") {
-      out.push({
-        id: `sel:${f.uri}:${src.start}:${src.end}`,
-        kind: "selection",
-        label,
-        uri: f.uri,
-        start: src.start,
-        end: src.end,
-        text: typeof src.text === "string" ? src.text : undefined,
-        description
-      });
-    } else if (isDataUrl && f.uri.startsWith("data:image/")) {
+    if (!uri) continue;
+    const isDataUrl = uri.startsWith("data:");
+    const label = name ?? (isDataUrl ? t(locale, "attachmentFile") : basenameOfUri(uri));
+    if (isDataUrl && uri.startsWith("data:image/")) {
       // Live-Echo eines eingefuegten Bildes: data:-URL als uri.
       out.push({
         id: `img:${out.length}`,
         kind: "image",
         label,
-        dataUrl: f.uri,
+        dataUrl: uri,
         description
       });
     } else {
       out.push({
-        id: isDataUrl ? `file:${out.length}` : `file:${f.uri}`,
+        id: isDataUrl ? `file:${out.length}` : `file:${uri}`,
         kind: "file",
         label,
-        uri: f.uri,
+        uri,
         description
       });
     }

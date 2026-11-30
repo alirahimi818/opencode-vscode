@@ -444,6 +444,14 @@ export class SessionService {
     return Array.isArray(list) ? list : [];
   }
 
+  /**
+   * Session anlegen. Direkter POST statt `api.session.create`: das SDK
+   * (hey-api `buildClientParams`) löscht einen leeren Body `{}` (kein
+   * Modell, keine Location, kein Agent) komplett, der Server antwortet
+   * dann mit 400 `InvalidRequestError "Expected object"`. Der direkte
+   * POST schickt immer ein JSON-Objekt (live verifiziert, Server 2.3.2:
+   * `{}` → 200, leerer Body → 400).
+   */
   async createSession(
     model?: SdkModelRef,
     location?: LocationRef,
@@ -453,9 +461,13 @@ export class SessionService {
     if (model) body.model = model;
     if (location) body.location = location;
     if (agent) body.agent = agent;
-    const res = await this.call((signal) => this.api.session.create(body, { signal }));
+    const res = await this.call((signal) => this.postJson("/api/session", body, signal));
     this.assertOk(res);
-    return res.data.data;
+    const parsed = res.data as { data?: SessionV2Info } | null;
+    if (!parsed || typeof parsed !== "object" || !parsed.data) {
+      throw new ChatServerError("unknown", t(this.locale, "errUnknownServer"));
+    }
+    return parsed.data;
   }
 
   async getSession(sessionID: string): Promise<SessionV2Info> {

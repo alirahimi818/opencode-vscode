@@ -3,13 +3,34 @@ import type { PromptInput } from "@opencode-ai/sdk/v2/types";
 import type { AttachmentRef } from "../protocol";
 
 /**
+ * Wire-Form eines Prompt-Dateianhangs (Server 2.3.x, live verifiziert).
+ * Der SDK-Typ `PromptInputFileAttachment` ist hier ungenau: der
+ * Auswahl-Ausschnitt kommt **nicht** in `source` (das erwartet der Server
+ * als `Prompt.FileSource` = `{type: "inline"} | {type: "uri", uri}`),
+ * sondern in `mention` (`Prompt.Mention`). Ein flaches
+ * `{start, end, text}` in `source` wird mit
+ * `InvalidRequestError "Expected Prompt.FileSource"` abgewiesen.
+ */
+export interface PromptFileInput {
+  uri: string;
+  name?: string;
+  description?: string;
+  mention?: { start: number; end: number; text: string };
+}
+
+/** PromptInput mit der korrekten Wire-Form der Dateianhaengte. */
+export interface WirePromptInput extends Omit<PromptInput, "files"> {
+  files?: PromptFileInput[];
+}
+
+/**
  * - "file"/"selection" mit URI werden zu Prompt-Dateianhaengungen
- *   (Auswahl mit Start/Ende uebergeht `source`).
+ *   (Auswahl mit Start/Ende uebergeht `mention`).
  * - "image"-Anhaengte werden als data-URI-Dateien uebergeben.
  * - "workspace"-Anhaengte werden als Text-Praeambul vor die Eingabe gesetzt.
  */
-export function toPromptInput(text: string, attachments: AttachmentRef[]): PromptInput {
-  const files: NonNullable<PromptInput["files"]> = [];
+export function toPromptInput(text: string, attachments: AttachmentRef[]): WirePromptInput {
+  const files: NonNullable<WirePromptInput["files"]> = [];
   const workspaces: string[] = [];
   for (const a of attachments) {
     if (a.kind === "workspace") {
@@ -22,11 +43,11 @@ export function toPromptInput(text: string, attachments: AttachmentRef[]): Promp
       continue;
     }
     if (!a.uri) continue;
-    const file: NonNullable<NonNullable<PromptInput["files"]>[number]> = { uri: a.uri };
+    const file: PromptFileInput = { uri: a.uri };
     if (a.label) file.name = a.label;
     if (a.description) file.description = a.description;
     if (a.kind === "selection" && typeof a.start === "number" && typeof a.end === "number") {
-      file.source = { start: a.start, end: a.end, text: a.text ?? "" };
+      file.mention = { start: a.start, end: a.end, text: a.text ?? "" };
     }
     files.push(file);
   }

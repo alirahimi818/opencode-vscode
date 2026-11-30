@@ -61,6 +61,21 @@ function makeApi() {
 const svc = (api: SessionApi, timeoutMs = 5000) =>
   new SessionService(api, "http://127.0.0.1:4096", timeoutMs);
 
+/** Stubbt den globalen fetch und liefert den Aufruf-Mock. */
+function mockFetch(status: number, body: unknown) {
+  const fn = vi.fn(
+    async (_url: string, _init?: RequestInit) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "Content-Type": "application/json" }
+      })
+  );
+  vi.stubGlobal("fetch", fn);
+  return fn;
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
 function sessionInfo(over: Partial<SessionV2Info> = {}): SessionV2Info {
   return {
     id: "ses1",
@@ -513,17 +528,33 @@ describe("SessionService", () => {
     });
   });
 
-  it("createSession gibt model und location weiter", async () => {
-    const { api, session } = makeApi();
+  it("createSession POSTet model und location als JSON-Body", async () => {
+    const { api } = makeApi();
     const info = sessionInfo();
-    session.create.mockResolvedValue(ok({ data: info }));
-    const s = svc(api);
+    const fn = mockFetch(200, { data: info });
+    const s = new SessionService(api, "http://127.0.0.1:4096", 5000, "pw");
     const out = await s.createSession({ id: "gpt", providerID: "openai" }, { directory: "/w" });
-    expect(out).toBe(info);
-    expect(session.create).toHaveBeenCalledWith(
-      { model: { id: "gpt", providerID: "openai" }, location: { directory: "/w" } },
-      expect.objectContaining({ signal: expect.any(AbortSignal) })
-    );
+    expect(out).toEqual(info);
+    expect(fn).toHaveBeenCalledTimes(1);
+    const [url, init] = fn.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("http://127.0.0.1:4096/api/session");
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(String(init?.body))).toEqual({
+      model: { id: "gpt", providerID: "openai" },
+      location: { directory: "/w" }
+    });
+  });
+
+  it("createSession schickt ohne Parameter ein leeres JSON-Objekt (nicht leerer Body)", async () => {
+    const { api } = makeApi();
+    const info = sessionInfo();
+    const fn = mockFetch(200, { data: info });
+    const s = new SessionService(api, "http://127.0.0.1:4096", 5000, "pw");
+    await s.createSession();
+    const [, init] = fn.mock.calls[0] as [string, RequestInit];
+    // Das SDK würde hier einen komplett leeren Body senden, den der
+    // Server mit 400 "Expected object" ablehnt – daher immer "{}".
+    expect(String(init?.body)).toBe("{}");
   });
 
   it("getMessages holt mit limit 200 und order asc (eine Seite)", async () => {
@@ -593,19 +624,6 @@ describe("SessionService", () => {
   });
 
   describe("sendPrompt (direkter POST, flache Wire-Shape)", () => {
-    function mockFetch(status: number, body: unknown) {
-      const fn = vi.fn(
-        async (_url: string, _init?: RequestInit) =>
-          new Response(JSON.stringify(body), {
-            status,
-            headers: { "Content-Type": "application/json" }
-          })
-      );
-      vi.stubGlobal("fetch", fn);
-      return fn;
-    }
-    afterEach(() => vi.unstubAllGlobals());
-
     it("sendet den PromptInput flach mit Basic-Auth und liefert die admitted Eingabe", async () => {
       const { api } = makeApi();
       const admitted = {

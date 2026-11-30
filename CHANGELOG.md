@@ -12,6 +12,20 @@ die Versionierung folgt [SemVer](https://semver.org/lang/de/).
   den VS Code Marketplace (vorher nur SVG-Icons, die dort nicht gerendert
   werden).
 
+### Behoben
+
+- **Auswahl-Anhänge beim Senden:** Der Auswahl-Ausschnitt ging als
+  `source: {start, end, text}` an den Server und wurde mit
+  `InvalidRequestError „Expected Prompt.FileSource“` abgewiesen. Das
+  korrekte Wire-Feld ist `mention` (Server 2.3.x, live verifiziert); die
+  Historie-Anzeige liest `mention` (bzw. `source.uri` der Speicher-Form)
+  und zeigt Auswahl-Ausschnitte dadurch korrekt als „selection“.
+- **Neue Chat-Session ohne Modell und ohne Workspace:** Das SDK
+  serialisiert einen leeren Body komplett leer, worauf der Server mit
+  400 `InvalidRequestError „Expected object“` antwortete – das Anlegen
+  einer neuen Session scheiterte. `createSession` nutzt jetzt einen
+  direkten POST, der immer ein JSON-Objekt schickt (live verifiziert).
+
 ## [1.0.0] – 2026-11-30
 
 ### Geändert
