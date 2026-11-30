@@ -1,3 +1,6 @@
+# Nur lokal, nicht ins öffentliche Repo:
+PLAN.md
+AGENTS.md
 node_modules/
 dist/
 *.vsix
