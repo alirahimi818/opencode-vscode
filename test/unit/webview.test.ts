@@ -1051,6 +1051,35 @@ it("Startbildschirm zeigt das farbige Logo (data-logo), sonst das Chat-Symbol", 
   document.documentElement.removeAttribute("data-logo");
 });
 
+it("Chat-Liste: Löschen mit Bestätigung in der Zeile", async () => {
+  const app = document.querySelector(".chat-app")!;
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: {
+        type: "sessionList",
+        sessions: [{ id: "ses_x", title: "Alter Chat", updatedAt: 1 }],
+        activeID: null
+      }
+    })
+  );
+  await new Promise((r) => setTimeout(r, 10));
+  const row = app.querySelector<HTMLElement>(".session-row")!;
+  posts.length = 0;
+  row.querySelector<HTMLButtonElement>('button[aria-label="Delete chat"]')!.click();
+  // Erst Bestätigung, noch nichts gesendet; die Zeile öffnet den Chat nicht.
+  expect(posts).toEqual([]);
+  expect(row.querySelector(".session-confirm-text")?.textContent).toBe(
+    "Delete “Alter Chat” permanently?"
+  );
+  row.click();
+  expect(posts).toEqual([]);
+  const yes = Array.from(row.querySelectorAll<HTMLButtonElement>("button")).find(
+    (b) => b.textContent === "Delete"
+  )!;
+  yes.click();
+  expect(posts).toEqual([{ type: "deleteSession", sessionID: "ses_x" }]);
+});
+
 it("ungültige Nachrichten von der Extension werden ignoriert (kein Absturz)", async () => {
   window.dispatchEvent(new MessageEvent("message", { data: { type: "ready" } }));
   window.dispatchEvent(new MessageEvent("message", { data: "quatsch" }));

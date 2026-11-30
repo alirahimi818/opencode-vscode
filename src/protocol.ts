@@ -319,6 +319,7 @@ export type WebviewToExtension =
   | { type: "closeChatTab"; id: string }
   | { type: "switchSession"; sessionID: string }
   | { type: "renameSession"; sessionID: string; title: string }
+  | { type: "deleteSession"; sessionID: string }
   | { type: "searchSessions"; query: string }
   | { type: "send"; text: string; attachments: AttachmentRef[] }
   | {
@@ -492,6 +493,8 @@ export function isWebviewMessage(x: unknown): x is WebviewToExtension {
       return (
         isNonEmptyString(x.sessionID) && typeof x.title === "string" && x.title.trim().length > 0
       );
+    case "deleteSession":
+      return isNonEmptyString(x.sessionID) && x.sessionID.startsWith("ses");
     case "searchSessions":
       return typeof x.query === "string";
     case "webviewError":

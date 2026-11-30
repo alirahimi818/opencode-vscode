@@ -25,7 +25,8 @@ Kontext-Anhänge, Modellwahl und Freigabe von Tool-Permissionen.
   - Auto-Scroll pausiert beim Hochscrollen („Zu neuesten“-Knopf),
     Ladeskelett, Leerzustand mit Beispiel-Prompts, Fehlerbanner mit Retry
 - **Sitzungen** – 1:1 mit OpenCode-Sitzungen: neu anlegen, umschalten,
-  umbenennen (Anzeigetitel lokal), durchsuchbare Liste
+  auf dem Server umbenennen und löschen (mit Bestätigung; Subagenten-
+  Sitzungen des Chats werden mitgelöscht), durchsuchbare Liste
 - **Kontext** – aktive Datei, Auswahl oder beliebige Dateien anhängen
   (Picker oder `@`-Erwähnung), entfernbar als Chips; optional
   Workspace-Ordner (Name + Pfad) mit im Prompt
@@ -198,11 +199,9 @@ Danach VS Code neu starten (oder „Developer: Reload Window“).
 
 ## Bekannte Einschränkungen
 
-- **Sitzungen lassen sich nicht löschen** – die OpenCode-v2-API bietet
-  kein Session-Delete; die Extension blendet gelöschte Sitzungen (via
-  Server-Event) aus, mehr ist ohne API-Änderung nicht möglich.
-- **Umbenennen ist nur ein lokaler Anzeigetitel** – die API kennt kein
-  Session-Rename; der Name wird pro Workspace lokal gemerkt.
+- **Löschen/Umbenennen brauchen OpenCode-Server 2.3.2 oder neuer** –
+  auf älteren Servern bleibt Umbenennen ein lokaler Anzeigetitel (pro
+  Workspace gemerkt).
 - Das Webview zeigt Tool-Aktivität zusammengefasst; einzelne
   Tool-Ergebnisse werden nicht im Volltext ausgeklappt.
 

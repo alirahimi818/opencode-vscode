@@ -585,7 +585,7 @@ export class SessionService {
    * `body === undefined` sendet keinen Body (z. B. GET, MCP-connect).
    */
   private async request(
-    method: "GET" | "POST" | "PUT" | "DELETE",
+    method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
     path: string,
     body: unknown,
     signal: AbortSignal
@@ -838,6 +838,27 @@ export class SessionService {
    * (`POST /api/experimental/mcp/{name}/connect|disconnect` → 204).
    * Nicht persistent – dauerhaft (de)aktivieren geht über opencode.json.
    */
+  /**
+   * Session auf dem Server umbenennen (`PATCH /api/session/{id}` `{ title }`
+   * → 204, Event `session.renamed`; live verifiziert, Server 2.3.2 – im
+   * SDK 1.19.6 fehlend).
+   */
+  async renameSession(sessionID: string, title: string): Promise<void> {
+    const path = `/api/session/${encodeURIComponent(sessionID)}`;
+    const res = await this.call((signal) => this.request("PATCH", path, { title }, signal));
+    this.ensureNoError(res);
+  }
+
+  /**
+   * Session endgültig löschen (`DELETE /api/session/{id}` → 204, Event
+   * `session.deleted`; Kind-Sessions werden mitgelöscht – live verifiziert).
+   */
+  async deleteSession(sessionID: string): Promise<void> {
+    const path = `/api/session/${encodeURIComponent(sessionID)}`;
+    const res = await this.call((signal) => this.request("DELETE", path, undefined, signal));
+    this.ensureNoError(res);
+  }
+
   async setMcpConnected(
     name: string,
     connected: boolean,

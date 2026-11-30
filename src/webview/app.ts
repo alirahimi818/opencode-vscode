@@ -1982,10 +1982,15 @@ export class ChatApp {
         this.closeSessions();
         this.post({ type: "openInEditor", sessionID: s.id });
       });
-      row.append(titleEl, meta, tabBtn, rename);
+      const del = iconButton("trash", t(this.locale, "deleteChat"), () =>
+        this.confirmDelete(s, row)
+      );
+      del.classList.add("session-delete");
+      row.append(titleEl, meta, tabBtn, rename, del);
       row.addEventListener("click", (e) => {
         const target = e.target as Node;
-        if (rename.contains(target) || tabBtn.contains(target)) return;
+        if (rename.contains(target) || tabBtn.contains(target) || del.contains(target)) return;
+        if (row.dataset.confirming === "1") return;
         this.openSession(s.id);
       });
       row.addEventListener("keydown", (e) => {
@@ -2011,6 +2016,34 @@ export class ChatApp {
     this.messageEls.clear();
     this.renderAll();
     this.input.focus();
+  }
+
+  /** Löschen bestätigen – direkt in der Zeile (endgültig, inkl. Subagenten). */
+  private confirmDelete(s: SessionSummary, row: HTMLElement): void {
+    if (row.dataset.confirming === "1") return;
+    row.dataset.confirming = "1";
+    const L = this.locale;
+    const text = el(
+      "span",
+      "session-confirm-text",
+      t(L, "deleteChatConfirm", { title: s.localTitle ?? s.title })
+    );
+    const yes = el("button", "cm-btn danger", t(L, "deleteChatYes"));
+    yes.type = "button";
+    yes.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.post({ type: "deleteSession", sessionID: s.id });
+      row.classList.add("deleting");
+      yes.disabled = true;
+    });
+    const no = el("button", "cm-btn ghost", t(L, "cancel"));
+    no.type = "button";
+    no.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.renderSessionList();
+    });
+    row.replaceChildren(text, yes, no);
+    no.focus();
   }
 
   private startRename(s: SessionSummary, row: HTMLElement): void {

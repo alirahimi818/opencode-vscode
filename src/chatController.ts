@@ -1551,10 +1551,46 @@ export class ChatController {
     this.emitStatus();
   }
 
+  /**
+   * Umbenennen: zuerst auf dem Server (PATCH, sichtbar für alle Clients);
+   * gelingt das nicht (älterer Server, offline), bleibt es beim lokalen
+   * Anzeigetitel wie bisher. Ein Server-Titel ersetzt einen alten lokalen.
+   */
   async renameSession(sessionID: string, title: string): Promise<void> {
     const t = title.trim();
     if (t.length === 0) return;
-    await this.titles.set(sessionID, t);
+    const s = this.sessions;
+    let onServer = false;
+    if (s) {
+      try {
+        await s.renameSession(sessionID, t);
+        onServer = true;
+      } catch (err) {
+        this.logLine(
+          `Umbenennen auf dem Server fehlgeschlagen (${sessionID}): ${describeCause(err)}`
+        );
+      }
+    }
+    if (onServer) {
+      const entry = this.sessionList.find((x) => x.id === sessionID);
+      if (entry) entry.title = t;
+      if (this.titles.titleOf(sessionID) !== undefined) await this.titles.clear(sessionID);
+    } else {
+      await this.titles.set(sessionID, t);
+    }
+    void this.refreshSessions();
+  }
+
+  /**
+   * Session endgültig löschen (inkl. Kind-Sessions). Das Server-Event
+   * `session.deleted` räumt Zustand, Tabs und die aktive Session auf.
+   */
+  async deleteSession(sessionID: string): Promise<void> {
+    const s = this.sessions;
+    if (!s) return;
+    await s.deleteSession(sessionID);
+    this.logLine(`Session gelöscht: ${sessionID}`);
+    if (this.titles.titleOf(sessionID) !== undefined) await this.titles.clear(sessionID);
     void this.refreshSessions();
   }
 
@@ -2409,6 +2445,13 @@ export class ChatController {
       case "renameSession":
         try {
           await this.renameSession(msg.sessionID, msg.title);
+        } catch (err) {
+          this.notifyError(err);
+        }
+        return;
+      case "deleteSession":
+        try {
+          await this.deleteSession(msg.sessionID);
         } catch (err) {
           this.notifyError(err);
         }

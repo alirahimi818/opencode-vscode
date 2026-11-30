@@ -22,7 +22,8 @@ context attachments, model selection and tool-permission approval.
     loading skeletons, empty state with example prompts, error banner
     with retry
 - **Sessions** – 1:1 with OpenCode sessions: create, switch, rename
-  (display title), searchable list
+  and delete on the server (delete asks for confirmation and also removes
+  the chat's subagent sessions), searchable list
 - **Context** – attach the active file, the current selection or any
   files (picker or `@`-mention), removable as chips; optionally include
   the workspace folder (name + path) in the prompt
@@ -170,11 +171,9 @@ port → adjust `opencodeChat.serverUrl`).
 
 ## Known limitations
 
-- **Sessions cannot be deleted** – the OpenCode v2 API has no
-  session-delete; the extension hides sessions deleted on the server
-  (via server event); more would require an API change.
-- **Renaming is a local display title only** – the API has no
-  session-rename; the name is remembered locally per workspace.
+- **Delete/rename need OpenCode server 2.3.2 or newer** – on older
+  servers renaming falls back to a local display title (remembered per
+  workspace).
 - Tool activity is shown collapsed in the webview; individual tool
   results are not expanded in full text.
 

@@ -207,6 +207,7 @@ interface Harness {
   /** Fetch-Aufrufe an die Form-Endpunkte (Server 2.3.2), separat vom prompt. */
   formFetch: ReturnType<typeof vi.fn>;
   catalog: ReturnType<typeof vi.fn>;
+  sessionMutate: ReturnType<typeof vi.fn>;
   modelList: ReturnType<typeof vi.fn>;
   commandList: ReturnType<typeof vi.fn>;
   agentList: ReturnType<typeof vi.fn>;
@@ -278,8 +279,16 @@ function makeHarness(options: { includeWorkspace?: boolean } = {}): Harness {
       headers: { "Content-Type": "application/json" }
     });
   });
+  // Session umbenennen/löschen (PATCH/DELETE /api/session/{id}, Server 2.3.2).
+  const sessionMutate = vi.fn(
+    async (_url: string, _init?: RequestInit) => new Response(null, { status: 204 })
+  );
   vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
     const url = String(input);
+    const method = String(init?.method ?? "GET").toUpperCase();
+    if ((method === "PATCH" || method === "DELETE") && /\/api\/session\/ses/.test(url)) {
+      return sessionMutate(url, init);
+    }
     if (/\/api\/(skill|mcp)|\/api\/experimental\/mcp\//.test(url)) return catalog(url, init);
     if (/\/form(\/|$)/.test(url)) return formFetch(input, init);
     if (/\/compact(\/|$)/.test(url)) return compact(input, init);
@@ -382,6 +391,7 @@ function makeHarness(options: { includeWorkspace?: boolean } = {}): Harness {
     messages,
     formFetch,
     catalog,
+    sessionMutate,
     modelList,
     commandList,
     agentList,
@@ -1066,16 +1076,19 @@ describe("ChatController: Webview-Handshake und -Nachrichten", () => {
     expect(wv.last("chatState")).toMatchObject({ type: "chatState", sessionID: "" });
   });
 
-  it("renameSession aktualisiert den lokalen Titel in der Session-Liste", async () => {
+  it("renameSession: der Server-Titel erscheint in der Session-Liste", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = await sendInConnected(c);
+    // Der Server liefert nach dem PATCH den neuen Titel.
+    h.list.mockResolvedValue(ok({ data: [sessionInfo({ id: "ses_a", title: "Mein Titel" })] }));
     wv.send({ type: "renameSession", sessionID: "ses_a", title: "Mein Titel" });
     await settle();
     const sl = wv.last("sessionList");
-    if (sl && sl.type === "sessionList") {
-      expect(sl.sessions.map((s) => s.localTitle)).toContain("Mein Titel");
-    }
+    expect(sl && sl.type === "sessionList" ? sl.sessions.map((s) => s.title) : []).toContain(
+      "Mein Titel"
+    );
+    expect(h.titles.titleOf("ses_a")).toBeUndefined();
   });
 
   it("searchSessions gibt den Suchbegriff an den Server weiter", async () => {
@@ -2579,5 +2592,62 @@ describe("ChatController: Agenten", () => {
     await c.controller.send("Analysiere", chips, wv.wv);
     expect(h.create).toHaveBeenCalledWith(expect.objectContaining({ agent: "reviewer" }));
     expect(promptBodyOf(h.prompt)).toMatchObject({ agents: [{ name: "explore" }] });
+  });
+});
+
+describe("ChatController: Sessions umbenennen und löschen (Server)", () => {
+  it("Umbenennen per PATCH; ein alter lokaler Titel wird verworfen", async () => {
+    const h = makeHarness();
+    const c = makeController(h);
+    const wv = makeWebview();
+    c.controller.registerWebview(wv.wv);
+    await connect(c);
+    await h.titles.set("ses_a", "Alter lokaler Titel");
+    wv.send({ type: "renameSession", sessionID: "ses_a", title: "  Neu  " });
+    await settle();
+    const [url, init] = h.sessionMutate.mock.calls[0] as [string, RequestInit];
+    expect(url).toMatch(/\/api\/session\/ses_a$/);
+    expect(init.method).toBe("PATCH");
+    expect(JSON.parse(String(init.body))).toEqual({ title: "Neu" });
+    expect(h.titles.titleOf("ses_a")).toBeUndefined();
+  });
+
+  it("Server kann nicht umbenennen → lokaler Anzeigetitel wie bisher", async () => {
+    const h = makeHarness();
+    h.sessionMutate.mockResolvedValue(
+      new Response(JSON.stringify({ _tag: "NotFound", message: "nope" }), {
+        status: 404,
+        headers: { "Content-Type": "application/json" }
+      })
+    );
+    const c = makeController(h);
+    const wv = makeWebview();
+    c.controller.registerWebview(wv.wv);
+    await connect(c);
+    wv.send({ type: "renameSession", sessionID: "ses_a", title: "Lokal" });
+    await settle();
+    expect(h.titles.titleOf("ses_a")).toBe("Lokal");
+  });
+
+  it("Löschen per DELETE; Fehler erscheinen als Hinweis", async () => {
+    const h = makeHarness();
+    const c = makeController(h);
+    const wv = makeWebview();
+    c.controller.registerWebview(wv.wv);
+    await connect(c);
+    wv.send({ type: "deleteSession", sessionID: "ses_a" });
+    await settle();
+    const [url, init] = h.sessionMutate.mock.calls[0] as [string, RequestInit];
+    expect(url).toMatch(/\/api\/session\/ses_a$/);
+    expect(init.method).toBe("DELETE");
+    h.sessionMutate.mockResolvedValue(
+      new Response(JSON.stringify({ _tag: "SessionNotFoundError", message: "Session not found" }), {
+        status: 404,
+        headers: { "Content-Type": "application/json" }
+      })
+    );
+    wv.send({ type: "deleteSession", sessionID: "ses_weg" });
+    await settle();
+    expect(c.notified.some((n) => n.kind === "error")).toBe(true);
   });
 });

@@ -2672,3 +2672,22 @@ textarea.cm-input {
   text-decoration: line-through;
   opacity: 0.6;
 }
+
+/* ---------- Chat-Liste: Löschen ---------- */
+
+.session-confirm-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12px;
+}
+
+.session-row.deleting {
+  opacity: 0.5;
+}
+
+.session-delete:hover {
+  color: var(--oc-err);
+}
