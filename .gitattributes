@@ -1,0 +1,8 @@
+* text=auto
+*.md text
+*.ts text
+*.mjs text
+*.json text
+*.css text
+*.svg text
+*.vsix binary
