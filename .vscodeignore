@@ -1,0 +1,16 @@
+.vscode/**
+.vscode-test/**
+src/**
+test/**
+node_modules/**
+.gitignore
+.prettierrc
+.prettierignore
+esbuild.mjs
+scripts/**
+eslint.config.mjs
+vitest.config.ts
+tsconfig.json
+PLAN.md
+*.vsix
+**/*.map

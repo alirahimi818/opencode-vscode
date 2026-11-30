@@ -1,0 +1,227 @@
+{
+  "name": "opencode-chat",
+  "displayName": "OpenCode Chat",
+  "description": "Chat interface for a local OpenCode server (opencode serve) with streaming, sessions, context attachments and permission approval.",
+  "version": "1.0.0",
+  "publisher": "twos",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "AI",
+    "Chat",
+    "Other"
+  ],
+  "keywords": [
+    "opencode",
+    "chat",
+    "ai"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "secondarySidebar": [
+        {
+          "id": "opencodeChat",
+          "title": "OpenCode Chat",
+          "icon": "media/chat-icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "opencodeChat": [
+        {
+          "type": "webview",
+          "id": "opencodeChat.chat",
+          "name": "%viewChat%"
+        }
+      ]
+    },
+    "customEditors": [
+      {
+        "viewType": "opencodeChat.editor",
+        "displayName": "OpenCode Chat",
+        "selector": [
+          {
+            "filenamePattern": "opencodechat:chat/*"
+          }
+        ],
+        "priority": "default"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "opencodeChat.open",
+          "group": "navigation"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "opencodeChat.open",
+        "title": "%cmdOpen%",
+        "icon": {
+          "light": "media/chat-icon-light.svg",
+          "dark": "media/chat-icon-dark.svg"
+        }
+      },
+      {
+        "command": "opencodeChat.openEditor",
+        "title": "%cmdOpenEditor%"
+      },
+      {
+        "command": "opencodeChat.newChat",
+        "title": "%cmdNewChat%"
+      },
+      {
+        "command": "opencodeChat.stop",
+        "title": "%cmdStop%",
+        "icon": "$(stop-circle)"
+      },
+      {
+        "command": "opencodeChat.reconnect",
+        "title": "%cmdReconnect%"
+      },
+      {
+        "command": "opencodeChat.diagnose",
+        "title": "%cmdDiagnose%"
+      },
+      {
+        "command": "opencodeChat.setServerPassword",
+        "title": "%cmdSetServerPassword%"
+      },
+      {
+        "command": "opencodeChat.startServer",
+        "title": "%cmdStartServer%"
+      },
+      {
+        "command": "opencodeChat.restartServer",
+        "title": "%cmdRestartServer%"
+      },
+      {
+        "command": "opencodeChat.stopServer",
+        "title": "%cmdStopServer%"
+      },
+      {
+        "command": "opencodeChat.attachSelection",
+        "title": "%cmdAttachSelection%"
+      },
+      {
+        "command": "opencodeChat.copyMessage",
+        "title": "%cmdCopyMessage%"
+      },
+      {
+        "command": "opencodeChat.insertAtCursor",
+        "title": "%cmdInsertAtCursor%"
+      },
+      {
+        "command": "opencodeChat.openCodeFile",
+        "title": "%cmdOpenCodeFile%"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "opencodeChat.open",
+        "key": "ctrl+alt+c",
+        "mac": "cmd+alt+c"
+      },
+      {
+        "command": "opencodeChat.newChat",
+        "key": "ctrl+alt+n",
+        "mac": "cmd+alt+n"
+      },
+      {
+        "command": "opencodeChat.stop",
+        "key": "escape",
+        "when": "focusedView == opencodeChat.chat"
+      }
+    ],
+    "configuration": {
+      "title": "OpenCode Chat",
+      "properties": {
+        "opencodeChat.serverUrl": {
+          "type": "string",
+          "default": "http://127.0.0.1:4096",
+          "description": "%cfgServerUrl%"
+        },
+        "opencodeChat.password": {
+          "type": "password",
+          "default": "",
+          "description": "%cfgPassword%"
+        },
+        "opencodeChat.defaultModel": {
+          "type": "string",
+          "default": "",
+          "description": "%cfgDefaultModel%"
+        },
+        "opencodeChat.requestTimeout": {
+          "type": "number",
+          "default": 30000,
+          "minimum": 1000,
+          "description": "%cfgRequestTimeout%"
+        },
+        "opencodeChat.includeWorkspace": {
+          "type": "boolean",
+          "default": false,
+          "description": "%cfgIncludeWorkspace%"
+        },
+        "opencodeChat.autoStartServer": {
+          "type": "boolean",
+          "default": true,
+          "description": "%cfgAutoStartServer%"
+        },
+        "opencodeChat.serverCommand": {
+          "type": "string",
+          "default": "opencode",
+          "description": "%cfgServerCommand%"
+        },
+        "opencodeChat.direction": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "ltr",
+            "rtl"
+          ],
+          "default": "auto",
+          "description": "%cfgDirection%"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "eslint . && prettier --check .",
+    "lint:fix": "eslint . --fix && prettier --write .",
+    "typecheck": "tsc --noEmit",
+    "package": "npm run build && vsce package --allow-missing-repository --no-dependencies && node scripts/install-remote.mjs",
+    "publish": "vsce publish --no-dependencies",
+    "vscode:prepublish": "npm run build"
+  },
+  "dependencies": {
+    "@opencode-ai/sdk": "1.19.6",
+    "dompurify": "^3.2.6",
+    "highlight.js": "^11.11.1",
+    "marked": "^15.0.12"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.30.0",
+    "@types/node": "^22.15.0",
+    "@types/vscode": "~1.90.0",
+    "@vscode/vsce": "^3.3.0",
+    "esbuild": "^0.25.4",
+    "eslint": "^9.30.0",
+    "jsdom": "^31.0.1",
+    "prettier": "^3.6.2",
+    "typescript": "^5.8.3",
+    "typescript-eslint": "^8.35.0",
+    "vitest": "^3.2.4"
+  }
+}

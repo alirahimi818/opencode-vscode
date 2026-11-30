@@ -1,0 +1,957 @@
+// @vitest-environment jsdom
+/**
+ * Webview-Smoke-Test: führt den echten Einstiegspunkt (webview.ts) gegen
+ * einen Mock der ECHTEN VS-Code-Webview-API aus – bewusst nur mit
+ * postMessage/getState/setState, denn genau das liefert
+ * window.acquireVsCodeApi(). Nachrichten von der Extension kommen als
+ * DOM-`message`-Events auf window.
+ *
+ * Der Test hätte den 0.2.x-Bug gefangen, bei dem die App beim Start
+ * abstürzte (api.onDidReceiveMessage existiert nicht auf der
+ * Webview-Seite) und das UI ewig beim Platzhalter „Verbinde mit dem
+ * OpenCode-Server…“ hängen blieb.
+ */
+import { expect, it, vi } from "vitest";
+import { GAUGE_CIRCUMFERENCE } from "../../src/webview/render";
+
+const posts: unknown[] = [];
+
+/** Echte Form von acquireVsCodeApi(): KEIN onDidReceiveMessage. */
+function installVsCodeApi(): void {
+  (window as unknown as { acquireVsCodeApi: () => unknown }).acquireVsCodeApi = () => ({
+    postMessage: (m: unknown) => posts.push(m),
+    getState: () => null,
+    setState: () => undefined
+  });
+}
+
+it("Webview-App startet mit der echten VS-Code-API und verarbeitet Nachrichten", async () => {
+  installVsCodeApi();
+  document.body.innerHTML = '<div id="root"></div>';
+
+  // Szenario: persisches System (Browsersprache fa-IR) mit linksläufigem
+  // VS Code (kein data-ui-language) → die Oberfläche bleibt LTR.
+  vi.stubGlobal("navigator", {
+    ...navigator,
+    language: "fa-IR",
+    languages: ["fa-IR"]
+  });
+
+  // Szenario: deutschsprachiges VS Code – die Extension setzt
+  // data-locale="de" im HTML (Basis-Sprache de → Deutsch, sonst en).
+  document.documentElement.setAttribute("data-locale", "de");
+
+  // main() läuft beim Import; stimmt die API-Form nicht (alter Bug:
+  // onDidReceiveMessage is not a function), wird der Import abgelehnt.
+  await import("../../src/webview/webview");
+  vi.unstubAllGlobals();
+
+  // Die App hat sich bereit gemeldet und zeigt im Ausgangszustand
+  // („connecting“) den Verbindungs-Platzhalter.
+  expect(posts.some((p) => (p as { type?: string })?.type === "ready")).toBe(true);
+  expect(document.body.textContent).toContain("Verbinde mit dem OpenCode-Server…");
+
+  // Fallback ohne dir-Attribut: LTR – trotz fa-IR-Browsersprache,
+  // weil das (linksläufige) VS Code das dir-Entscheidende ist.
+  expect(document.documentElement.getAttribute("dir")).toBe("ltr");
+  expect(document.documentElement.getAttribute("lang")).toBe("de");
+
+  // Die Extension meldet den verbundenen Status als DOM-Message-Event.
+  window.dispatchEvent(
+    new MessageEvent("message", { data: { type: "connection", status: "connected" } })
+  );
+  await new Promise((r) => setTimeout(r, 10));
+
+  // Der Platzhalter muss verschwinden, sobald der Status aktualisiert ist.
+  expect(document.body.textContent).not.toContain("Verbinde mit dem OpenCode-Server…");
+});
+
+it("ein vom Extension-Host gesetztes dir-Attribut wird beibehalten (z. B. RTL)", async () => {
+  // Der Extension-Host legt dir im HTML an; die App darf es nicht
+  // überschreiben, selbst wenn die Browsersprache linksläufig ist.
+  vi.resetModules();
+  document.documentElement.setAttribute("dir", "rtl");
+  await import("../../src/webview/webview");
+  expect(document.documentElement.getAttribute("dir")).toBe("rtl");
+});
+
+it("auto: eine rechtsläufige VS-Code-Sprache (data-Attribut) führt zu RTL", async () => {
+  // Ohne dir-Attribut (auto-Modus), aber mit VS-Code-Sprache "fa"
+  // übergibt die Extension data-ui-language → die Webview wählt RTL.
+  vi.resetModules();
+  document.documentElement.removeAttribute("dir");
+  document.documentElement.setAttribute("data-ui-language", "fa");
+  await import("../../src/webview/webview");
+  expect(document.documentElement.getAttribute("dir")).toBe("rtl");
+});
+
+it("Chat-Tab schließt mit der Mitteltaste (auxclick)", async () => {
+  posts.length = 0;
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: {
+        type: "chatTabs",
+        tabs: [
+          { id: "tab-1", sessionID: "ses_1" },
+          { id: "tab-2", sessionID: null }
+        ],
+        activeId: "tab-1"
+      }
+    })
+  );
+  await new Promise((r) => setTimeout(r, 10));
+
+  const tab = document.querySelector<HTMLElement>(".chat-tab");
+  expect(tab).toBeTruthy();
+
+  tab?.dispatchEvent(new MouseEvent("auxclick", { button: 1, bubbles: true, cancelable: true }));
+  await new Promise((r) => setTimeout(r, 10));
+
+  expect(
+    posts.some(
+      (p) =>
+        (p as { type?: string })?.type === "closeChatTab" && (p as { id?: string }).id === "tab-1"
+    )
+  ).toBe(true);
+});
+
+it("Auswahl eines Chats in der Chat-Liste schließt die Liste wieder", async () => {
+  vi.resetModules();
+  // Alle früheren App-Instanzen aus dem DOM entfernen – der Test spricht
+  // nur mit der aktuellen Instanz.
+  document.getElementById("root")?.replaceChildren();
+  await import("../../src/webview/webview");
+
+  const app = document.querySelector(".chat-app");
+  expect(app).not.toBeNull();
+  const panel = app!.querySelector(".session-panel") as HTMLElement;
+  const toggle = app!.querySelector(
+    'button[aria-label="Chat-Liste anzeigen/ausblenden"]'
+  ) as HTMLElement;
+
+  // Chat-Liste mit zwei Sessions befüllen.
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: {
+        type: "sessionList",
+        sessions: [
+          { id: "ses-a", title: "Chat A", updatedAt: Date.now() },
+          { id: "ses-b", title: "Chat B", updatedAt: Date.now() }
+        ],
+        activeID: "ses-a"
+      }
+    })
+  );
+  await new Promise((r) => setTimeout(r, 10));
+
+  // Liste öffnen und einen anderen Chat auswählen.
+  toggle.click();
+  expect(panel.hidden).toBe(false);
+  const before = posts.length;
+  const row = Array.from(app!.querySelectorAll(".session-row")).find(
+    (r) => r.querySelector(".session-title")?.textContent === "Chat B"
+  ) as HTMLElement;
+  row.click();
+
+  // Die Liste muss sich von selbst geschlossen haben …
+  expect(panel.hidden).toBe(true);
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  // …und die gewählte Session an die Extension gemeldet worden sein.
+  expect(
+    posts
+      .slice(before)
+      .some(
+        (p) =>
+          (p as { type?: string; sessionID?: string })?.type === "switchSession" &&
+          (p as { sessionID?: string }).sessionID === "ses-b"
+      )
+  ).toBe(true);
+});
+
+it("Einstellungen-Menü: Zahnrad öffnet, Eintrag schickt die Nachricht", async () => {
+  vi.resetModules();
+  // Alle früheren App-Instanzen aus dem DOM entfernen – der Test spricht
+  // nur mit der aktuellen Instanz.
+  document.getElementById("root")?.replaceChildren();
+  await import("../../src/webview/webview");
+
+  const app = document.querySelector(".chat-app");
+  expect(app).not.toBeNull();
+  const gear = app!.querySelector('button[aria-label="Einstellungen"]') as HTMLElement;
+  const menu = app!.querySelector(".settings-menu") as HTMLElement;
+  expect(gear).toBeTruthy();
+  expect(menu).toBeTruthy();
+  expect(menu.hidden).toBe(true);
+
+  // Das Menü ist im Ausgangszustand geschlossen.
+  gear.click();
+  expect(menu.hidden).toBe(false);
+  expect(gear.getAttribute("aria-expanded")).toBe("true");
+
+  // Escape schließt das Menü wieder (Fokus liegt auf dem Zahnrad).
+  gear.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  expect(menu.hidden).toBe(true);
+  expect(gear.getAttribute("aria-expanded")).toBe("false");
+
+  // Er öffnen und den ersten Eintrag wählen ("Lokalen Server neu starten"
+  // = der frühere Reload-Button): das Menü schließt und die Nachricht
+  // wandert an die Extension.
+  gear.click();
+  const before = posts.length;
+  const items = Array.from(menu.querySelectorAll<HTMLElement>(".settings-item"));
+  expect(items.length).toBe(3);
+  items[0]!.click();
+  expect(menu.hidden).toBe(true);
+  expect(posts.slice(before).some((p) => (p as { type?: string })?.type === "restartServer")).toBe(
+    true
+  );
+});
+
+it("Modell-Pill: Menü mit Beschreibung, Häkchen und Denk-Stufen-Punkten", async () => {
+  vi.resetModules();
+  // jsdom kennt kein scrollIntoView – die App schiebt die hervorgehobene
+  // Zeile des Modell-Menüs damit ins Sichtfeld.
+  (
+    Element.prototype as unknown as { scrollIntoView: (o?: ScrollIntoViewOptions) => void }
+  ).scrollIntoView = () => undefined;
+  document.documentElement.setAttribute("data-locale", "en");
+  document.getElementById("root")?.replaceChildren();
+  posts.length = 0;
+  await import("../../src/webview/webview");
+
+  const app = document.querySelector(".chat-app");
+  expect(app).not.toBeNull();
+  const pill = app!.querySelector(".model-pill") as HTMLElement;
+  const menu = app!.querySelector(".model-menu") as HTMLElement;
+  expect(pill).toBeTruthy();
+  expect(menu).toBeTruthy();
+  expect(menu.hidden).toBe(true);
+  expect(pill.querySelector(".model-pill-label")?.textContent).toBe("Auto");
+
+  // Die Extension meldet zwei Modelle mit Metadaten und eine Auswahl.
+  const models = [
+    {
+      ref: { id: "gpt", providerID: "openai" },
+      label: "GPT",
+      providerName: "openai",
+      variants: ["low", "high"],
+      context: 128000,
+      vision: true,
+      released: Date.UTC(2024, 5, 1)
+    },
+    {
+      ref: { id: "qwen", providerID: "twos" },
+      label: "Qwen",
+      providerName: "twos",
+      variants: ["fast"]
+    }
+  ];
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: {
+        type: "chatState",
+        sessionID: "",
+        messages: [],
+        busy: false,
+        attachments: [],
+        permissions: [],
+        questions: [],
+        model: { id: "gpt", providerID: "openai" },
+        models,
+        permissionMode: "ask"
+      }
+    })
+  );
+  await new Promise((r) => setTimeout(r, 10));
+  expect(pill.querySelector(".model-pill-label")?.textContent).toBe("GPT");
+
+  // Menü öffnen: Standard-Eintrag plus beide Modelle mit Beschreibung.
+  pill.click();
+  expect(menu.hidden).toBe(false);
+  const items = Array.from(menu.querySelectorAll<HTMLElement>(".model-item"));
+  expect(items.length).toBe(3);
+  expect(items[0]!.querySelector(".model-item-name")?.textContent).toBe("Default (recommended)");
+  const gpt = items[1]!;
+  expect(gpt.querySelector(".model-item-name")?.textContent).toBe("GPT");
+  const gptDesc = gpt.querySelector(".model-item-desc")?.textContent ?? "";
+  expect(gptDesc).toContain("openai");
+  expect(gptDesc).toContain("128k");
+  expect(gptDesc).toContain("2024");
+  // GPT ist gewählt → Häkchen; der Standard-Eintrag nicht.
+  expect(gpt.querySelector("svg")).toBeTruthy();
+  expect(items[0]!.querySelector("svg")).toBeNull();
+
+  // Der Highlight-Cursor folgt der Maus (QuickPick-Verhalten), das Häkchen
+  // bleibt beim gewählten Modell – die beiden Konzepte müssen nicht
+  // zusammenfallen, dürfen aber nie widersprüchlich aussehen.
+  gpt.dispatchEvent(new MouseEvent("mouseenter"));
+  expect(
+    menu.querySelector(".model-item.active")?.querySelector(".model-item-name")?.textContent
+  ).toBe("GPT");
+  items[0]!.dispatchEvent(new MouseEvent("mouseenter"));
+  expect(
+    menu.querySelector(".model-item.active")?.querySelector(".model-item-name")?.textContent
+  ).toBe("Default (recommended)");
+  expect(items[1]!.querySelector("svg")).toBeTruthy();
+
+  // Regression (0.4.2): der Hover-Update darf NICHT neu rendern – dieselben
+  // DOM-Knoten müssen bestehen bleiben. Ein replaceChildren() +
+  // scrollIntoView unter einem stillstehenden Cursor löst beim
+  // Wheel-Scrollen endlose Enter/Render-Zyklen aus, und die Liste lässt
+  // sich nicht scrollen ("hängt").
+  const nodesAfterHover = Array.from(menu.querySelectorAll<HTMLElement>(".model-item"));
+  nodesAfterHover.forEach((n, i) => expect(n).toBe(items[i]));
+
+  // Qwen per mousedown wählen (Fokus bleibt auf der Pill) → selectModel.
+  const before = posts.length;
+  items[2]!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+  expect(menu.hidden).toBe(true);
+  const qwenPost = posts
+    .slice(before)
+    .map(
+      (p) => p as { type?: string; model?: { id?: string; providerID?: string; variant?: string } }
+    )
+    .find((p) => p.type === "selectModel");
+  expect(qwenPost?.model?.id).toBe("qwen");
+  expect(qwenPost?.model?.providerID).toBe("twos");
+  expect(qwenPost?.model?.variant).toBeUndefined();
+
+  // Die Extension bestätigt die Auswahl → Menü mit Punkt-Regler:
+  // ohne Variante ist nur der Standard-Punkt gefüllt.
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: { type: "modelChanged", model: { id: "qwen", providerID: "twos" }, models }
+    })
+  );
+  await new Promise((r) => setTimeout(r, 10));
+  expect(pill.querySelector(".model-pill-label")?.textContent).toBe("Qwen");
+  pill.click();
+  let dots = Array.from(menu.querySelectorAll<HTMLElement>(".think-dot"));
+  expect(dots.length).toBe(2);
+  expect(dots[0]!.classList.contains("on")).toBe(true);
+  expect(dots[1]!.classList.contains("on")).toBe(false);
+
+  // Variante "fast" per Punkt wählen → selectModel mit variant.
+  const beforeDot = posts.length;
+  dots[1]!.click();
+  const variantPost = posts
+    .slice(beforeDot)
+    .map((p) => p as { type?: string; model?: { id?: string; variant?: string } })
+    .find((p) => p.type === "selectModel");
+  expect(variantPost?.model?.id).toBe("qwen");
+  expect(variantPost?.model?.variant).toBe("fast");
+
+  // Rückmeldung mit Variante → beide Punkte gefüllt, Pill zeigt die Stufe.
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: {
+        type: "modelChanged",
+        model: { id: "qwen", providerID: "twos", variant: "fast" },
+        models
+      }
+    })
+  );
+  await new Promise((r) => setTimeout(r, 10));
+  expect(pill.querySelector(".model-pill-label")?.textContent).toBe("Qwen · fast");
+  dots = Array.from(menu.querySelectorAll<HTMLElement>(".think-dot"));
+  expect(dots[0]!.classList.contains("on")).toBe(true);
+  expect(dots[1]!.classList.contains("on")).toBe(true);
+
+  // Zurück auf Standard (erster Punkt) → selectModel ohne variant.
+  const beforeReset = posts.length;
+  dots[0]!.click();
+  const resetPost = posts
+    .slice(beforeReset)
+    .map((p) => p as { type?: string; model?: { id?: string; variant?: string } })
+    .find((p) => p.type === "selectModel");
+  expect(resetPost?.model?.id).toBe("qwen");
+  expect(resetPost?.model?.variant).toBeUndefined();
+});
+
+it("Modus-Pill: Menü mit drei Modi plus Plan, Beschreibung und Häkchen", async () => {
+  vi.resetModules();
+  (
+    Element.prototype as unknown as { scrollIntoView: (o?: ScrollIntoViewOptions) => void }
+  ).scrollIntoView = () => undefined;
+  document.documentElement.setAttribute("data-locale", "en");
+  document.getElementById("root")?.replaceChildren();
+  posts.length = 0;
+  await import("../../src/webview/webview");
+
+  const app = document.querySelector(".chat-app");
+  expect(app).not.toBeNull();
+  const pill = app!.querySelector(".mode-pill") as HTMLElement;
+  const menu = app!.querySelector(".mode-menu") as HTMLElement;
+  expect(pill).toBeTruthy();
+  expect(menu).toBeTruthy();
+  expect(menu.hidden).toBe(true);
+  // Default-Modus ist "Ask".
+  expect(pill.querySelector(".mode-pill-label")?.textContent).toBe("Ask");
+
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: {
+        type: "chatState",
+        sessionID: "ses_1",
+        messages: [],
+        busy: false,
+        attachments: [],
+        permissions: [],
+        questions: [],
+        model: null,
+        models: [],
+        permissionMode: "auto"
+      }
+    })
+  );
+  await new Promise((r) => setTimeout(r, 10));
+  expect(pill.querySelector(".mode-pill-label")?.textContent).toBe("Auto");
+
+  // Menü öffnen: die drei Modi plus Plan als vierter Eintrag.
+  pill.click();
+  expect(menu.hidden).toBe(false);
+  const items = Array.from(menu.querySelectorAll<HTMLElement>(".mode-item"));
+  expect(items.length).toBe(4);
+  expect(items[0]!.querySelector(".mode-item-name")?.textContent).toBe("Ask");
+  expect(items[0]!.querySelector(".mode-item-desc")?.textContent).toBe("Ask before every change");
+  expect(items[3]!.querySelector(".mode-item-name")?.textContent).toBe("Plan");
+  expect(items[3]!.querySelector(".mode-item-desc")?.textContent).toBe(
+    "Agent plans without changing anything"
+  );
+  // "Auto" ist gewählt → Häkchen; "Ask" und "Plan" nicht.
+  expect(items[1]!.querySelector("svg")).toBeTruthy();
+  expect(items[0]!.querySelector("svg")).toBeNull();
+  expect(items[3]!.querySelector("svg")).toBeNull();
+
+  // Hover: Highlight-Cursor folgt der Maus …
+  items[0]!.dispatchEvent(new MouseEvent("mouseenter"));
+  expect(
+    menu.querySelector(".mode-item.active")?.querySelector(".mode-item-name")?.textContent
+  ).toBe("Ask");
+  // … und das Häkchen bleibt beim gewählten Modus.
+  expect(items[1]!.querySelector("svg")).toBeTruthy();
+
+  // Regression (0.4.2): der Hover-Update darf NICHT neu rendern – dieselben
+  // DOM-Knoten müssen bestehen bleiben (sonst hängt das Wheel-Scrollen).
+  const nodesAfterHover = Array.from(menu.querySelectorAll<HTMLElement>(".mode-item"));
+  nodesAfterHover.forEach((n, i) => expect(n).toBe(items[i]));
+
+  // "Bypass" per mousedown wählen → setPermissionMode an die Extension.
+  const before = posts.length;
+  items[2]!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+  expect(menu.hidden).toBe(true);
+  const post = posts
+    .slice(before)
+    .map((p) => p as { type?: string; mode?: string })
+    .find((p) => p.type === "setPermissionMode");
+  expect(post?.mode).toBe("bypass");
+
+  // Bestätigung der Extension (voller chatState) → Pill zeigt den neuen Modus.
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: {
+        type: "chatState",
+        sessionID: "ses_1",
+        messages: [],
+        busy: false,
+        attachments: [],
+        permissions: [],
+        questions: [],
+        model: null,
+        models: [],
+        permissionMode: "bypass"
+      }
+    })
+  );
+  await new Promise((r) => setTimeout(r, 10));
+  expect(pill.querySelector(".mode-pill-label")?.textContent).toBe("Bypass");
+
+  // Plan per mousedown wählen → enterPlan an die Extension.
+  pill.click();
+  expect(menu.hidden).toBe(false);
+  const planItems = Array.from(menu.querySelectorAll<HTMLElement>(".mode-item"));
+  const beforePlan = posts.length;
+  planItems[3]!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+  expect(menu.hidden).toBe(true);
+  const planPost = posts
+    .slice(beforePlan)
+    .map((p) => p as { type?: string })
+    .find((p) => p.type === "enterPlan");
+  expect(planPost).toBeTruthy();
+
+  // Ohne Session (leerer Chat) ist Plan ebenfalls wählbar – die Wahl gilt
+  // für die nächste Session (enterPlan, nicht deaktiviert).
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: {
+        type: "chatState",
+        sessionID: "",
+        messages: [],
+        busy: false,
+        attachments: [],
+        permissions: [],
+        questions: [],
+        model: null,
+        models: [],
+        permissionMode: "bypass"
+      }
+    })
+  );
+  await new Promise((r) => setTimeout(r, 10));
+  pill.click();
+  expect(menu.hidden).toBe(false);
+  const emptyItems = Array.from(menu.querySelectorAll<HTMLElement>(".mode-item"));
+  expect(emptyItems[3]!.getAttribute("aria-disabled")).toBeNull();
+  const beforeEmptyPlan = posts.length;
+  emptyItems[3]!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+  expect(menu.hidden).toBe(true);
+  const emptyPlanPost = posts
+    .slice(beforeEmptyPlan)
+    .map((p) => p as { type?: string })
+    .find((p) => p.type === "enterPlan");
+  expect(emptyPlanPost).toBeTruthy();
+});
+
+it('"/"-Button öffnet das Befehlsmenü ohne getipptes /', async () => {
+  vi.resetModules();
+  (
+    Element.prototype as unknown as { scrollIntoView: (o?: ScrollIntoViewOptions) => void }
+  ).scrollIntoView = () => undefined;
+  document.documentElement.setAttribute("data-locale", "en");
+  document.getElementById("root")?.replaceChildren();
+  posts.length = 0;
+  await import("../../src/webview/webview");
+
+  const app = document.querySelector(".chat-app");
+  expect(app).not.toBeNull();
+  const input = app!.querySelector<HTMLTextAreaElement>("textarea.chat-input");
+  const menu = app!.querySelector(".slash-menu") as HTMLElement;
+  expect(input).toBeTruthy();
+  expect(menu.hidden).toBe(true);
+
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: {
+        type: "commands",
+        commands: [
+          { name: "init", description: "Initialisiert das Projekt." },
+          { name: "review" },
+          { name: "status" }
+        ]
+      }
+    })
+  );
+  await new Promise((r) => setTimeout(r, 10));
+
+  const names = (): string[] =>
+    Array.from(menu.querySelectorAll(".slash-name")).map((n) => n.textContent ?? "");
+
+  // Der Button öffnet das Menü bei leerem Feld – alle Befehle werden
+  // gelistet (gezwungener Modus, kein "/" nötig).
+  const btn = app!.querySelector('button[aria-label="Open command menu"]');
+  expect(btn).toBeTruthy();
+  btn!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+  expect(menu.hidden).toBe(false);
+  expect(names()).toEqual(["/init", "/review", "/status"]);
+
+  // Zweiter Klick schließt das Menü (Toggle) – und dritter öffnet es
+  // wieder.
+  btn!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+  expect(menu.hidden).toBe(true);
+  btn!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+  expect(menu.hidden).toBe(false);
+  expect(names()).toEqual(["/init", "/review", "/status"]);
+
+  // Tippen filtert den Inhalt ohne führendes "/" als Präfix …
+  input!.value = "re";
+  input!.dispatchEvent(new Event("input", { bubbles: true }));
+  expect(menu.hidden).toBe(false);
+  expect(names()).toEqual(["/review"]);
+
+  // … und mousedown wählt: "/review " im Feld, Menü zu.
+  menu
+    .querySelector(".slash-item")!
+    .dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+  expect(menu.hidden).toBe(true);
+  expect(input!.value).toBe("/review ");
+
+  // Klassisches Verhalten bleibt: ein getipptes "/" am Feldanfang öffnet
+  // das Menü weiterhin (Präfixfilter wie zuvor).
+  input!.value = "/in";
+  input!.dispatchEvent(new Event("input", { bubbles: true }));
+  expect(menu.hidden).toBe(false);
+  expect(names()).toEqual(["/init"]);
+});
+
+it("ungültige Nachrichten von der Extension werden ignoriert (kein Absturz)", async () => {
+  window.dispatchEvent(new MessageEvent("message", { data: { type: "ready" } }));
+  window.dispatchEvent(new MessageEvent("message", { data: "quatsch" }));
+  window.dispatchEvent(new MessageEvent("message", { data: null }));
+  await new Promise((r) => setTimeout(r, 10));
+  // Die App läuft weiter und bleibt funktionsfähig: ein gültiges
+  // connection-Event aktualisiert den Status weiterhin.
+  window.dispatchEvent(
+    new MessageEvent("message", { data: { type: "connection", status: "connected" } })
+  );
+  await new Promise((r) => setTimeout(r, 10));
+  expect(document.body.textContent).not.toContain("Verbinde mit dem OpenCode-Server…");
+});
+
+it("Nutzung: Kontextzeile und Session-Usage-Zeile aus dem chatState", async () => {
+  vi.resetModules();
+  (
+    Element.prototype as unknown as { scrollIntoView: (o?: ScrollIntoViewOptions) => void }
+  ).scrollIntoView = () => undefined;
+  document.documentElement.setAttribute("data-locale", "en");
+  document.getElementById("root")?.replaceChildren();
+  posts.length = 0;
+  await import("../../src/webview/webview");
+
+  window.dispatchEvent(
+    new MessageEvent("message", { data: { type: "connection", status: "connected" } })
+  );
+  await new Promise((r) => setTimeout(r, 10));
+
+  const app = document.querySelector(".chat-app");
+  const usageRow = app!.querySelector(".usage-row") as HTMLElement;
+  // Das Ring-Gauge lebt in der Composer-Aktionszeile (neben den Pills).
+  const contextTip = app!.querySelector(".composer-actions .tooltip") as HTMLElement;
+  expect(usageRow).not.toBeNull();
+  expect(contextTip).not.toBeNull();
+  expect(contextTip.parentElement!.classList.contains("composer-actions")).toBe(true);
+  // Ohne Session sind beide Anzeigen verborgen.
+  expect(usageRow.hidden).toBe(true);
+  expect(contextTip.hidden).toBe(true);
+
+  // Kein `usage`-Feld im chatState: das Webview berechnet den
+  // Nutzungsstatus selbst aus Nachrichten + Modell-Katalog (src/usage.ts),
+  // damit er live mit jedem Schritt aktuell wird.
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: {
+        type: "chatState",
+        sessionID: "ses_1",
+        messages: [
+          { id: "m1", sessionID: "ses_1", role: "user", timestamp: 5, text: "Hallo", parts: [] },
+          {
+            id: "m2",
+            sessionID: "ses_1",
+            role: "assistant",
+            timestamp: 10,
+            parts: [],
+            tokens: { input: 150000, output: 100000, reasoning: 0 },
+            cost: 1.2345
+          }
+        ],
+        busy: false,
+        attachments: [],
+        permissions: [],
+        questions: [],
+        model: { id: "test-model", providerID: "prov" },
+        models: [
+          { ref: { id: "test-model", providerID: "prov" }, label: "Test Model", context: 200000 }
+        ],
+        permissionMode: "ask"
+      }
+    })
+  );
+  await new Promise((r) => setTimeout(r, 10));
+
+  expect(usageRow.hidden).toBe(false);
+  expect(contextTip.hidden).toBe(false);
+  // Session-Zeile: Token-Summe (kompakt) + Kosten in USD.
+  expect(usageRow.textContent).toContain("250k");
+  expect(usageRow.textContent).toContain("$1.2345");
+  // Usage-Tooltip (Hover): Titel + je Wert eine eigene Zeile.
+  const usageTip = usageRow.querySelector(".tooltip-pop .tooltip-content") as HTMLElement;
+  expect(usageTip).not.toBeNull();
+  expect(usageTip.textContent).toContain("Session usage");
+  expect(usageTip.textContent).toContain("Tokens: 250k");
+  expect(usageTip.textContent).toContain("Cost: $1.2345");
+  expect(usageTip.textContent).toContain("150k of 200k tokens (75%)");
+
+  // Ring-Gauge: bei 75 % → Warn-Farbe, Bogen zu 75 % voll.
+  const ring = contextTip.querySelector(".context-ring") as HTMLButtonElement;
+  const progress = contextTip.querySelector(".gauge-progress") as SVGCircleElement;
+  expect(ring.classList.contains("warn")).toBe(true);
+  expect(ring.getAttribute("role")).toBe("meter");
+  // (jsdom normalisiert numerische CSS-Werte – Toleranz 1e-3.)
+  expect(parseFloat(progress.style.strokeDashoffset)).toBeCloseTo(GAUGE_CIRCUMFERENCE * 0.25, 3);
+  // Kontext-Tooltip (Hover): je Wert eine Zeile + Kompaktieren-Button.
+  const ctxTip = contextTip.querySelector(".tooltip-pop .tooltip-content") as HTMLElement;
+  expect(ctxTip).not.toBeNull();
+  expect(ctxTip.textContent).toContain("Context window");
+  expect(ctxTip.textContent).toContain("Used: 150k tokens");
+  expect(ctxTip.textContent).toContain("Total: 200k tokens");
+  expect(ctxTip.textContent).toContain("Load: 75%");
+  expect(ctxTip.textContent).toContain("Remaining: 50k tokens");
+  // Hover-Intent: das Popup öffnet erst nach ~250 ms Pause des
+  // Zeigers (kein Aufleuchten beim Drüberziehen) und schließt
+  // sofort beim Verlassen.
+  contextTip.dispatchEvent(new MouseEvent("mouseenter"));
+  await new Promise((r) => setTimeout(r, 100));
+  expect(contextTip.classList.contains("tip-open")).toBe(false);
+  await new Promise((r) => setTimeout(r, 300));
+  expect(contextTip.classList.contains("tip-open")).toBe(true);
+  contextTip.dispatchEvent(new MouseEvent("mouseleave"));
+  expect(contextTip.classList.contains("tip-open")).toBe(false);
+
+  // Der Kompaktieren-Button lebt nur im Tooltip und schickt
+  // die compactSession-Nachricht.
+  const compactBtn = ctxTip.querySelector(".compact-btn") as HTMLButtonElement;
+  expect(compactBtn).not.toBeNull();
+  expect(contextTip.querySelector(".tooltip-pop")!.contains(compactBtn)).toBe(true);
+  posts.length = 0;
+  compactBtn.click();
+  expect(posts.some((p) => (p as { type?: string })?.type === "compactSession")).toBe(true);
+
+  // Regression (gemeldet: "zeigt erst beim nächsten Prompt"): Nach jedem
+  // Schritt erreicht das Webview ein messageUpdated mit neuen
+  // Tokens/Kosten – Ring und Usage-Zeile müssen sich OHNE neues
+  // chatState aktualisieren.
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: {
+        type: "messageUpdated",
+        sessionID: "ses_1",
+        message: {
+          id: "m2",
+          sessionID: "ses_1",
+          role: "assistant",
+          timestamp: 11,
+          parts: [],
+          tokens: { input: 180000, output: 100000, reasoning: 0 },
+          cost: 1.5678
+        }
+      }
+    })
+  );
+  await new Promise((r) => setTimeout(r, 10));
+  // Session-Zeile und -Tooltip zeigen die neuen Summen (180k + 100k).
+  expect(usageRow.textContent).toContain("280k");
+  expect(usageRow.textContent).toContain("$1.5678");
+  expect(usageTip.textContent).toContain("Cost: $1.5678");
+  // Ring: 180k/200k = 90 % → err-Farbe, Bogen zu 90 % voll.
+  expect(ring.classList.contains("err")).toBe(true);
+  expect(parseFloat(progress.style.strokeDashoffset)).toBeCloseTo(GAUGE_CIRCUMFERENCE * 0.1, 3);
+  // Kontext-Tooltip zeigt den neuen Verbrauch.
+  expect(ctxTip.textContent).toContain("Used: 180k tokens");
+});
+
+it("Frage-Karte: Tab pro Frage, beantwortete Tabs markiert, senden erst wenn alle beantwortet", async () => {
+  vi.resetModules();
+  document.documentElement.setAttribute("data-locale", "en");
+  document.getElementById("root")?.replaceChildren();
+  posts.length = 0;
+  await import("../../src/webview/webview");
+
+  const app = document.querySelector(".chat-app")!;
+  expect(app).not.toBeNull();
+
+  // Aktive Session setzen, damit questionRequested (Session-Gate) durchgeht.
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: {
+        type: "chatState",
+        sessionID: "ses_q",
+        messages: [],
+        busy: false,
+        attachments: [],
+        permissions: [],
+        questions: [],
+        model: null,
+        models: [],
+        permissionMode: "ask"
+      }
+    })
+  );
+  await new Promise((r) => setTimeout(r, 10));
+
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: {
+        type: "questionRequested",
+        sessionID: "ses_q",
+        question: {
+          id: "q_1",
+          sessionID: "ses_q",
+          questions: [
+            {
+              header: "Farbe",
+              question: "Which color?",
+              options: [
+                { label: "Rot", description: "warm", value: "r" },
+                { label: "Blau", description: "", value: "b" }
+              ],
+              multiple: false,
+              custom: false
+            },
+            {
+              header: "Groesse",
+              question: "Which sizes?",
+              options: [
+                { label: "M", description: "" },
+                { label: "L", description: "" }
+              ],
+              multiple: true,
+              custom: true
+            }
+          ]
+        }
+      }
+    })
+  );
+  await new Promise((r) => setTimeout(r, 10));
+
+  const card = app.querySelector(".card.question") as HTMLElement;
+  expect(card).toBeTruthy();
+
+  // Zwei Tabs (Label = Header), Tab 1 aktiv, Antworten-Nummern sichtbar.
+  const tabs = Array.from(card.querySelectorAll<HTMLButtonElement>(".qtab"));
+  expect(tabs.length).toBe(2);
+  expect(tabs[0]!.querySelector(".qtab-label")?.textContent).toBe("Farbe");
+  expect(tabs[1]!.querySelector(".qtab-label")?.textContent).toBe("Groesse");
+  expect(tabs[0]!.classList.contains("qtab-active")).toBe(true);
+  expect(tabs[1]!.classList.contains("qtab-active")).toBe(false);
+  expect(tabs[0]!.querySelector(".qtab-ind")?.textContent).toBe("1");
+
+  const panels = Array.from(card.querySelectorAll<HTMLElement>(".qpanel"));
+  expect(panels.length).toBe(2);
+  expect(panels[0]!.hidden).toBe(false);
+  expect(panels[1]!.hidden).toBe(true);
+
+  const submit = card.querySelector<HTMLButtonElement>(".question-submit")!;
+  expect(submit).toBeTruthy();
+  // Noch keine Antwort → Sende-Button gesperrt, Fortschritt 0 von 2.
+  expect(submit.disabled).toBe(true);
+  expect(card.querySelector(".question-progress-text")?.textContent).toBe("Answered 0 of 2");
+
+  // Frage 1 (Single-Select) beantworten: Wire-Wert "r" wird gesammelt.
+  const rot = Array.from(panels[0]!.querySelectorAll<HTMLElement>(".option-row")).find(
+    (r) => r.querySelector(".qopt-label")?.textContent === "Rot"
+  )!;
+  rot.click();
+  expect(rot.classList.contains("selected")).toBe(true);
+  // Tab 1 ist jetzt "beantwortet": Häkchen statt Nummer, Fortschritt 1 von 2.
+  expect(tabs[0]!.classList.contains("qtab-done")).toBe(true);
+  expect(tabs[0]!.querySelector(".qtab-ind svg")).not.toBeNull();
+  expect(submit.disabled).toBe(true);
+  expect(card.querySelector(".question-progress-text")?.textContent).toBe("Answered 1 of 2");
+
+  // Zu Tab 2 wechseln: nur Panel 2 sichtbar.
+  tabs[1]!.click();
+  expect(panels[0]!.hidden).toBe(true);
+  expect(panels[1]!.hidden).toBe(false);
+  expect(tabs[1]!.classList.contains("qtab-active")).toBe(true);
+
+  // Frage 2 (Mehrfachauswahl): M wählen, wieder abwählen (Tab wieder offen),
+  // dann M und L auswählen.
+  const rows2 = Array.from(panels[1]!.querySelectorAll<HTMLElement>(".option-row"));
+  const rowM = rows2.find((r) => r.querySelector(".qopt-label")?.textContent === "M")!;
+  const rowL = rows2.find((r) => r.querySelector(".qopt-label")?.textContent === "L")!;
+  rowM.click();
+  expect(tabs[1]!.classList.contains("qtab-done")).toBe(true);
+  rowM.click();
+  expect(tabs[1]!.classList.contains("qtab-done")).toBe(false);
+  expect(submit.disabled).toBe(true);
+  rowM.click();
+  rowL.click();
+  expect(rowM.classList.contains("selected")).toBe(true);
+  expect(rowL.classList.contains("selected")).toBe(true);
+  expect(tabs[1]!.classList.contains("qtab-done")).toBe(true);
+  // Alle beantwortet → Sende-Button wird freigegeben.
+  expect(submit.disabled).toBe(false);
+  expect(card.querySelector(".question-progress-text")?.textContent).toBe("Answered 2 of 2");
+
+  // Senden: Antworten in Fragen-Reihenfolge, Wire-Werte + Option-Labels.
+  const before = posts.length;
+  submit.click();
+  const post = posts
+    .slice(before)
+    .map((p) => p as { type?: string; requestID?: string; answers?: string[][] })
+    .find((p) => p.type === "answerQuestion");
+  expect(post?.requestID).toBe("q_1");
+  expect(post?.answers).toEqual([["r"], ["M", "L"]]);
+  // Die Karte zeigt "Antwort gesendet", bis der Request aufgelöst ist.
+  expect(card.querySelector(".card-done")?.textContent).toBe("Response sent");
+
+  // questionResolved entfernt die Karte.
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: { type: "questionResolved", sessionID: "ses_q", requestID: "q_1" }
+    })
+  );
+  await new Promise((r) => setTimeout(r, 10));
+  expect(app.querySelector(".card.question")).toBeNull();
+});
+
+it("Frage-Karte: nur eine Frage → ohne Tab-Leiste, eigene Antwort zählt", async () => {
+  vi.resetModules();
+  document.documentElement.setAttribute("data-locale", "de");
+  document.getElementById("root")?.replaceChildren();
+  posts.length = 0;
+  await import("../../src/webview/webview");
+
+  const app = document.querySelector(".chat-app")!;
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: {
+        type: "chatState",
+        sessionID: "ses_q2",
+        messages: [],
+        busy: false,
+        attachments: [],
+        permissions: [],
+        questions: [],
+        model: null,
+        models: [],
+        permissionMode: "ask"
+      }
+    })
+  );
+  await new Promise((r) => setTimeout(r, 10));
+
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: {
+        type: "questionRequested",
+        sessionID: "ses_q2",
+        question: {
+          id: "q_2",
+          sessionID: "ses_q2",
+          questions: [
+            {
+              header: "Name",
+              question: "Wie soll der Chat heißen?",
+              options: [{ label: "Default", description: "" }],
+              multiple: false,
+              custom: true
+            }
+          ]
+        }
+      }
+    })
+  );
+  await new Promise((r) => setTimeout(r, 10));
+
+  const card = app.querySelector(".card.question") as HTMLElement;
+  expect(card).toBeTruthy();
+  // Eine einzige Frage: die Tab-Leiste entfällt.
+  expect(card.querySelector(".qtabs")).toBeNull();
+  const submit = card.querySelector<HTMLButtonElement>(".question-submit")!;
+  expect(submit.disabled).toBe(true);
+
+  // Eigene Antwort tippen → die Frage gilt als beantwortet.
+  const ci = card.querySelector<HTMLInputElement>(".custom-answer")!;
+  ci.value = "Mein Chat";
+  ci.dispatchEvent(new Event("input", { bubbles: true }));
+  expect(submit.disabled).toBe(false);
+
+  const before = posts.length;
+  submit.click();
+  const post = posts
+    .slice(before)
+    .map((p) => p as { type?: string; answers?: string[][] })
+    .find((p) => p.type === "answerQuestion");
+  expect(post?.answers).toEqual([["Mein Chat"]]);
+});

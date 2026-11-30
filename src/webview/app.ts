@@ -1,0 +1,2663 @@
+/**
+ * Chat-App des Webviews: hält den lokalen Spiegel des Chat-Zustands,
+ * wendet ExtensionToWebview-Nachrichten an und rendert die DOM-Bereiche.
+ * Sämtliche Serverkommunikation läuft ausschließlich über das postMessage-
+ * Protokoll (WebviewToExtension) an die Extension.
+ */
+import type {
+  AttachmentRef,
+  ChatErrorView,
+  ChatMessageView,
+  ChatPart,
+  CommandItem,
+  ConnectionStatus,
+  ModelChoice,
+  ModelRef,
+  PanelTabInfo,
+  PermissionCard,
+  QuestionCard,
+  SessionSummary,
+  WebviewToExtension
+} from "../protocol";
+import { isExtensionMessage } from "../protocol";
+import { usageFor } from "../usage";
+import { PERMISSION_MODES, type PermissionMode } from "../chat/permissionMode";
+import { t, type Locale } from "../i18n";
+import { textDirectionOf } from "../uiDirection";
+import {
+  decorateCodeBlocks,
+  el,
+  formatCost,
+  formatCount,
+  formatRelative,
+  formatTimestamp,
+  formatUsage,
+  GAUGE_CIRCUMFERENCE,
+  icon,
+  iconButton,
+  renderMarkdown,
+  ringGauge,
+  tooltipWrap,
+  type IconName
+} from "./render";
+
+/** Einträge des Modus-Menüs: die drei Permission-Modi plus Plan-Agent. */
+type ModeMenuItem = PermissionMode | "plan";
+
+/** Feste Reihenfolge der Einträge im Modus-Menü (Plan zuletzt). */
+const MODE_ITEMS: readonly ModeMenuItem[] = ["ask", "auto", "bypass", "plan"];
+
+export interface WebviewApi {
+  postMessage(message: WebviewToExtension): void;
+  onDidReceiveMessage(listener: (message: unknown) => void): { dispose(): void };
+}
+
+interface Toast {
+  id: number;
+  text: string;
+  kind: "info" | "error";
+}
+
+interface WebviewState {
+  status: ConnectionStatus;
+  statusDetail?: string;
+  sessions: SessionSummary[];
+  activeSessionID: string | null;
+  model: ModelRef | null;
+  models: ModelChoice[];
+  /** Permission-Modus der eigenen Session (Default "ask"). */
+  permissionMode: PermissionMode;
+  /** Aktueller Agent der Session (Server-Wahrheit); "plan" = Plan-Modus. */
+  agent?: string;
+  /** Verfügbare Slash-Befehle des Servers (Befehlsmenü der Eingabe). */
+  commands: CommandItem[];
+  busy: boolean;
+  loading: boolean;
+  messages: ChatMessageView[];
+  attachments: AttachmentRef[];
+  permissions: PermissionCard[];
+  questions: QuestionCard[];
+  errorBanner: ChatErrorView | null;
+  toasts: Toast[];
+  /** Chat-Tabs des Panels (nur im Panel-Webview gefüllt). */
+  tabs: PanelTabInfo[];
+  activeTabId: string | null;
+}
+
+function statusLabel(locale: Locale, s: ConnectionStatus): string {
+  switch (s) {
+    case "connected":
+      return t(locale, "webStatusConnected");
+    case "connecting":
+      return t(locale, "webStatusConnecting");
+    case "disconnected":
+      return t(locale, "webStatusDisconnected");
+    case "auth-error":
+      return t(locale, "webStatusAuthError");
+    case "unreachable":
+      return t(locale, "webStatusUnreachable");
+  }
+}
+
+function suggestions(locale: Locale): string[] {
+  return [
+    t(locale, "suggestionExplain"),
+    t(locale, "suggestionImprove"),
+    t(locale, "suggestionTest")
+  ];
+}
+
+/** Obergrenze für per Zwischenablage angehängte Bilder. */
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+
+/** Obergrenze für Dateien aus dem System-Dateidialog (20 MB pro Datei). */
+const MAX_LOCAL_FILE_BYTES = 20 * 1024 * 1024;
+
+export class ChatApp {
+  private readonly api: WebviewApi;
+  private readonly state: WebviewState = {
+    status: "connecting",
+    sessions: [],
+    activeSessionID: null,
+    model: null,
+    models: [],
+    permissionMode: "ask",
+    commands: [],
+    busy: false,
+    loading: true,
+    messages: [],
+    attachments: [],
+    permissions: [],
+    questions: [],
+    errorBanner: null,
+    toasts: [],
+    tabs: [],
+    activeTabId: null
+  };
+
+  private root: HTMLElement | null = null;
+  private headerStatus!: HTMLElement;
+  private headerTitle!: HTMLElement;
+  /** Modell-Pill in der Composer-Zeile; öffnet das Modell-Menü (Dropdown). */
+  private modelPill!: HTMLButtonElement;
+  private modelMenu!: HTMLElement;
+  private modelMenuOpen = false;
+  /** Hervorgehobener Eintrag des Modell-Menüs (-1 = keiner). */
+  private modelMenuIndex = -1;
+  private modelOutsideClick: ((e: MouseEvent) => void) | null = null;
+  /** Permission-Modus-Pill in der Composer-Zeile; öffnet das Modus-Menü. */
+  private modePill!: HTMLButtonElement;
+  private modeMenu!: HTMLElement;
+  private modeMenuOpen = false;
+  /** Hervorgehobener Eintrag des Modus-Menüs (-1 = keiner). */
+  private modeMenuIndex = -1;
+  private modeOutsideClick: ((e: MouseEvent) => void) | null = null;
+  /** Re-Positionierung des Modus-Menüs beim Resize (z. B. Sidebar-Ziehen). */
+  private modeMenuResize: (() => void) | null = null;
+  private sessionPanel!: HTMLElement;
+  private tabStrip!: HTMLElement;
+  private sessionsToggle!: HTMLElement;
+  private sessionSearch!: HTMLInputElement;
+  private sessionList!: HTMLElement;
+  private bannerEl!: HTMLElement;
+  private messagesEl!: HTMLElement;
+  private cardsEl!: HTMLElement;
+  private jumpBtn!: HTMLButtonElement;
+  private chipsEl!: HTMLElement;
+  /** Composer-Box (position:relative, Anker der Pick-Menüs). */
+  private composer!: HTMLDivElement;
+  private input!: HTMLTextAreaElement;
+  private fileInput!: HTMLInputElement;
+  private sendBtn!: HTMLButtonElement;
+  private stopBtn!: HTMLElement;
+  private workingRow!: HTMLElement;
+  private slashMenu!: HTMLElement;
+  private editHint!: HTMLElement;
+  /** Session-Nutzungszeile über dem Nachrichtenbereich (Tokens + Kosten). */
+  private usageRow!: HTMLElement;
+  private usageText!: HTMLElement;
+  /** Inhalt des Usage-Tooltip (Hover): Detail-Zeilen, pro Render neu. */
+  private usageDetail!: HTMLElement;
+  /** Ring-Gauge-Wrapper (Trigger + Tooltip) in der Composer-Aktionszeile. */
+  private contextTipWrap!: HTMLElement;
+  /** Ring-Gauge als Tooltip-Trigger (role="meter", Icon-Groesse). */
+  private contextRing!: HTMLButtonElement;
+  /** Fortschrittskreis des Gauges (dashoffset = Auslastung). */
+  private ringProgress!: SVGCircleElement;
+  /** Inhalt des Kontext-Tooltip (Hover): Detail-Zeilen + Kompaktieren. */
+  private contextDetail!: HTMLElement;
+  /** Kompaktieren-Button, lebt nur im Kontext-Tooltip (Hover). */
+  private compactBtn!: HTMLButtonElement;
+  private toastsEl!: HTMLElement;
+  /** Zahnrad-Button und Drop-Down der Einstellungen (Kopfzeile). */
+  private settingsBtn!: HTMLElement;
+  private settingsMenu!: HTMLElement;
+  private settingsWrap!: HTMLElement;
+  private settingsOutsideClick: ((e: MouseEvent) => void) | null = null;
+  /** Vollbild-Ansicht fuer Nachrichten-Bilder; erst beim ersten Klick gebaut. */
+  private lightboxEl: HTMLDivElement | null = null;
+
+  private readonly messageEls = new Map<string, HTMLElement>();
+  private readonly dirty = new Set<string>();
+  private rafQueued = false;
+  private autoScroll = true;
+  private editResendMode = false;
+  /** Aktiver Eintrag des Befehlsmenüs (-1 = keines). */
+  private slashIndex = -1;
+  /**
+   * Menü per "/"-Button geöffnet: Dann wird auch ohne "/" am Feldanfang
+   * gefiltert (Feld leer/beliebiger Text), damit der Klick ohne Tippvorgang
+   * das Menü öffnet.
+   */
+  private slashForced = false;
+  private searchTimer: ReturnType<typeof setTimeout> | null = null;
+  private toastSeq = 0;
+  private disposed = false;
+
+  constructor(
+    api: WebviewApi,
+    private readonly locale: Locale = "de"
+  ) {
+    this.api = api;
+  }
+
+  start(root: HTMLElement): void {
+    this.root = root;
+    this.buildDom();
+    this.installErrorBridge();
+    this.api.onDidReceiveMessage((raw) => this.onMessage(raw));
+    this.renderAll();
+    void this.api.postMessage({ type: "ready" });
+    this.input.focus();
+  }
+
+  /**
+   * Schickt unbehandelte Webview-Fehler (uncaught Exceptions, ungelöste
+   * Promises) in die Diagnose-Logs der Extension – wichtig, weil Webview-
+   * Fehler im VS-Code-Fenster oft unsichtbar bleiben.
+   */
+  private installErrorBridge(): void {
+    window.addEventListener("error", (event: ErrorEvent) => {
+      const ev = event as ErrorEvent & { lineNumber?: number };
+      // event.message trägt bei Skriptfehlern bereits den "Uncaught"-Präfix.
+      const base = ev.message || "Unbekannter Fehler";
+      const loc = ev.filename && ev.lineNumber ? ` (${ev.filename}:${ev.lineNumber})` : "";
+      this.post({ type: "webviewError", message: `${base}${loc}` });
+    });
+    window.addEventListener("unhandledrejection", (event: PromiseRejectionEvent) => {
+      const r = event.reason;
+      const text = r instanceof Error ? (r.stack ?? r.message) : String(r);
+      this.post({ type: "webviewError", message: `Unhandled rejection: ${text}` });
+    });
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    if (this.searchTimer) clearTimeout(this.searchTimer);
+    if (this.settingsOutsideClick) {
+      document.removeEventListener("click", this.settingsOutsideClick);
+      this.settingsOutsideClick = null;
+    }
+    if (this.modelOutsideClick) {
+      document.removeEventListener("click", this.modelOutsideClick);
+      this.modelOutsideClick = null;
+    }
+    if (this.modeMenuResize) {
+      window.removeEventListener("resize", this.modeMenuResize);
+      this.modeMenuResize = null;
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // DOM-Aufbau (einmalig)
+  // -------------------------------------------------------------------------
+
+  private buildDom(): void {
+    const root = this.root;
+    if (!root) return;
+    const app = el("div", "chat-app");
+
+    // Kopfzeile
+    const header = el("header", "chat-header");
+    this.sessionsToggle = iconButton("list", t(this.locale, "chatListToggle"), () =>
+      this.toggleSessions()
+    );
+    this.sessionsToggle.setAttribute("aria-expanded", "false");
+    this.headerStatus = el("div", "status", "…");
+    this.headerStatus.setAttribute("role", "status");
+    this.headerTitle = el("div", "header-title");
+    const newBtn = iconButton("plus", t(this.locale, "newChatTab"), () =>
+      this.post({ type: "newChatTab" })
+    );
+    const editorBtn = iconButton("tab", t(this.locale, "openEditorTab"), () =>
+      this.post({ type: "openInEditor" })
+    );
+    this.buildSettingsMenu();
+    header.append(
+      this.sessionsToggle,
+      this.headerStatus,
+      this.headerTitle,
+      newBtn,
+      editorBtn,
+      this.settingsWrap
+    );
+
+    // Tab-Leiste (nur im Panel sichtbar; die Extension sendet die Tabs)
+    this.tabStrip = el("div", "tab-strip");
+    this.tabStrip.setAttribute("role", "tablist");
+    this.tabStrip.setAttribute("aria-label", t(this.locale, "chatTabsLabel"));
+    this.tabStrip.hidden = true;
+
+    // Chat-Liste
+    this.sessionPanel = el("section", "session-panel");
+    this.sessionPanel.hidden = true;
+    this.sessionPanel.setAttribute("aria-label", t(this.locale, "chatListLabel"));
+    this.sessionSearch = document.createElement("input");
+    this.sessionSearch.type = "search";
+    this.sessionSearch.className = "session-search";
+    this.sessionSearch.placeholder = t(this.locale, "searchPlaceholder");
+    this.sessionSearch.setAttribute("aria-label", t(this.locale, "searchLabel"));
+    this.sessionSearch.addEventListener("input", () => this.onSearchInput());
+    this.sessionList = el("ul", "session-list");
+    this.sessionList.setAttribute("role", "listbox");
+    this.sessionList.setAttribute("aria-label", t(this.locale, "chatsLabel"));
+    this.sessionPanel.append(this.sessionSearch, this.sessionList);
+
+    // Nachrichtenbereich
+    const region = el("div", "message-region");
+    // Session-Nutzungszeile ganz oben (Tokens + Kosten des gesamten
+    // Chats); bei Hover zeigt ein Tooltip die Details (Tokens, Kosten,
+    // Kontextauslastung).
+    this.usageRow = el("div", "usage-row");
+    this.usageRow.hidden = true;
+    this.usageText = el("span", "usage-text");
+    this.usageDetail = el("div", "tooltip-content");
+    this.usageRow.append(tooltipWrap(this.usageText, this.usageDetail, "down"));
+    this.bannerEl = el("div", "banner");
+    this.bannerEl.hidden = true;
+    this.messagesEl = el("div", "messages");
+    this.messagesEl.setAttribute("role", "log");
+    this.messagesEl.setAttribute("aria-live", "polite");
+    this.messagesEl.addEventListener("scroll", () => this.onScroll());
+    this.cardsEl = el("div", "cards");
+    this.jumpBtn = el("button", "jump-latest", t(this.locale, "jumpToLatest"));
+    this.jumpBtn.type = "button";
+    this.jumpBtn.hidden = true;
+    this.jumpBtn.addEventListener("click", () => {
+      this.autoScroll = true;
+      this.scrollBottom(true);
+    });
+    region.append(this.usageRow, this.bannerEl, this.messagesEl, this.cardsEl, this.jumpBtn);
+
+    // Eingabe (Claude-artig: ein Feld mit Chips, Eingabe und Aktionszeile)
+    const footer = el("footer", "input-area");
+    this.editHint = el("div", "edit-hint");
+    this.editHint.hidden = true;
+
+    // Ladezeile über dem Composer, während die Session arbeitet.
+    this.workingRow = el("div", "working-row");
+    this.workingRow.hidden = true;
+    this.workingRow.setAttribute("role", "status");
+    this.workingRow.appendChild(el("span", "spin"));
+    this.workingRow.appendChild(el("span", "working-text", t(this.locale, "working")));
+
+    // Ring-Gauge (Groesse der Composer-Icons) fuer das belegte
+    // Kontextfenster – steht in der unteren Composer-Aktionszeile
+    // neben der Modus-Auswahl. Bei Hover/Focus zeigt ein Tooltip die
+    // Details (je Wert eine Zeile) plus den Kompaktieren-Button
+    // (serverseitige Zusammenfassung). Der Button ist also nur im
+    // Tooltip sichtbar. Ohne Session verborgen.
+    const gauge = ringGauge();
+    this.ringProgress = gauge.progress;
+    this.contextRing = el("button", "context-ring", gauge.svg);
+    this.contextRing.type = "button";
+    this.contextRing.setAttribute("role", "meter");
+    // Klick darf keinen Fokus zurücklassen – sonst bleibt der Tooltip
+    // über :focus-within offen, wenn der Zeiger den Trigger verlässt.
+    this.contextRing.addEventListener("mousedown", (e) => e.preventDefault());
+    this.contextDetail = el("div", "tooltip-content");
+    this.compactBtn = el("button", "compact-btn");
+    this.compactBtn.type = "button";
+    this.compactBtn.append(
+      icon("compress", 13),
+      el("span", "compact-label", t(this.locale, "compactSession"))
+    );
+    this.compactBtn.addEventListener("click", () => this.post({ type: "compactSession" }));
+    this.contextTipWrap = tooltipWrap(this.contextRing, this.contextDetail, "up");
+    this.contextTipWrap.hidden = true;
+
+    this.chipsEl = el("div", "chips");
+
+    // Modell-Pill in der unteren Composer-Zeile (öffnet das Modell-Menü).
+    // Die Denk-Stufe ist ein Punkt-Regler im Modell-Menü selbst.
+    this.modelPill = el("button", "model-pill");
+    this.modelPill.type = "button";
+    this.modelPill.setAttribute("aria-haspopup", "listbox");
+    this.modelPill.setAttribute("aria-expanded", "false");
+    this.modelPill.setAttribute("aria-label", t(this.locale, "selectModel"));
+    this.modelPill.addEventListener("click", () => this.toggleModelMenu());
+    this.modelPill.addEventListener("keydown", (e) => this.onModelMenuKey(e));
+    this.modelMenu = el("div", "model-menu");
+    this.modelMenu.hidden = true;
+    this.modelMenu.setAttribute("role", "listbox");
+    this.modelMenu.setAttribute("aria-label", t(this.locale, "selectModel"));
+    this.modelMenu.addEventListener("keydown", (e) => this.onModelMenuKey(e));
+
+    // Permission-Modus-Pill neben der Modell-Pill (öffnet das Modus-Menü).
+    this.modePill = el("button", "mode-pill");
+    this.modePill.type = "button";
+    this.modePill.setAttribute("aria-haspopup", "listbox");
+    this.modePill.setAttribute("aria-expanded", "false");
+    this.modePill.setAttribute("aria-label", t(this.locale, "selectMode"));
+    this.modePill.addEventListener("click", () => this.toggleModeMenu());
+    this.modePill.addEventListener("keydown", (e) => this.onModeMenuKey(e));
+    this.modeMenu = el("div", "mode-menu");
+    this.modeMenu.hidden = true;
+    this.modeMenu.setAttribute("role", "listbox");
+    this.modeMenu.setAttribute("aria-label", t(this.locale, "selectMode"));
+    this.modeMenu.addEventListener("keydown", (e) => this.onModeMenuKey(e));
+
+    this.input = document.createElement("textarea");
+    this.input.rows = 1;
+    this.input.className = "chat-input";
+    this.input.placeholder = t(this.locale, "inputPlaceholder");
+    this.input.setAttribute("aria-label", t(this.locale, "inputAriaLabel"));
+    this.input.addEventListener("keydown", (e) => this.onInputKey(e));
+    this.input.addEventListener("input", () => {
+      this.autogrow();
+      this.slashIndex = 0;
+      this.updateSlashMenu();
+      this.updateComposerDirection();
+    });
+    this.input.addEventListener("paste", (e) => this.onPaste(e));
+
+    // Befehlsmenü für `/` – schwebt über dem Composer.
+    this.slashMenu = el("div", "slash-menu");
+    this.slashMenu.hidden = true;
+    this.slashMenu.setAttribute("role", "listbox");
+    this.slashMenu.setAttribute("aria-label", t(this.locale, "commandsLabel"));
+
+    this.sendBtn = el("button", "send-btn");
+    this.sendBtn.type = "button";
+    this.sendBtn.appendChild(icon("send", 15));
+    this.sendBtn.setAttribute("aria-label", t(this.locale, "send"));
+    this.sendBtn.title = t(this.locale, "send");
+    this.sendBtn.addEventListener("click", () => this.send());
+    this.stopBtn = iconButton("stop", t(this.locale, "stopResponse"), () =>
+      this.post({ type: "stop" })
+    );
+    this.stopBtn.className = "icon-btn stop-btn";
+    this.stopBtn.hidden = true;
+    const actionsSpacer = el("div", "composer-spacer");
+    const composerActions = el("div", "composer-actions");
+    // Verstecktes Datei-Feld: öffnet den nativen System-Dateidialog des
+    // Webview (auf dem Rechner des Nutzers, nicht im Extension-Host).
+    this.fileInput = document.createElement("input");
+    this.fileInput.type = "file";
+    this.fileInput.multiple = true;
+    this.fileInput.style.display = "none";
+    this.fileInput.tabIndex = -1;
+    this.fileInput.setAttribute("aria-hidden", "true");
+    this.fileInput.addEventListener("change", () => this.onLocalFilesPicked());
+    composerActions.appendChild(this.fileInput);
+    // Anhängen (Paperclip): beliebige Dateien aus dem System-Dialog –
+    // erster Button der Aktionszeile. Die aktive Datei und die Auswahl
+    // hängen sich jetzt automatisch an, daher gibt es dafür keine
+    // eigenen Buttons mehr.
+    composerActions.appendChild(
+      iconButton("paperclip", t(this.locale, "attachFiles"), () => this.fileInput.click())
+    );
+    // "/"-Button: öffnet das Befehlsmenü, ohne tippen zu müssen
+    // (gleiches Verhalten wie ein "/" am Anfang des Feldes); zweiter
+    // Klick schließt es.
+    composerActions.appendChild(
+      iconButton("slash", t(this.locale, "openCommands"), () => this.openSlashMenu())
+    );
+    composerActions.appendChild(this.modelPill);
+    composerActions.appendChild(this.modePill);
+    // Ring-Gauge hinter den Pills (am Rand stabil – der Stop-Button
+    // erscheint und verschwindet auf der anderen Seite).
+    composerActions.appendChild(this.contextTipWrap);
+    composerActions.appendChild(actionsSpacer);
+    composerActions.appendChild(this.stopBtn);
+    composerActions.appendChild(this.sendBtn);
+    const composer = el("div", "composer");
+    this.composer = composer;
+    // Die Pick-Menüs (Modell, Permission-Modus) sind Kinder des Composers
+    // (position: relative) und schweben wie das Befehlsmenü über ihm.
+    composer.append(
+      this.chipsEl,
+      this.slashMenu,
+      this.input,
+      composerActions,
+      this.modelMenu,
+      this.modeMenu
+    );
+    footer.append(this.editHint, this.workingRow, composer);
+
+    this.toastsEl = el("div", "toasts");
+    this.toastsEl.setAttribute("role", "status");
+
+    app.append(header, this.tabStrip, this.sessionPanel, region, footer, this.toastsEl);
+    root.append(app);
+  }
+
+  /**
+   * Einstellungen-Menü (Zahnrad) in der Kopfzeile. Der Button steht am
+   * letzten Platz der Kopfzeile – damit liegt er am rechten Rand
+   * (in RTL rückt ihn die CSS-`order` an die erste, ebenfalls rechte
+   * Position). Die Liste bietet die Server-/Verbindungsaktionen; der
+   * frühere, isolierte "Server neu starten"-Button ist der erste Eintrag.
+   */
+  private buildSettingsMenu(): void {
+    this.settingsWrap = el("div", "settings-wrap");
+    this.settingsBtn = iconButton("gear", t(this.locale, "settingsLabel"), () =>
+      this.toggleSettingsMenu()
+    );
+    this.settingsBtn.setAttribute("aria-haspopup", "menu");
+    this.settingsBtn.setAttribute("aria-expanded", "false");
+    this.settingsWrap.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !this.settingsMenu.hidden) {
+        e.preventDefault();
+        this.closeSettingsMenu();
+        this.settingsBtn.focus();
+      }
+    });
+
+    this.settingsMenu = el("div", "settings-menu");
+    this.settingsMenu.hidden = true;
+    this.settingsMenu.setAttribute("role", "menu");
+    this.settingsMenu.setAttribute("aria-label", t(this.locale, "settingsLabel"));
+    const item = (
+      iconName: IconName,
+      label: string,
+      description: string,
+      action: () => void
+    ): HTMLElement => {
+      const row = el("button", "settings-item");
+      row.type = "button";
+      row.setAttribute("role", "menuitem");
+      row.title = description;
+      row.appendChild(icon(iconName, 14));
+      const text = el("span", "settings-item-text");
+      text.appendChild(el("span", "settings-item-label", label));
+      text.appendChild(el("span", "settings-item-desc", description));
+      row.appendChild(text);
+      row.addEventListener("click", () => {
+        this.closeSettingsMenu();
+        action();
+        this.settingsBtn.focus();
+      });
+      return row;
+    };
+    this.settingsMenu.append(
+      item(
+        "refresh",
+        t(this.locale, "settingsRestartTitle"),
+        t(this.locale, "settingsRestartDesc"),
+        () => this.post({ type: "restartServer" })
+      ),
+      item(
+        "link",
+        t(this.locale, "settingsReconnectTitle"),
+        t(this.locale, "settingsReconnectDesc"),
+        () => this.post({ type: "reconnect" })
+      ),
+      item(
+        "lock",
+        t(this.locale, "settingsPasswordTitle"),
+        t(this.locale, "settingsPasswordDesc"),
+        () => this.post({ type: "setPassword" })
+      )
+    );
+    this.settingsWrap.append(this.settingsBtn, this.settingsMenu);
+  }
+
+  /** Öffnet das Einstellungen-Menü; der Outside-Click-Listener läuft nur,
+   *  solange das Menü offen ist. */
+  private openSettingsMenu(): void {
+    this.settingsMenu.hidden = false;
+    this.settingsBtn.setAttribute("aria-expanded", "true");
+    if (!this.settingsOutsideClick) {
+      this.settingsOutsideClick = (e: MouseEvent) => {
+        if (this.disposed || this.settingsWrap.contains(e.target as Node)) return;
+        this.closeSettingsMenu();
+      };
+      document.addEventListener("click", this.settingsOutsideClick);
+    }
+  }
+
+  private closeSettingsMenu(): void {
+    this.settingsMenu.hidden = true;
+    this.settingsBtn.setAttribute("aria-expanded", "false");
+    if (this.settingsOutsideClick) {
+      document.removeEventListener("click", this.settingsOutsideClick);
+      this.settingsOutsideClick = null;
+    }
+  }
+
+  private toggleSettingsMenu(): void {
+    if (this.settingsMenu.hidden) this.openSettingsMenu();
+    else this.closeSettingsMenu();
+  }
+
+  // -------------------------------------------------------------------------
+  // Eingaben des Nutzers
+  // -------------------------------------------------------------------------
+
+  private post(message: WebviewToExtension): void {
+    void this.api.postMessage(message);
+  }
+
+  private onInputKey(e: KeyboardEvent): void {
+    // Befehlsmenü steuern, solange es offen ist.
+    if (!this.slashMenu.hidden) {
+      const matches = this.slashMatches();
+      if (matches.length > 0) {
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          e.preventDefault();
+          const n = matches.length;
+          const step = e.key === "ArrowDown" ? 1 : -1;
+          this.slashIndex = (this.slashIndex + step + n) % n;
+          this.updateSlashMenu();
+          return;
+        }
+        if (e.key === "Escape") {
+          e.preventDefault();
+          this.closeSlashMenu();
+          return;
+        }
+        if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey && !e.isComposing)) {
+          e.preventDefault();
+          const active = matches[this.slashIndex];
+          if (this.slashIndex >= 0 && active) {
+            this.applySlashCommand(active.name);
+            return;
+          }
+          // Kein aktiver Eintrag: Enter sendet normal weiter.
+          if (e.key === "Enter") {
+            this.send();
+            return;
+          }
+        }
+      } else {
+        // Menü ohne Treffer geschlossen halten.
+        this.slashMenu.hidden = true;
+      }
+    }
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      this.send();
+    }
+  }
+
+  /**
+   * Sendet die Eingabe. Busy ist keine Sperre mehr: weitere Nachrichten
+   * werden vom Server als Steuereingaben angenommen (eingereiht).
+   */
+  private send(): void {
+    const text = this.input.value;
+    const chips = this.state.attachments;
+    if (text.trim().length === 0 && chips.length === 0) return;
+    const cmd = this.matchSlashCommand(text);
+    if (this.editResendMode) {
+      this.post({ type: "editResend", text });
+    } else if (cmd) {
+      // Befehl-Body nimmt keine Anhänge auf – die Composer-Chips
+      // werden lokal geleert (die Extension bestätigt per attachments).
+      this.post({ type: "runCommand", name: cmd.name, text: cmd.args });
+      this.state.attachments = [];
+    } else {
+      this.post({ type: "send", text, attachments: chips });
+      // Optimistisch leeren: die Nachricht trägt die Chips jetzt selbst.
+      // Die Extension bestaetigt anschliessend per attachments-Message.
+      this.state.attachments = [];
+    }
+    this.input.value = "";
+    this.autogrow();
+    this.updateComposerDirection();
+    this.closeSlashMenu();
+    this.setEditResendMode(false);
+    this.state.errorBanner = null;
+    this.renderBanner();
+    this.renderChips();
+    this.renderInput();
+    this.autoScroll = true;
+    this.input.focus();
+  }
+
+  // -------------------------------------------------------------------------
+  // Befehlsmenü ("/")
+  // -------------------------------------------------------------------------
+
+  /**
+   * Treffer des Befehlsmenüs: die Eingabe muss exakt `/\S*` sein
+   * (Präfixfilter, Groß-/Kleinschreibung egal). Max. 12 Einträge.
+   * Per "/"-Button geöffnet (`slashForced`) zählt der ganze Inhalt als
+   * Filter; passt kein Befehl, werden alle angezeigt statt das Menü zu
+   * schließen.
+   */
+  private slashMatches(): CommandItem[] {
+    const value = this.input.value;
+    const m = /^\/(\S*)$/.exec(value);
+    if (!m && !this.slashForced) return [];
+    const q = (m ? (m[1] ?? "") : value.replace(/^\//, "").trim()).toLowerCase();
+    const filtered = this.state.commands.filter((c) => c.name.toLowerCase().startsWith(q));
+    if (filtered.length === 0 && this.slashForced) return this.state.commands.slice(0, 12);
+    return filtered.slice(0, 12);
+  }
+
+  /**
+   * Öffnet das Befehlsmenü über den "/"-Button (ohne Tippvorgang); ein
+   * zweiter Klick schließt es wieder (Toggle-Verhalten).
+   */
+  private openSlashMenu(): void {
+    if (!this.slashMenu.hidden) {
+      this.closeSlashMenu();
+      return;
+    }
+    this.slashForced = true;
+    this.slashIndex = 0;
+    this.updateSlashMenu();
+    this.input.focus();
+  }
+
+  /** Rendert das Menü neu; ohne Treffer wird es geschlossen. */
+  private updateSlashMenu(): void {
+    const matches = this.slashMatches();
+    if (matches.length === 0) {
+      this.closeSlashMenu();
+      return;
+    }
+    if (this.slashIndex < 0 || this.slashIndex >= matches.length) this.slashIndex = 0;
+    this.slashMenu.replaceChildren();
+    for (let i = 0; i < matches.length; i++) {
+      const c = matches[i];
+      if (!c) continue;
+      const item = el("div", "slash-item" + (i === this.slashIndex ? " active" : ""));
+      item.appendChild(el("span", "slash-name", "/" + c.name));
+      if (c.description) item.appendChild(el("span", "slash-desc", c.description));
+      item.addEventListener("mousedown", (e) => {
+        e.preventDefault(); // Fokus im Textfeld behalten
+        this.applySlashCommand(c.name);
+      });
+      this.slashMenu.appendChild(item);
+    }
+    this.slashMenu.hidden = false;
+  }
+
+  /** Füllt das Feld mit `/name ` und schließt das Menü. */
+  private applySlashCommand(name: string): void {
+    this.input.value = "/" + name + " ";
+    this.closeSlashMenu();
+    this.autogrow();
+    this.updateComposerDirection();
+    const len = this.input.value.length;
+    this.input.setSelectionRange(len, len);
+    this.input.focus();
+  }
+
+  private closeSlashMenu(): void {
+    this.slashIndex = -1;
+    this.slashForced = false;
+    this.slashMenu.hidden = true;
+    this.slashMenu.replaceChildren();
+  }
+
+  /**
+   * Zerlegt `name args` in Befehl und Argumente – nur wenn der Name in
+   * der Befehlsliste des Servers vorkommt, sonst normale Nachricht.
+   */
+  private matchSlashCommand(text: string): { name: string; args: string } | null {
+    const t = text.trim();
+    if (!t.startsWith("/")) return null;
+    const m = /^\/(\S+)(?:\s+([\s\S]*))?$/.exec(t);
+    if (!m) return null;
+    const name = m[1];
+    if (!name || !this.state.commands.some((c) => c.name === name)) return null;
+    return { name, args: (m[2] ?? "").trim() };
+  }
+
+  /** Picker-Eintrag des aktuell gewählten Modells (laut `state.model`). */
+  private currentModelChoice(): ModelChoice | undefined {
+    const m = this.state.model;
+    if (!m) return undefined;
+    return this.state.models.find((c) => c.ref.id === m.id && c.ref.providerID === m.providerID);
+  }
+
+  /**
+   * Modell-Menü (Dropdown der Modell-Pill): Einträge = "Standard" plus
+   * alle verfügbaren Modelle, unten die Denk-Stufen als Punkt-Regler.
+   */
+  private toggleModelMenu(): void {
+    if (this.modelMenuOpen) this.closeModelMenu();
+    else this.openModelMenu();
+  }
+
+  private openModelMenu(): void {
+    this.closeSlashMenu();
+    // Hervorhebung auf dem aktuell gewählten Eintrag starten.
+    const n = this.state.models.length + 1; // +1 = "Standard"-Eintrag
+    this.modelMenuIndex = this.state.model
+      ? this.state.models.findIndex((c) => this.isModelSelected(c))
+      : 0;
+    if (this.modelMenuIndex < 0) this.modelMenuIndex = Math.min(1, n - 1);
+    this.modelMenuOpen = true;
+    this.modelMenu.hidden = false;
+    this.renderModelMenu();
+    this.modelPill.setAttribute("aria-expanded", "true");
+    if (!this.modelOutsideClick) {
+      this.modelOutsideClick = (e: MouseEvent) => {
+        if (this.disposed) return;
+        const target = e.target as Node;
+        if (this.modelPill.contains(target) || this.modelMenu.contains(target)) return;
+        this.closeModelMenu();
+      };
+      document.addEventListener("click", this.modelOutsideClick);
+    }
+  }
+
+  private closeModelMenu(): void {
+    this.modelMenuOpen = false;
+    this.modelMenuIndex = -1;
+    this.modelMenu.hidden = true;
+    this.modelPill.setAttribute("aria-expanded", "false");
+    if (this.modelOutsideClick) {
+      document.removeEventListener("click", this.modelOutsideClick);
+      this.modelOutsideClick = null;
+    }
+  }
+
+  /**
+   * Tastatur im geöffneten Modell-Menü: Pfeile wechseln die Hervorhebung,
+   * Enter wählt, Escape schließt (Fokus bleibt auf der Pill).
+   */
+  private onModelMenuKey(e: KeyboardEvent): void {
+    if (!this.modelMenuOpen) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      this.closeModelMenu();
+      this.modelPill.focus();
+      return;
+    }
+    const n = this.state.models.length + 1; // +1 = "Standard"-Eintrag
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const step = e.key === "ArrowDown" ? 1 : -1;
+      this.modelMenuIndex = (this.modelMenuIndex + step + n) % n;
+      this.renderModelMenu();
+      return;
+    }
+    if (e.key === "Enter" && this.modelMenuIndex >= 0 && this.modelMenuIndex < n) {
+      e.preventDefault();
+      this.applyModelMenuItem(this.modelMenuIndex);
+    }
+  }
+
+  /** Eintrag i des Menüs: 0 = "Standard", sonst Modelle[i-1]. */
+  private modelMenuItemRef(index: number): ModelRef | null {
+    if (index === 0) return null;
+    const choice = this.state.models[index - 1];
+    return choice ? { id: choice.ref.id, providerID: choice.ref.providerID } : null;
+  }
+
+  /** Wählt den Menü-Eintrag i: meldet selectModel und schließt das Menü. */
+  private applyModelMenuItem(index: number): void {
+    const ref = this.modelMenuItemRef(index);
+    this.closeModelMenu();
+    this.modelPill.focus();
+    this.post({ type: "selectModel", model: ref });
+  }
+
+  /**
+   * Wählt eine Denk-Stufe: 0 = Standard (keine Variante), sonst
+   * Varianten[stufe-1]. Das Menü bleibt geöffnet, der Punkt-Regler
+   * aktualisiert sich per modelChanged-Broadcast.
+   */
+  private applyThinkingLevel(level: number): void {
+    const m = this.state.model;
+    const choice = this.currentModelChoice();
+    if (!m || !choice) return;
+    const variants = choice.variants ?? [];
+    const variant = level === 0 ? undefined : variants[level - 1];
+    if (level > 0 && variant === undefined) return;
+    const ref: ModelRef = { id: m.id, providerID: m.providerID };
+    if (variant) ref.variant = variant;
+    this.post({ type: "selectModel", model: ref });
+  }
+
+  /** Modell ist aktuell gewählt (Variante zählt nicht). */
+  private isModelSelected(choice: ModelChoice): boolean {
+    const m = this.state.model;
+    return !!m && m.id === choice.ref.id && m.providerID === choice.ref.providerID;
+  }
+
+  /**
+   * Beschreibungzeile eines Modell-Eintrags aus den Server-Metadaten
+   * (Provider · Kontext · Vision · Release-Jahr); leer, wenn nichts da ist.
+   */
+  private modelDescription(choice: ModelChoice): string {
+    const parts: string[] = [];
+    if (choice.providerName) parts.push(choice.providerName);
+    if (choice.context !== undefined && choice.context >= 1000) {
+      parts.push(t(this.locale, "modelContextDesc", { n: Math.round(choice.context / 1000) }));
+    }
+    if (choice.vision) parts.push(t(this.locale, "modelVisionDesc"));
+    if (choice.released !== undefined && choice.released > 0) {
+      const year = new Date(choice.released).getFullYear();
+      if (year >= 1970) parts.push(t(this.locale, "modelReleasedDesc", { n: year }));
+    }
+    return parts.join(" · ");
+  }
+
+  // -------------------------------------------------------------------------
+  // Permission-Modus-Menü
+  // -------------------------------------------------------------------------
+
+  /** Ist die Session gerade auf dem Plan-Agenten (Server-Wahrheit)? */
+  private isPlanActive(): boolean {
+    return this.state.agent === "plan";
+  }
+
+  /** Label eines Menü-Eintrags (i18n-Kurzform). */
+  private modeName(key: ModeMenuItem): string {
+    return key === "ask"
+      ? t(this.locale, "modeAsk")
+      : key === "auto"
+        ? t(this.locale, "modeAuto")
+        : key === "bypass"
+          ? t(this.locale, "modeBypass")
+          : t(this.locale, "modePlan");
+  }
+
+  /** Beschreibung eines Menü-Eintrags (zweite Menü-Zeile). */
+  private modeDesc(key: ModeMenuItem): string {
+    return key === "ask"
+      ? t(this.locale, "modeAskDesc")
+      : key === "auto"
+        ? t(this.locale, "modeAutoDesc")
+        : key === "bypass"
+          ? t(this.locale, "modeBypassDesc")
+          : t(this.locale, "modePlanDesc");
+  }
+
+  /** Index des aktiven Menü-Eintrags (Plan hat Vorrang vor dem Modus). */
+  private selectedModeIndex(): number {
+    if (this.isPlanActive()) return MODE_ITEMS.length - 1;
+    return Math.max(0, PERMISSION_MODES.indexOf(this.state.permissionMode));
+  }
+
+  /** Modus-Pill aktualisieren: Label + Titel (Plan zeigt Listen-Icon). */
+  private renderModePill(): void {
+    const plan = this.isPlanActive();
+    const label = plan
+      ? this.modeName("plan")
+      : this.modeName(this.state.permissionMode as ModeMenuItem);
+    this.modePill.replaceChildren(
+      icon(plan ? "list" : "lock", 13),
+      el("span", "mode-pill-label", label),
+      icon("chevron-down", 12)
+    );
+    this.modePill.title = label;
+  }
+
+  /**
+   * Füllt das Modus-Menü: Titel plus die drei Permission-Modi und den
+   * Plan-Agenten (4. Eintrag; im leeren Chat gilt er für die nächste
+   * Session) – je mit Beschreibung und Häkchen beim aktiven Eintrag.
+   */
+  private renderModeMenu(): void {
+    const menu = this.modeMenu;
+    menu.replaceChildren();
+    menu.appendChild(el("div", "mode-menu-title", t(this.locale, "modeMenuTitle")));
+    const list = el("div", "mode-menu-list");
+    MODE_ITEMS.forEach((key, index) => {
+      const selected =
+        key === "plan"
+          ? this.isPlanActive()
+          : !this.isPlanActive() && this.state.permissionMode === key;
+      const opt = el("div", "mode-item" + (index === this.modeMenuIndex ? " active" : ""));
+      opt.setAttribute("role", "option");
+      opt.setAttribute("aria-selected", String(selected));
+      const text = el("span", "mode-item-text");
+      text.appendChild(el("span", "mode-item-name", this.modeName(key)));
+      text.appendChild(el("span", "mode-item-desc", this.modeDesc(key)));
+      opt.appendChild(text);
+      if (selected) opt.appendChild(icon("check", 14));
+      // mousedown statt click: der Fokus bleibt auf der Pill (Pfeiltasten).
+      opt.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        this.applyModeMenuItem(index);
+      });
+      // QuickPick-Verhalten wie im Modell-Menü: nur die „active“-Klasse
+      // an den BESTEHENDEN Zeilen umhängen, nie neu rendern oder
+      // scrollIntoView (würde beim Wheel-Scrolling haften bleiben).
+      opt.addEventListener("mouseenter", () => {
+        if (this.modeMenuOpen && this.modeMenuIndex !== index) {
+          this.modeMenuIndex = index;
+          list
+            .querySelectorAll<HTMLElement>(".mode-item")
+            .forEach((it, i) => it.classList.toggle("active", i === index));
+        }
+      });
+      list.appendChild(opt);
+    });
+    menu.appendChild(list);
+    // Hervorgehobene Zeile ins Sichtfeld schieben.
+    list.querySelector(".mode-item.active")?.scrollIntoView({ block: "nearest" });
+  }
+
+  /** Modus-UI aktualisieren: Pill immer, Menü nur wenn offen. */
+  private renderModeControls(): void {
+    this.renderModePill();
+    if (this.modeMenuOpen) this.renderModeMenu();
+  }
+
+  private toggleModeMenu(): void {
+    if (this.modeMenuOpen) this.closeModeMenu();
+    else this.openModeMenu();
+  }
+
+  private openModeMenu(): void {
+    this.closeSlashMenu();
+    this.closeModelMenu();
+    // Hervorhebung auf dem aktuellen Eintrag starten (Plan hat Vorrang).
+    this.modeMenuIndex = this.selectedModeIndex();
+    this.modeMenuOpen = true;
+    this.modeMenu.hidden = false;
+    this.renderModeMenu();
+    this.positionModeMenu();
+    this.modePill.setAttribute("aria-expanded", "true");
+    if (!this.modeOutsideClick) {
+      this.modeOutsideClick = (e: MouseEvent) => {
+        if (this.disposed) return;
+        const target = e.target as Node;
+        if (this.modePill.contains(target) || this.modeMenu.contains(target)) return;
+        this.closeModeMenu();
+      };
+      document.addEventListener("click", this.modeOutsideClick);
+    }
+    if (!this.modeMenuResize) {
+      this.modeMenuResize = () => {
+        if (this.disposed || !this.modeMenuOpen) return;
+        this.positionModeMenu();
+      };
+      window.addEventListener("resize", this.modeMenuResize);
+    }
+  }
+
+  private closeModeMenu(): void {
+    this.modeMenuOpen = false;
+    this.modeMenuIndex = -1;
+    this.modeMenu.hidden = true;
+    this.modePill.setAttribute("aria-expanded", "false");
+    if (this.modeOutsideClick) {
+      document.removeEventListener("click", this.modeOutsideClick);
+      this.modeOutsideClick = null;
+    }
+    if (this.modeMenuResize) {
+      window.removeEventListener("resize", this.modeMenuResize);
+      this.modeMenuResize = null;
+    }
+  }
+
+  /**
+   * Legt das Modus-Menü horizontal direkt über die Modus-Pill (bündig an
+   * deren Inline-Startkante in LTR, Endkante in RTL). Das Pill-Offset hängt
+   * von der variablen Modell-Pill-Breite ab und ist daher nicht statisch
+   * bekannt; der Composer begrenzt das Menü, es läuft nie hinaus.
+   */
+  private positionModeMenu(): void {
+    const menuW = this.modeMenu.offsetWidth;
+    const pillLeft = this.modePill.offsetLeft;
+    const pillRight = pillLeft + this.modePill.offsetWidth;
+    let left = document.documentElement.dir === "rtl" ? pillRight - menuW : pillLeft;
+    left = Math.max(0, Math.min(left, this.composer.clientWidth - menuW));
+    this.modeMenu.style.left = `${left}px`;
+    this.modeMenu.style.right = "auto";
+  }
+
+  /**
+   * Tastatur im geöffneten Modus-Menü: Pfeile wechseln die Hervorhebung,
+   * Enter wählt, Escape schließt (Fokus bleibt auf der Pill).
+   */
+  private onModeMenuKey(e: KeyboardEvent): void {
+    if (!this.modeMenuOpen) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      this.closeModeMenu();
+      this.modePill.focus();
+      return;
+    }
+    const n = MODE_ITEMS.length;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const step = e.key === "ArrowDown" ? 1 : -1;
+      this.modeMenuIndex = (this.modeMenuIndex + step + n) % n;
+      this.renderModeMenu();
+      return;
+    }
+    if (e.key === "Enter" && this.modeMenuIndex >= 0 && this.modeMenuIndex < n) {
+      e.preventDefault();
+      this.applyModeMenuItem(this.modeMenuIndex);
+    }
+  }
+
+  /**
+   * Wählt Menü-Eintrag i: meldet setPermissionMode bzw. enterPlan (Plan;
+   * ohne aktive Session gilt die Wahl für die nächste Session). Schließt
+   * das Menü.
+   */
+  private applyModeMenuItem(index: number): void {
+    const key = MODE_ITEMS[index];
+    if (!key) return;
+    this.closeModeMenu();
+    this.modePill.focus();
+    if (key === "plan") this.post({ type: "enterPlan" });
+    else this.post({ type: "setPermissionMode", mode: key });
+  }
+
+  /**
+   * Bilder aus der Zwischenablage (Strg+V) einlesen und als Anhänge
+   * weiterreichen. Maximale Größe: MAX_IMAGE_BYTES.
+   */
+  private onPaste(e: ClipboardEvent): void {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    const files: File[] = [];
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (!item || !item.type.startsWith("image/")) continue;
+      const file = item.getAsFile();
+      if (file) files.push(file);
+    }
+    if (files.length === 0) return;
+    e.preventDefault();
+    let pending = 0;
+    const done = (): void => {
+      pending -= 1;
+      if (pending > 0) return;
+    };
+    for (const file of files) {
+      if (file.size > MAX_IMAGE_BYTES) {
+        this.pushToast(
+          t(this.locale, "imageTooBig", { name: file.name || t(this.locale, "attachmentImage") }),
+          "error"
+        );
+        continue;
+      }
+      pending += 1;
+      const reader = new FileReader();
+      reader.onload = () => {
+        this.post({
+          type: "attachImages",
+          images: [
+            {
+              name: file.name || t(this.locale, "attachmentImage"),
+              mime: file.type || "image/png",
+              dataUrl: String(reader.result)
+            }
+          ]
+        });
+        done();
+      };
+      reader.onerror = () => {
+        this.pushToast(t(this.locale, "imageReadError"), "error");
+        done();
+      };
+      reader.readAsDataURL(file);
+    }
+  }
+
+  /**
+   * Aus dem nativen System-Dateidialog gewählte Dateien einlesen und als
+   * Anhänge weiterreichen. Die Extension entscheidet, ob eine Datei als
+   * Bild-Chip (inline) oder als Datei-Chip (tmp-Datei auf dem Host)
+   * erscheint. Maximale Größe: MAX_LOCAL_FILE_BYTES pro Datei.
+   */
+  private onLocalFilesPicked(): void {
+    const files = Array.from(this.fileInput.files ?? []);
+    // Eingabe zurücksetzen, damit dieselbe Datei erneut gewählt werden kann.
+    this.fileInput.value = "";
+    if (files.length === 0) return;
+    const payloads: { name: string; mime: string; dataUrl: string }[] = [];
+    let pending = 0;
+    const done = (): void => {
+      pending -= 1;
+      if (pending > 0) return;
+      if (payloads.length > 0) this.post({ type: "attachLocalFiles", files: payloads });
+    };
+    for (const file of files) {
+      if (file.size > MAX_LOCAL_FILE_BYTES) {
+        this.pushToast(
+          t(this.locale, "localFileTooBig", {
+            name: file.name || t(this.locale, "attachmentFile")
+          }),
+          "error"
+        );
+        continue;
+      }
+      pending += 1;
+      const reader = new FileReader();
+      reader.onload = () => {
+        payloads.push({
+          name: file.name || t(this.locale, "attachmentFile"),
+          mime: file.type || "application/octet-stream",
+          dataUrl: String(reader.result)
+        });
+        done();
+      };
+      reader.onerror = () => {
+        this.pushToast(
+          t(this.locale, "localFileReadError", {
+            name: file.name || t(this.locale, "attachmentFile")
+          }),
+          "error"
+        );
+        done();
+      };
+      reader.readAsDataURL(file);
+    }
+  }
+
+  private onSearchInput(): void {
+    if (this.searchTimer) clearTimeout(this.searchTimer);
+    this.searchTimer = setTimeout(() => {
+      this.post({ type: "searchSessions", query: this.sessionSearch.value.trim() });
+    }, 200);
+  }
+
+  private toggleSessions(): void {
+    const open = this.sessionPanel.hidden;
+    if (open) {
+      this.sessionPanel.hidden = false;
+      this.sessionsToggle.setAttribute("aria-expanded", "true");
+      this.sessionSearch.focus();
+    } else {
+      this.closeSessions();
+    }
+  }
+
+  /** Schließt die Chat-Liste, z. B. nachdem ein Chat ausgewählt wurde. */
+  private closeSessions(): void {
+    this.sessionPanel.hidden = true;
+    this.sessionsToggle.setAttribute("aria-expanded", "false");
+  }
+
+  // -------------------------------------------------------------------------
+  // Nachrichten der Extension
+  // -------------------------------------------------------------------------
+
+  private onMessage(raw: unknown): void {
+    if (this.disposed) return;
+    if (!isExtensionMessage(raw)) return;
+    switch (raw.type) {
+      case "connection":
+        this.state.status = raw.status;
+        this.state.statusDetail = raw.detail;
+        this.renderHeaderStatus();
+        this.renderBanner();
+        this.renderUsage();
+        this.renderInput();
+        break;
+      case "sessionList":
+        this.state.sessions = raw.sessions;
+        this.state.activeSessionID = raw.activeID;
+        this.renderSessionList();
+        this.renderHeaderTitle();
+        // Busy-Punkte und Titel der Tabs aktualisieren.
+        this.renderTabs();
+        break;
+      case "chatTabs":
+        this.state.tabs = raw.tabs;
+        this.state.activeTabId = raw.activeId;
+        this.renderTabs();
+        break;
+      case "chatState":
+        this.state.activeSessionID = raw.sessionID === "" ? null : raw.sessionID;
+        this.state.messages = raw.messages;
+        this.state.busy = raw.busy;
+        this.state.attachments = raw.attachments;
+        this.state.permissions = raw.permissions;
+        this.state.questions = raw.questions;
+        this.state.model = raw.model;
+        this.state.models = raw.models;
+        this.state.permissionMode = raw.permissionMode;
+        this.state.agent = raw.agent;
+        // Hinweis: Das `usage`-Feld im chatState wird nicht übernommen –
+        // renderUsage() berechnet den Wert live aus den Nachrichten
+        // (src/usage.ts), damit er sofort nach jedem Schritt aktuell ist.
+        this.state.loading = false;
+        this.state.errorBanner = null;
+        this.setEditResendMode(false);
+        this.renderAll();
+        this.scrollBottom(true);
+        break;
+      case "modelChanged":
+        this.state.model = raw.model;
+        this.state.models = raw.models;
+        this.renderModelControls();
+        // Das Kontextfenster (und damit Ring + Usage-Zeile) hängt am
+        // gewählten Modell.
+        this.renderUsage();
+        break;
+      case "commands":
+        this.state.commands = raw.commands;
+        if (!this.slashMenu.hidden) this.updateSlashMenu();
+        break;
+      case "messageAdded":
+        if (raw.sessionID !== this.key()) break;
+        this.state.messages.push(raw.message);
+        this.renderMessageEl(raw.message);
+        this.afterContentChange();
+        break;
+      case "textDelta":
+        if (raw.sessionID !== this.key()) break;
+        this.applyDelta(raw.messageID, raw.partID, raw.delta);
+        this.scheduleMessageRender(raw.messageID);
+        break;
+      case "partUpdated":
+        if (raw.sessionID !== this.key()) break;
+        this.upsertPart(raw.messageID, raw.part);
+        this.scheduleMessageRender(raw.messageID);
+        break;
+      case "messageUpdated":
+        if (raw.sessionID !== this.key()) break;
+        {
+          const idx = this.state.messages.findIndex((m) => m.id === raw.message.id);
+          if (idx >= 0) this.state.messages[idx] = raw.message;
+          else this.state.messages.push(raw.message);
+          this.scheduleMessageRender(raw.message.id);
+          // Am Schrittende trägt die Nachricht neue Tokens/Kosten – Ring
+          // und Usage-Zeile sofort aktualisieren (sonst erst beim
+          // nächsten chatState, d. h. erst mit dem folgenden Prompt).
+          this.renderUsage();
+        }
+        break;
+      case "messageRemoved":
+        if (raw.sessionID !== this.key()) break;
+        {
+          const idx = this.state.messages.findIndex((m) => m.id === raw.messageID);
+          if (idx >= 0) this.state.messages.splice(idx, 1);
+          const node = this.messageEls.get(raw.messageID);
+          if (node) {
+            node.remove();
+            this.messageEls.delete(raw.messageID);
+          }
+          // Entfernte Nachrichten könnten Tokens/Kosten getragen haben
+          // (z. B. Edit-Resend) – Summen neu berechnen.
+          this.renderUsage();
+        }
+        break;
+      case "busyChanged":
+        if (raw.sessionID !== this.key()) break;
+        this.state.busy = raw.busy;
+        this.renderAll();
+        this.afterContentChange();
+        break;
+      case "permissionRequested":
+        if (raw.sessionID !== this.key()) break;
+        this.state.permissions.push(raw.permission);
+        this.renderCards();
+        this.afterContentChange();
+        break;
+      case "permissionResolved":
+        if (raw.sessionID !== this.key()) break;
+        this.state.permissions = this.state.permissions.filter((p) => p.id !== raw.requestID);
+        this.renderCards();
+        break;
+      case "questionRequested":
+        if (raw.sessionID !== this.key()) break;
+        this.state.questions.push(raw.question);
+        this.renderCards();
+        this.afterContentChange();
+        break;
+      case "questionResolved":
+        if (raw.sessionID !== this.key()) break;
+        this.state.questions = this.state.questions.filter((q) => q.id !== raw.requestID);
+        this.renderCards();
+        break;
+      case "errorBanner":
+        if (raw.sessionID !== this.key()) break;
+        this.state.errorBanner = raw.error;
+        this.renderBanner();
+        break;
+      case "attachments":
+        if (raw.sessionID !== this.key()) break;
+        this.state.attachments = raw.attachments;
+        this.renderChips();
+        this.renderInput();
+        break;
+      case "focusInput": {
+        // Nur übernehmen, wenn das Webview selbst fokussiert ist – sonst
+        // würde z. B. der zweite Klick auf das Titelzeilen-Icon (Fokus
+        // zurück in den Editor) den Fokus sofort wieder ins Eingabefeld
+        // ziehen. Beim ersten Öffnen kann der Panel-Fokus noch ankommen:
+        // kurze, begrenzte Wiederholung.
+        const attemptFocus = (attempts: number): void => {
+          if (document.hasFocus()) {
+            this.input.focus();
+            return;
+          }
+          if (attempts > 0 && typeof requestAnimationFrame === "function") {
+            requestAnimationFrame(() => attemptFocus(attempts - 1));
+          }
+        };
+        attemptFocus(10);
+        break;
+      }
+      case "toast":
+        this.pushToast(raw.text, raw.kind);
+        break;
+    }
+  }
+
+  private key(): string {
+    return this.state.activeSessionID ?? "";
+  }
+
+  // -------------------------------------------------------------------------
+  // Zustand anwenden (Spiegel des Reducers)
+  // -------------------------------------------------------------------------
+
+  private applyDelta(messageID: string, partID: string, delta: string): void {
+    let msg = this.state.messages.find((m) => m.id === messageID);
+    if (!msg) {
+      msg = {
+        id: messageID,
+        sessionID: this.key(),
+        role: "assistant",
+        timestamp: Date.now(),
+        streaming: true,
+        parts: []
+      };
+      this.state.messages.push(msg);
+    }
+    let parts = msg.parts;
+    if (!parts) {
+      parts = [];
+      msg.parts = parts;
+    }
+    let part = parts.find((p) => p.id === partID);
+    if (!part) {
+      part = { id: partID, kind: "text", streaming: true, text: "" };
+      parts.push(part);
+    }
+    if (part.kind === "text" || part.kind === "reasoning") {
+      part.text = (part.text ?? "") + delta;
+      part.streaming = true;
+    }
+  }
+
+  private upsertPart(messageID: string, part: ChatPart): void {
+    const msg = this.state.messages.find((m) => m.id === messageID);
+    if (!msg) return;
+    let parts = msg.parts;
+    if (!parts) {
+      parts = [];
+      msg.parts = parts;
+    }
+    const idx = parts.findIndex((p) => p.id === part.id);
+    if (idx >= 0) parts[idx] = part;
+    else parts.push(part);
+  }
+
+  // -------------------------------------------------------------------------
+  // Rendering
+  // -------------------------------------------------------------------------
+
+  private renderAll(): void {
+    this.renderHeaderStatus();
+    this.renderHeaderTitle();
+    this.renderTabs();
+    this.renderModelControls();
+    this.renderModeControls();
+    this.renderSessionList();
+    this.renderMessages();
+    this.renderCards();
+    this.renderBanner();
+    this.renderChips();
+    this.renderUsage();
+    this.renderInput();
+  }
+
+  /**
+   * Rendert die Session-Nutzungszeile (oben) und die Kontextzeile (über
+   * dem Composer). Beide sind ohne Session verborgen. Der Nutzungsstatus
+   * wird hier LIVE aus den aktuellen Nachrichten berechnet (derselbe
+   * src/usage.ts wie die Extension) und nicht aus einem Snapshot
+   * übernommen – so sind Ring und Zeile nach jedem Schritt der Antwort
+   * aktuell, ohne auf das nächste chatState warten zu müssen. Das
+   * Ring-Gauge wechselt je nach Auslastung die Farbe (unter 60 % ok,
+   * 60–85 % warn, ab 85 % err); fehlt das Kontextfenster des Modells,
+   * bleibt der Ring leer und es wird nur die belegte Menge gezeigt. Die
+   * Details stehen in den Hover-Tooltips (Kontext: je Wert eine Zeile +
+   * Kompaktieren; Usage: Tokens, Kosten, Kontext).
+   */
+  private renderUsage(): void {
+    const usage =
+      this.state.activeSessionID !== null
+        ? usageFor(this.state.messages, this.state.model, this.state.models)
+        : undefined;
+    const show = usage !== undefined;
+    const total = usage?.contextTotal;
+    const pct = usage && total ? Math.min(100, (usage.contextUsed / total) * 100) : 0;
+
+    // Session-Zeile oben (Kurztext + Hover-Tooltip mit Details).
+    this.usageRow.hidden = !show;
+    if (show && usage) {
+      const tokens = formatCount(usage.sessionTokens, this.locale);
+      this.usageText.textContent = t(this.locale, "sessionUsageLabel", {
+        tokens,
+        cost: formatCost(usage.sessionCost)
+      });
+      const lines = [
+        el("div", "tooltip-title", t(this.locale, "usageTooltipTitle")),
+        el("div", "tooltip-line", t(this.locale, "usageTokensLine", { tokens })),
+        el(
+          "div",
+          "tooltip-line",
+          t(this.locale, "usageCostLine", { cost: formatCost(usage.sessionCost) })
+        )
+      ];
+      lines.push(
+        el(
+          "div",
+          "tooltip-line",
+          total
+            ? t(this.locale, "usageContextLine", {
+                used: formatCount(usage.contextUsed, this.locale),
+                total: formatCount(total, this.locale),
+                percent: Math.round(pct)
+              })
+            : t(this.locale, "usageContextNoTotalLine", {
+                used: formatCount(usage.contextUsed, this.locale)
+              })
+        )
+      );
+      this.usageDetail.replaceChildren(...lines);
+    }
+
+    // Kontextzeile über dem Composer (Ring-Gauge + Hover-Tooltip).
+    this.contextTipWrap.hidden = !show;
+    if (!show || !usage) return;
+    // Ohne bekanntes Kontextfenster ist kein Anteil darstellbar – der
+    // Ring bleibt leer, die Zeilen zeigen die belegte Menge.
+    this.ringProgress.style.strokeDashoffset = String(
+      GAUGE_CIRCUMFERENCE * (total ? 1 - pct / 100 : 1)
+    );
+    this.contextRing.classList.remove("ok", "warn", "err");
+    if (!total) this.contextRing.classList.add("ok");
+    else if (pct >= 85) this.contextRing.classList.add("err");
+    else if (pct >= 60) this.contextRing.classList.add("warn");
+    else this.contextRing.classList.add("ok");
+
+    // Tooltip-Inhalt: Titel + je Wert eine Zeile, dann der
+    // Kompaktieren-Button (nur hier sichtbar).
+    const tokensUnit = t(this.locale, "tokensUnit");
+    const used = formatCount(usage.contextUsed, this.locale);
+    const detail: HTMLElement[] = [
+      el("div", "tooltip-title", t(this.locale, "contextTooltipTitle"))
+    ];
+    if (total) {
+      detail.push(
+        el("div", "tooltip-line", t(this.locale, "contextUsedLine", { used, tokens: tokensUnit })),
+        el(
+          "div",
+          "tooltip-line",
+          t(this.locale, "contextTotalLine", {
+            total: formatCount(total, this.locale),
+            tokens: tokensUnit
+          })
+        ),
+        el("div", "tooltip-line", t(this.locale, "contextPctLine", { percent: Math.round(pct) })),
+        el(
+          "div",
+          "tooltip-line",
+          t(this.locale, "contextRemainingLine", {
+            remaining: formatCount(Math.max(0, total - usage.contextUsed), this.locale),
+            tokens: tokensUnit
+          })
+        )
+      );
+    } else {
+      detail.push(
+        el(
+          "div",
+          "tooltip-line",
+          t(this.locale, "contextNoTotalLine", { used, tokens: tokensUnit })
+        )
+      );
+    }
+    detail.push(this.compactBtn);
+    this.contextDetail.replaceChildren(...detail);
+
+    const ariaParts = [t(this.locale, "contextTooltipTitle")];
+    ariaParts.push(
+      total
+        ? `${used} / ${formatCount(total, this.locale)} ${tokensUnit}, ${Math.round(pct)} %`
+        : `${used} ${tokensUnit}`
+    );
+    this.contextRing.setAttribute("aria-label", ariaParts.join(" – "));
+    this.contextRing.setAttribute("aria-valuenow", String(usage.contextUsed));
+    if (total) {
+      this.contextRing.setAttribute("aria-valuemax", String(total));
+      this.contextRing.setAttribute("aria-valuemin", "0");
+    }
+    // Während der Session arbeitet oder ohne Server ist die
+    // Kompaktierung deaktiviert (die Extension prüft das zusätzlich).
+    this.compactBtn.disabled = this.state.busy || this.state.status !== "connected";
+  }
+
+  private renderHeaderStatus(): void {
+    const s = this.state.status;
+    this.headerStatus.replaceChildren(
+      el("span", "status-dot"),
+      el("span", "status-label", statusLabel(this.locale, s))
+    );
+    this.headerStatus.classList.remove("ok", "warn", "err", "busy");
+    if (s === "connected") this.headerStatus.classList.add("ok");
+    else if (s === "connecting") this.headerStatus.classList.add("busy");
+    else if (s === "auth-error") this.headerStatus.classList.add("err");
+    else this.headerStatus.classList.add("warn");
+    const clickable = s === "disconnected" || s === "auth-error" || s === "unreachable";
+    const detail = this.state.statusDetail ?? "";
+    this.headerStatus.title =
+      s === "auth-error"
+        ? (detail || t(this.locale, "bannerAuthText")) +
+          "\n" +
+          t(this.locale, "headerStatusAuthClick")
+        : detail + (clickable ? "\n" + t(this.locale, "headerStatusReconnectClick") : "");
+    if (clickable) {
+      this.headerStatus.classList.add("clickable");
+      this.headerStatus.tabIndex = 0;
+      this.headerStatus.setAttribute("role", "button");
+      // Bei auth-error bringt "neu verbinden" nichts (selbes Passwort) –
+      // stattdessen direkt das Passwort-Dialog öffnen.
+      const postAction = (): void => {
+        if (s === "auth-error") this.post({ type: "setPassword" });
+        else this.post({ type: "reconnect" });
+      };
+      this.headerStatus.onclick = postAction;
+      this.headerStatus.onkeydown = (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          postAction();
+        }
+      };
+    } else {
+      this.headerStatus.classList.remove("clickable");
+      this.headerStatus.removeAttribute("tabindex");
+      this.headerStatus.removeAttribute("role");
+      this.headerStatus.onclick = null;
+      this.headerStatus.onkeydown = null;
+    }
+  }
+
+  private renderHeaderTitle(): void {
+    const active = this.state.sessions.find((s) => s.id === this.state.activeSessionID);
+    const title = active ? (active.localTitle ?? active.title) : t(this.locale, "newChatTitle");
+    this.headerTitle.replaceChildren(el("span", "header-title-text", title));
+    this.headerTitle.title = title;
+  }
+
+  /** Tab-Leiste des Panels: je Tab ein Klick-/Tastatur-Ziel. */
+  private renderTabs(): void {
+    const strip = this.tabStrip;
+    strip.replaceChildren();
+    strip.hidden = this.state.tabs.length === 0;
+    for (const tab of this.state.tabs) {
+      const session = this.state.sessions.find((s) => s.id === tab.sessionID);
+      const fallback = t(this.locale, "chatFallback");
+      const title =
+        tab.sessionID === null
+          ? t(this.locale, "newChatTitle")
+          : session
+            ? (session.localTitle ?? session.title ?? fallback)
+            : fallback;
+      const active = tab.id === this.state.activeTabId;
+      const item = el("div", "chat-tab" + (active ? " active" : ""));
+      item.setAttribute("role", "tab");
+      item.setAttribute("aria-selected", active ? "true" : "false");
+      item.tabIndex = 0;
+      if (tab.sessionID !== null && session?.busy) item.appendChild(el("span", "chat-tab-dot"));
+      item.appendChild(el("span", "chat-tab-label", title));
+      const close = iconButton(
+        "x",
+        t(this.locale, "tabClose"),
+        () => this.post({ type: "closeChatTab", id: tab.id }),
+        "chat-tab-close"
+      );
+      item.appendChild(close);
+      item.addEventListener("click", (e) => {
+        // Klick auf den Schließen-Button zählt nicht als Tab-Klick.
+        if (close.contains(e.target as Node)) return;
+        if (!active) this.post({ type: "selectChatTab", id: tab.id });
+      });
+      item.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && e.target === item && !active) {
+          this.post({ type: "selectChatTab", id: tab.id });
+        }
+      });
+      // Mitteltaste schließt den Tab (wie Browser-Tabs).
+      item.addEventListener("auxclick", (e) => {
+        if (e.button !== 1) return;
+        e.preventDefault();
+        this.post({ type: "closeChatTab", id: tab.id });
+      });
+      // Auto-Scroll des Browsers bei mittlerer Maustaste unterbinden.
+      item.addEventListener("mousedown", (e) => {
+        if (e.button === 1) e.preventDefault();
+      });
+      strip.appendChild(item);
+    }
+  }
+
+  /**
+   * Modell-Pill: Name des aktuellen Modells plus Denk-Stufe
+   * (z. B. "Qwen3.8 27B · high"); ohne Modell "Auto".
+   */
+  private renderModelPill(): void {
+    const m = this.state.model;
+    const name = this.currentModelChoice()?.label ?? m?.id ?? t(this.locale, "modelAuto");
+    const label = m ? (m.variant ? name + " · " + m.variant : name) : t(this.locale, "modelAuto");
+    this.modelPill.replaceChildren(el("span", "model-pill-label", label), icon("chevron-down", 12));
+    this.modelPill.title = label;
+  }
+
+  /**
+   * Füllt das Modell-Menü: Titel, "Standard"-Eintrag, Modell-Liste mit
+   * Beschreibung und Häkchen beim aktuellen Modell, unten der Punkt-Regler
+   * der Denk-Stufen (nur bei Varianten).
+   */
+  private renderModelMenu(): void {
+    const menu = this.modelMenu;
+    menu.replaceChildren();
+    menu.appendChild(el("div", "model-menu-title", t(this.locale, "modelMenuTitle")));
+    const list = el("div", "model-menu-list");
+    // Eintragsindex pro Zeile: 0 = "Standard", danach die Modelle in
+    // Listenreihenfolge. myIndex wird pro Aufruf eingefangen, damit die
+    // Closure über den korrekten Eintrag verfügt.
+    const addOption = (selected: boolean, name: string, desc: string): void => {
+      const myIndex = list.children.length;
+      const opt = el("div", "model-item" + (myIndex === this.modelMenuIndex ? " active" : ""));
+      opt.setAttribute("role", "option");
+      opt.setAttribute("aria-selected", String(selected));
+      const text = el("span", "model-item-text");
+      text.appendChild(el("span", "model-item-name", name));
+      if (desc.length > 0) text.appendChild(el("span", "model-item-desc", desc));
+      opt.appendChild(text);
+      if (selected) opt.appendChild(icon("check", 14));
+      // mousedown statt click: der Fokus bleibt auf der Pill (Pfeiltasten).
+      opt.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        this.applyModelMenuItem(myIndex);
+      });
+      // QuickPick-Verhalten: der Highlight-Cursor folgt der Maus, damit
+      // „Hervorhebung“ und „Mausposition“ nie widersprüchlich aussehen.
+      // (Das Häkchen markiert weiterhin das tatsächlich gewählte Modell.)
+      // Wichtig: nur die „active“-Klasse an den BESTEHENDEN Zeilen
+      // umhängen, NICHT neu rendern – ein replaceChildren() +
+      // scrollIntoView unter einem stillstehenden Cursor löst beim
+      // Wheel-Scrolling endlose Enter/Render-Zyklen aus (die Liste
+      // „hängt“, weil jeder Scroll-Schub sofort wieder zunichte geht).
+      // Ein scrollIntoView ist hier ohnehin überflüssig: die
+      // überflogene Zeile liegt per Definition unter dem Cursor.
+      opt.addEventListener("mouseenter", () => {
+        if (this.modelMenuOpen && this.modelMenuIndex !== myIndex) {
+          this.modelMenuIndex = myIndex;
+          list
+            .querySelectorAll<HTMLElement>(".model-item")
+            .forEach((it, i) => it.classList.toggle("active", i === myIndex));
+        }
+      });
+      list.appendChild(opt);
+    };
+    addOption(
+      this.state.model === null,
+      t(this.locale, "modelDefaultItem"),
+      t(this.locale, "modelDefaultDesc")
+    );
+    for (const choice of this.state.models) {
+      addOption(this.isModelSelected(choice), choice.label, this.modelDescription(choice));
+    }
+    menu.appendChild(list);
+    // Hervorgehobene Zeile ins Sichtfeld schieben (lange Modell-Listen).
+    list.querySelector(".model-item.active")?.scrollIntoView({ block: "nearest" });
+
+    // Denk-Stufen des aktuellen Modells als Punkt-Regler (Claude-artig):
+    // Punkt 0 = Standard, danach je Punkt eine Variante.
+    const m = this.state.model;
+    const choice = this.currentModelChoice();
+    const variants = m && choice ? (choice.variants ?? []) : [];
+    if (m && variants.length > 0) {
+      // Gewählter Punkt: 0 = Standard, danach je Punkt eine Variante
+      // (Variante v sitzt an Punkt 1 + indexInVariants).
+      const levelIdx = m.variant ? Math.max(variants.indexOf(m.variant) + 1, 0) : 0;
+      const levelName =
+        levelIdx === 0 ? t(this.locale, "standard") : (variants[levelIdx - 1] ?? "");
+      const think = el("div", "model-think");
+      think.appendChild(
+        el("span", "model-think-label", t(this.locale, "thinkingLevel") + " (" + levelName + ")")
+      );
+      const dots = el("div", "think-dots");
+      dots.setAttribute("role", "group");
+      dots.setAttribute("aria-label", t(this.locale, "selectThinkLevel"));
+      const filledUpTo = levelIdx;
+      for (let i = 0; i <= variants.length; i++) {
+        const levelNameOf = i === 0 ? t(this.locale, "standard") : (variants[i - 1] ?? "");
+        const dot = el("button", "think-dot" + (i <= filledUpTo ? " on" : ""));
+        dot.type = "button";
+        dot.title = levelNameOf;
+        dot.setAttribute("aria-label", t(this.locale, "thinkingLevel") + ": " + levelNameOf);
+        dot.addEventListener("click", () => this.applyThinkingLevel(i));
+        dots.appendChild(dot);
+      }
+      think.appendChild(dots);
+      menu.appendChild(think);
+    }
+  }
+
+  /** Modell-UI aktualisieren: Pill immer, Menü nur wenn offen. */
+  private renderModelControls(): void {
+    this.renderModelPill();
+    if (this.modelMenuOpen) this.renderModelMenu();
+  }
+
+  private renderSessionList(): void {
+    const list = this.sessionList;
+    list.replaceChildren();
+    if (this.state.sessions.length === 0) {
+      list.appendChild(el("li", "session-empty", t(this.locale, "noChatsFound")));
+      return;
+    }
+    for (const s of this.state.sessions) {
+      const item = el("li", "session-item");
+      const row = el("div", "session-row" + (s.id === this.state.activeSessionID ? " active" : ""));
+      row.setAttribute("role", "option");
+      row.setAttribute("aria-selected", String(s.id === this.state.activeSessionID));
+      row.tabIndex = 0;
+      const title = s.localTitle ?? s.title;
+      const titleEl = el("span", "session-title", title);
+      const meta = el(
+        "span",
+        "session-meta",
+        formatRelative(s.updatedAt, this.locale) + (s.busy ? t(this.locale, "runningSuffix") : "")
+      );
+      const rename = iconButton("pencil", t(this.locale, "renameTitle"), () =>
+        this.startRename(s, row)
+      );
+      const tabBtn = iconButton("tab", t(this.locale, "openEditorTab"), () => {
+        this.closeSessions();
+        this.post({ type: "openInEditor", sessionID: s.id });
+      });
+      row.append(titleEl, meta, tabBtn, rename);
+      row.addEventListener("click", (e) => {
+        const target = e.target as Node;
+        if (rename.contains(target) || tabBtn.contains(target)) return;
+        this.openSession(s.id);
+      });
+      row.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && e.target === row) this.openSession(s.id);
+      });
+      item.appendChild(row);
+      list.appendChild(item);
+    }
+  }
+
+  private openSession(id: string): void {
+    // Die Liste ist ein Auswahlfeld: eine Auswahl schließt sie wieder,
+    // damit der gewählte Chat direkt sichtbar ist.
+    this.closeSessions();
+    if (id === this.state.activeSessionID) return;
+    this.post({ type: "switchSession", sessionID: id });
+    this.state.loading = true;
+    this.state.messages = [];
+    this.state.attachments = [];
+    this.state.permissions = [];
+    this.state.questions = [];
+    this.state.errorBanner = null;
+    this.messageEls.clear();
+    this.renderAll();
+    this.input.focus();
+  }
+
+  private startRename(s: SessionSummary, row: HTMLElement): void {
+    if (row.dataset.renaming === "1") return;
+    row.dataset.renaming = "1";
+    const input = document.createElement("input");
+    input.className = "session-rename-input";
+    input.value = s.localTitle ?? s.title;
+    input.setAttribute("aria-label", t(this.locale, "newTitlePlaceholder"));
+    const commit = (): void => {
+      const v = input.value.trim();
+      if (v.length > 0) this.post({ type: "renameSession", sessionID: s.id, title: v });
+      this.renderSessionList();
+    };
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") commit();
+      if (e.key === "Escape") this.renderSessionList();
+    });
+    input.addEventListener("blur", commit);
+    row.replaceChildren(input);
+    input.focus();
+    input.select();
+  }
+
+  private renderMessages(): void {
+    const container = this.messagesEl;
+    container.replaceChildren();
+    this.messageEls.clear();
+    this.dirty.clear();
+    if (this.state.loading) {
+      for (let i = 0; i < 3; i++) {
+        const sk = el("div", "msg assistant skeleton");
+        sk.appendChild(el("div", "skeleton-line w40"));
+        sk.appendChild(el("div", "skeleton-line w90"));
+        sk.appendChild(el("div", "skeleton-line w70"));
+        container.appendChild(sk);
+      }
+      return;
+    }
+    if (this.state.messages.length === 0) {
+      container.appendChild(this.buildEmptyState());
+      return;
+    }
+    const lastUser = this.lastMessageOfRole("user");
+    const lastAssistant = this.lastMessageOfRole("assistant");
+    for (const msg of this.state.messages) {
+      container.appendChild(
+        this.buildMessageEl(msg, msg.id === lastUser?.id, msg.id === lastAssistant?.id)
+      );
+    }
+    this.updateJumpButton();
+  }
+
+  private buildMessageEl(
+    msg: ChatMessageView,
+    isLastUser: boolean,
+    isLastAssistant: boolean
+  ): HTMLElement {
+    const wrap = el("div", "msg " + msg.role);
+    this.fillMessageEl(wrap, msg, isLastUser, isLastAssistant);
+    this.messageEls.set(msg.id, wrap);
+    return wrap;
+  }
+
+  private renderMessageEl(msg: ChatMessageView): void {
+    let node = this.messageEls.get(msg.id);
+    if (!node) {
+      node = this.buildMessageEl(msg, false, false);
+      this.messagesEl.appendChild(node);
+    } else {
+      this.fillMessageEl(node, msg, false, false);
+    }
+  }
+
+  private fillMessageEl(
+    wrap: HTMLElement,
+    msg: ChatMessageView,
+    isLastUser: boolean,
+    isLastAssistant: boolean
+  ): void {
+    wrap.classList.remove("user", "assistant", "system");
+    wrap.classList.add(msg.role);
+    wrap.dataset.id = msg.id;
+
+    const meta = el("div", "msg-meta");
+    meta.appendChild(
+      el(
+        "span",
+        "msg-label",
+        msg.role === "user"
+          ? t(this.locale, "roleYou")
+          : msg.role === "assistant"
+            ? "OpenCode"
+            : t(this.locale, "roleSystem")
+      )
+    );
+    meta.appendChild(el("span", "msg-time", formatTimestamp(msg.timestamp, this.locale)));
+    if (msg.role === "assistant" && msg.model) meta.appendChild(el("span", "msg-model", msg.model));
+    if (msg.role === "assistant") {
+      const usage = formatUsage(msg.cost, msg.tokens, this.locale);
+      if (usage) meta.appendChild(el("span", "msg-usage", usage));
+    }
+    const actions = el("span", "msg-actions");
+    actions.appendChild(
+      iconButton("copy", t(this.locale, "copyMessage"), () => this.copyMessage(msg))
+    );
+    if (msg.role === "user" && isLastUser && !this.state.busy) {
+      actions.appendChild(
+        iconButton("edit", t(this.locale, "editResend"), () => this.editResend(msg))
+      );
+    }
+    if (msg.role === "assistant" && isLastAssistant && !this.state.busy) {
+      actions.appendChild(
+        iconButton("refresh", t(this.locale, "regenerate"), () => this.post({ type: "retry" }))
+      );
+    }
+    if (actions.children.length > 0) meta.appendChild(actions);
+
+    const body = el("div", "msg-body");
+    if (msg.role === "user") {
+      if (msg.attachments && msg.attachments.length > 0) {
+        const chips = el("div", "msg-attachments");
+        for (const a of msg.attachments) {
+          if (a.kind === "image" && a.dataUrl) {
+            // Bild gross in der Nachricht zeigen, Klick oeffnet die Lichtbox.
+            const img = document.createElement("img");
+            img.className = "msg-attachment-img";
+            img.src = a.dataUrl;
+            img.alt = a.label;
+            img.title = a.label;
+            img.loading = "lazy";
+            const src = a.dataUrl;
+            img.addEventListener("click", () => this.openLightbox(src, a.label));
+            chips.appendChild(img);
+          } else {
+            chips.appendChild(this.buildChip(a, false));
+          }
+        }
+        body.appendChild(chips);
+      }
+      const md = el("div", "md");
+      md.innerHTML = renderMarkdown(msg.text ?? "");
+      body.appendChild(md);
+    } else {
+      body.appendChild(this.buildAssistantBody(msg));
+    }
+    if (msg.error) {
+      const err = el("div", "msg-error");
+      err.appendChild(icon("alert", 14));
+      err.appendChild(el("span", "msg-error-text", msg.error.message));
+      if (msg.error.retryable && !this.state.busy) {
+        const retry = el("button", "banner-btn", t(this.locale, "retryButton"));
+        retry.type = "button";
+        retry.addEventListener("click", () => this.post({ type: "retry" }));
+        err.appendChild(retry);
+      }
+      body.appendChild(err);
+    }
+
+    wrap.replaceChildren(meta, body);
+    decorateCodeBlocks(wrap, (m) => this.post(m), this.locale);
+  }
+
+  private buildAssistantBody(msg: ChatMessageView): HTMLElement {
+    const holder = el("div", "assistant-body");
+    const parts = msg.parts ?? [];
+    if (parts.length === 0) {
+      if (!msg.error) holder.appendChild(el("div", "typing", "…"));
+      return holder;
+    }
+    for (const part of parts) {
+      holder.appendChild(this.buildPart(part));
+    }
+    const last = parts[parts.length - 1];
+    if (last && (last.kind === "text" || last.kind === "reasoning") && last.streaming) {
+      const target =
+        (holder.querySelector(":scope .md:last-of-type") as HTMLElement | null) ?? holder;
+      target.appendChild(el("span", "caret"));
+    }
+    return holder;
+  }
+
+  private buildPart(part: ChatPart): HTMLElement {
+    switch (part.kind) {
+      case "text": {
+        const md = el("div", "md");
+        md.innerHTML = renderMarkdown(part.text ?? "");
+        return md;
+      }
+      case "reasoning": {
+        const det = el("details", "reasoning");
+        if (part.streaming) det.open = true;
+        det.appendChild(el("summary", "reasoning-summary", t(this.locale, "thinkingLabel")));
+        const md = el("div", "md reasoning-md");
+        md.innerHTML = renderMarkdown(part.text ?? "");
+        det.appendChild(md);
+        return det;
+      }
+      case "tool":
+        return this.buildToolPart(part);
+      case "shell":
+        return this.buildShellPart(part);
+    }
+  }
+
+  private buildToolPart(part: ChatPart): HTMLElement {
+    const status = part.toolStatus ?? "running";
+    const det = el("details", "tool tool-" + status);
+    if (status === "running" || (part.toolDetail && part.toolDetail.length > 0)) det.open = true;
+    const summary = el("summary", "tool-summary");
+    summary.appendChild(
+      status === "running"
+        ? icon("tool", 13)
+        : status === "success"
+          ? icon("check", 13)
+          : icon("alert", 13)
+    );
+    if (status === "running") summary.appendChild(el("span", "spin"));
+    summary.appendChild(el("span", "tool-name", part.toolName ?? t(this.locale, "toolLabel")));
+    if (part.toolSummary) summary.appendChild(el("span", "tool-summary", part.toolSummary));
+    det.appendChild(summary);
+    const detail = el("div", "tool-detail");
+    if (part.toolError) detail.appendChild(el("pre", "tool-error", part.toolError));
+    if (part.toolDetail) detail.appendChild(el("pre", "tool-detail-pre", part.toolDetail));
+    if (detail.children.length > 0) det.appendChild(detail);
+    return det;
+  }
+
+  private buildShellPart(part: ChatPart): HTMLElement {
+    const det = el("details", "tool shell");
+    const running = part.streaming === true && !part.output;
+    if (!running) det.open = true;
+    const summary = el("summary", "tool-summary");
+    summary.appendChild(icon("terminal", 13));
+    if (running) summary.appendChild(el("span", "spin"));
+    summary.appendChild(el("span", "tool-name cmd", "$ " + (part.command ?? "")));
+    det.appendChild(summary);
+    if (part.output) det.appendChild(el("pre", "shell-output", part.output));
+    return det;
+  }
+
+  private buildEmptyState(): HTMLElement {
+    const box = el("div", "empty-state");
+    const mark = icon("chat", 30);
+    mark.classList.add("empty-icon");
+    box.appendChild(mark);
+    box.appendChild(el("div", "empty-title", "OpenCode Chat"));
+    box.appendChild(el("div", "empty-sub", t(this.locale, "emptyHint")));
+    const list = el("div", "empty-suggestions");
+    for (const s of suggestions(this.locale)) {
+      const btn = el("button", "suggestion", s);
+      btn.type = "button";
+      btn.addEventListener("click", () => {
+        this.input.value = s;
+        this.autogrow();
+        this.send();
+      });
+      list.appendChild(btn);
+    }
+    box.appendChild(list);
+    return box;
+  }
+
+  private renderCards(): void {
+    this.cardsEl.replaceChildren();
+    for (const p of this.state.permissions) this.cardsEl.appendChild(this.buildPermissionCard(p));
+    for (const q of this.state.questions) this.cardsEl.appendChild(this.buildQuestionCard(q));
+  }
+
+  private buildPermissionCard(card: PermissionCard): HTMLElement {
+    const box = el("div", "card permission" + (card.autoApproved ? " card-auto" : ""));
+    const head = el("div", "card-head");
+    head.appendChild(icon(card.autoApproved ? "check" : "tool", 14));
+    head.appendChild(
+      el("span", "card-title", t(this.locale, "permissionAllowPrefix") + card.action)
+    );
+    if (card.autoApproved) {
+      head.appendChild(el("span", "card-auto-badge", t(this.locale, "autoApproved")));
+    }
+    box.appendChild(head);
+    if (card.resources.length > 0) {
+      const res = el("div", "card-resources");
+      for (const r of card.resources) res.appendChild(el("pre", "resource", r));
+      box.appendChild(res);
+    }
+    if (card.autoApproved) {
+      // Automatisch freigegeben: keine Aktionsknöpfe, die Karte wird
+      // gedimmt gerendert, bis der Request aufgelöst ist.
+      return box;
+    }
+    const row = el("div", "card-actions");
+    const make = (
+      label: string,
+      reply: "once" | "always" | "reject",
+      cls = ""
+    ): HTMLButtonElement => {
+      const b = el("button", "card-btn " + cls, label);
+      b.type = "button";
+      b.addEventListener("click", () => {
+        row.replaceChildren(el("span", "card-done", t(this.locale, "responseSent")));
+        this.post({
+          type: "approvePermission",
+          sessionID: card.sessionID,
+          requestID: card.id,
+          reply
+        });
+      });
+      return b;
+    };
+    row.append(
+      make(t(this.locale, "permAllowOnce"), "once"),
+      make(t(this.locale, "permAllowAlways"), "always"),
+      make(t(this.locale, "permDeny"), "reject", "danger")
+    );
+    box.appendChild(row);
+    return box;
+  }
+
+  /**
+   * Frage-Karte als Tab-Widget: jede Frage hat eigenen Tab (Label = Header
+   * der Frage), beantwortete Tabs zeigen ein Häkchen statt der Nummer.
+   * Senden ist gesperrt, bis alle Fragen beantwortet sind (Option oder
+   * eigene Antwort). Bei nur einer Frage entfällt die Tab-Leiste.
+   */
+  private buildQuestionCard(card: QuestionCard): HTMLElement {
+    const locale = this.locale;
+    const box = el("div", "card question");
+    const head = el("div", "card-head");
+    head.appendChild(icon("alert", 14));
+    head.appendChild(el("span", "card-title", t(locale, "questionServerTitle")));
+    box.appendChild(head);
+
+    const n = card.questions.length;
+    // Gesammelt wird der Wire-Wert (opt.value ?? label): Frage-Forms
+    // (Server 2.3.2) antworten über den Option-Wert, nicht das Label.
+    const selections: Set<string>[] = card.questions.map(() => new Set<string>());
+    const customs: string[] = card.questions.map(() => "");
+    const tabBtns: HTMLButtonElement[] = [];
+    const tabInds: HTMLElement[] = [];
+    const panels: HTMLElement[] = [];
+    let active = 0;
+
+    const isAnswered = (qi: number): boolean => {
+      const sel = selections[qi];
+      const custom = customs[qi] ?? "";
+      return (sel ? sel.size > 0 : false) || custom.trim().length > 0;
+    };
+
+    const progressText = el("span", "question-progress-text", "");
+    const progressTrack = el("div", "question-progress");
+    const progressFill = el("div", "question-progress-fill");
+    progressTrack.appendChild(progressFill);
+
+    const row = el("div", "card-actions question-actions");
+    const submit = el("button", "card-btn primary question-submit", t(locale, "questionSend"));
+    submit.type = "button";
+    submit.disabled = true;
+    row.append(progressText, submit);
+
+    const refresh = (): void => {
+      const done = card.questions.reduce((sum, _q, i) => sum + (isAnswered(i) ? 1 : 0), 0);
+      progressText.textContent = t(locale, "questionProgress", { answered: done, total: n });
+      progressFill.style.width = (n > 0 ? Math.round((done / n) * 100) : 0) + "%";
+      submit.disabled = done < n;
+      tabBtns.forEach((b, i) => b.classList.toggle("qtab-done", isAnswered(i)));
+      tabInds.forEach((ind, i) => {
+        const done = isAnswered(i);
+        if (ind.dataset.state !== String(done)) {
+          ind.dataset.state = String(done);
+          ind.replaceChildren(done ? icon("check", 11) : document.createTextNode(String(i + 1)));
+        }
+      });
+    };
+
+    const activate = (i: number): void => {
+      active = i;
+      panels.forEach((p, j) => {
+        p.hidden = j !== i;
+      });
+      tabBtns.forEach((b, j) => {
+        b.classList.toggle("qtab-active", j === i);
+        b.setAttribute("aria-selected", j === i ? "true" : "false");
+      });
+    };
+
+    if (n > 1) {
+      const strip = el("div", "qtabs");
+      strip.setAttribute("role", "tablist");
+      strip.setAttribute("aria-label", t(locale, "questionServerTitle"));
+      card.questions.forEach((q, qi) => {
+        const b = el("button", "qtab");
+        b.type = "button";
+        b.setAttribute("role", "tab");
+        b.setAttribute("aria-selected", qi === 0 ? "true" : "false");
+        b.title = q.header;
+        const ind = el("span", "qtab-ind", String(qi + 1));
+        ind.dataset.state = "false";
+        b.append(ind, el("span", "qtab-label", q.header));
+        b.addEventListener("click", () => activate(qi));
+        strip.appendChild(b);
+        tabBtns.push(b);
+        tabInds.push(ind);
+      });
+      // Pfeiltasten durch die Tabs (in RTL spiegelt sich die Richtung).
+      strip.addEventListener("keydown", (e: KeyboardEvent) => {
+        const rtl = document.documentElement.getAttribute("dir") === "rtl";
+        let next: number | null = null;
+        if (e.key === "ArrowRight") next = (active + (rtl ? -1 : 1) + n) % n;
+        else if (e.key === "ArrowLeft") next = (active + (rtl ? 1 : -1) + n) % n;
+        else if (e.key === "Home") next = 0;
+        else if (e.key === "End") next = n - 1;
+        if (next !== null) {
+          e.preventDefault();
+          activate(next);
+          tabBtns[next]?.focus();
+        }
+      });
+      box.appendChild(strip);
+    }
+
+    box.appendChild(progressTrack);
+
+    const wrap = el("div", "question-panels");
+    card.questions.forEach((q, qi) => {
+      const panel = el("div", "qpanel");
+      panel.setAttribute("role", "tabpanel");
+      panel.hidden = qi !== 0;
+      const text = q.question !== "" ? q.question : q.header;
+      if (text !== "") panel.appendChild(el("div", "question-text", text));
+
+      const options = el("div", "question-options");
+      for (const opt of q.options) {
+        const value = opt.value ?? opt.label;
+        const o = el("button", "option-row");
+        o.type = "button";
+        o.setAttribute("aria-pressed", "false");
+        const glyph = el("span", "qopt-glyph" + (q.multiple ? " box" : ""));
+        const body = el("span", "qopt-body");
+        body.appendChild(el("span", "qopt-label", opt.label));
+        if (opt.description) body.appendChild(el("span", "qopt-desc", opt.description));
+        o.append(glyph, body);
+        o.addEventListener("click", () => {
+          if (q.multiple) {
+            const sel = selections[qi] ?? new Set<string>();
+            if (sel.has(value)) sel.delete(value);
+            else sel.add(value);
+            const on = sel.has(value);
+            o.classList.toggle("selected", on);
+            o.setAttribute("aria-pressed", String(on));
+            if (on) glyph.replaceChildren(icon("check", 11));
+            else glyph.replaceChildren();
+          } else {
+            for (const other of options.querySelectorAll(".option-row")) {
+              other.classList.remove("selected");
+              other.setAttribute("aria-pressed", "false");
+              other.querySelector(".qopt-glyph")?.replaceChildren();
+            }
+            o.classList.add("selected");
+            o.setAttribute("aria-pressed", "true");
+            selections[qi] = new Set([value]);
+          }
+          refresh();
+        });
+        options.appendChild(o);
+      }
+      panel.appendChild(options);
+
+      if (q.custom) {
+        const ci = document.createElement("input");
+        ci.type = "text";
+        ci.className = "custom-answer";
+        ci.placeholder = t(locale, "ownAnswerPlaceholder");
+        ci.setAttribute("aria-label", t(locale, "ownAnswerLabel"));
+        ci.addEventListener("input", () => {
+          customs[qi] = ci.value;
+          refresh();
+        });
+        panel.appendChild(ci);
+      }
+      wrap.appendChild(panel);
+      panels.push(panel);
+    });
+    box.appendChild(wrap);
+    box.appendChild(row);
+
+    submit.addEventListener("click", () => {
+      const answers: string[][] = card.questions.map((_q, qi) => {
+        const custom = (customs[qi] ?? "").trim();
+        const base = [...(selections[qi] ?? new Set<string>())];
+        return custom.length > 0 ? [...base, custom] : base;
+      });
+      if (answers.some((a) => a.length === 0)) return;
+      row.replaceChildren(el("span", "card-done", t(locale, "responseSent")));
+      this.post({ type: "answerQuestion", sessionID: card.sessionID, requestID: card.id, answers });
+    });
+
+    activate(0);
+    refresh();
+    return box;
+  }
+
+  private renderBanner(): void {
+    const b = this.bannerEl;
+    b.replaceChildren();
+    b.className = "banner";
+    b.hidden = true;
+    const show = (
+      warn: boolean,
+      text: string,
+      btn?: { label: string; onClick: () => void }
+    ): void => {
+      b.className = "banner " + (warn ? "banner-warn" : "banner-err");
+      b.appendChild(icon("alert", 15));
+      b.appendChild(el("span", "banner-text", text));
+      if (btn) {
+        const button = el("button", "banner-btn", btn.label);
+        button.type = "button";
+        button.addEventListener("click", btn.onClick);
+        b.appendChild(button);
+      }
+      b.hidden = false;
+    };
+    const s = this.state.status;
+    if (s === "auth-error") {
+      show(false, t(this.locale, "bannerAuthText"), {
+        label: t(this.locale, "bannerAuthAction"),
+        onClick: () => this.post({ type: "setPassword" })
+      });
+      return;
+    }
+    if (s === "unreachable") {
+      show(
+        false,
+        t(this.locale, "bannerOfflineText") +
+          (this.state.statusDetail ? ": " + this.state.statusDetail : ""),
+        {
+          label: t(this.locale, "bannerOfflineAction"),
+          onClick: () => this.post({ type: "reconnect" })
+        }
+      );
+      return;
+    }
+    if (s === "disconnected") {
+      show(true, t(this.locale, "bannerDisconnectedText"), {
+        label: t(this.locale, "bannerOfflineAction"),
+        onClick: () => this.post({ type: "reconnect" })
+      });
+      return;
+    }
+    if (s === "connecting") {
+      show(true, t(this.locale, "bannerConnectingText"));
+      return;
+    }
+    if (this.state.errorBanner) {
+      show(false, this.state.errorBanner.message, {
+        label: t(this.locale, "retryButton"),
+        onClick: () => this.post({ type: "retry" })
+      });
+    }
+  }
+
+  private renderChips(): void {
+    this.chipsEl.replaceChildren();
+    for (const a of this.state.attachments) this.chipsEl.appendChild(this.buildChip(a, true));
+  }
+
+  private buildChip(a: AttachmentRef, removable: boolean): HTMLElement {
+    const chip = el("span", "chip");
+    if (a.kind === "image" && a.dataUrl) {
+      const img = document.createElement("img");
+      img.className = "chip-thumb";
+      img.src = a.dataUrl;
+      img.alt = a.label;
+      chip.appendChild(img);
+    } else {
+      chip.appendChild(
+        icon(
+          a.kind === "file"
+            ? "file"
+            : a.kind === "selection"
+              ? "type"
+              : a.kind === "image"
+                ? "image"
+                : "folder",
+          12
+        )
+      );
+    }
+    chip.appendChild(el("span", "chip-label", a.label));
+    if (removable) {
+      const x = iconButton("x", t(this.locale, "attachmentRemovePrefix") + a.label, () => {
+        this.post({ type: "removeAttachment", id: a.id });
+      });
+      x.classList.add("chip-x");
+      chip.appendChild(x);
+    }
+    return chip;
+  }
+
+  /** Zeigt ein Nachrichten-Bild im Vollbild an; Klick oder Esc schliesst. */
+  private openLightbox(src: string, alt: string): void {
+    if (!this.root) return;
+    if (!this.lightboxEl) {
+      const box = el("div", "lightbox");
+      box.hidden = true;
+      box.tabIndex = -1;
+      const img = document.createElement("img");
+      img.className = "lightbox-img";
+      box.appendChild(img);
+      box.addEventListener("click", () => this.closeLightbox());
+      box.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") this.closeLightbox();
+      });
+      this.root.appendChild(box);
+      this.lightboxEl = box;
+    }
+    const img = this.lightboxEl.querySelector("img.lightbox-img");
+    if (img instanceof HTMLImageElement) {
+      img.src = src;
+      img.alt = alt;
+    }
+    this.lightboxEl.hidden = false;
+    this.lightboxEl.focus();
+  }
+
+  private closeLightbox(): void {
+    if (this.lightboxEl) this.lightboxEl.hidden = true;
+  }
+
+  private renderInput(): void {
+    const offline =
+      this.state.status === "unreachable" ||
+      this.state.status === "disconnected" ||
+      this.state.status === "auth-error";
+    // Busy sperrt die Eingabe bewusst nicht: während die Session arbeitet,
+    // dürfen weitere Nachrichten eintippen und gesendet werden (der Server
+    // nimmt sie als Steuereingaben an).
+    this.input.disabled = offline;
+    this.sendBtn.disabled =
+      offline || (this.input.value.trim().length === 0 && this.state.attachments.length === 0);
+    this.stopBtn.hidden = !this.state.busy;
+    this.workingRow.hidden = !this.state.busy;
+    this.sendBtn.title = this.state.busy
+      ? t(this.locale, "sendQueued")
+      : offline
+        ? t(this.locale, "noConnection")
+        : t(this.locale, "send");
+  }
+
+  private pushToast(text: string, kind: "info" | "error"): void {
+    const id = ++this.toastSeq;
+    this.state.toasts.push({ id, text, kind });
+    this.renderToasts();
+    setTimeout(() => {
+      const idx = this.state.toasts.findIndex((t) => t.id === id);
+      if (idx >= 0) {
+        this.state.toasts.splice(idx, 1);
+        this.renderToasts();
+      }
+    }, 4500);
+  }
+
+  private renderToasts(): void {
+    this.toastsEl.replaceChildren(
+      ...this.state.toasts.map((t) => el("div", "toast toast-" + t.kind, t.text))
+    );
+  }
+
+  // -------------------------------------------------------------------------
+  // Scrollverhalten
+  // -------------------------------------------------------------------------
+
+  private onScroll(): void {
+    const nearBottom =
+      this.messagesEl.scrollTop + this.messagesEl.clientHeight >= this.messagesEl.scrollHeight - 48;
+    this.autoScroll = nearBottom;
+    this.updateJumpButton();
+  }
+
+  private updateJumpButton(): void {
+    this.jumpBtn.hidden = this.autoScroll || this.state.loading;
+  }
+
+  private scrollBottom(force: boolean): void {
+    if (force || this.autoScroll) this.messagesEl.scrollTop = this.messagesEl.scrollHeight;
+  }
+
+  private afterContentChange(): void {
+    this.scrollBottom(false);
+    this.updateJumpButton();
+    this.renderInput();
+  }
+
+  // -------------------------------------------------------------------------
+  // Gezieltes Rendering (Streaming)
+  // -------------------------------------------------------------------------
+
+  private scheduleMessageRender(messageID: string): void {
+    this.dirty.add(messageID);
+    if (this.rafQueued) return;
+    this.rafQueued = true;
+    requestAnimationFrame(() => {
+      this.rafQueued = false;
+      const ids = [...this.dirty];
+      this.dirty.clear();
+      const lastUser = this.lastMessageOfRole("user");
+      const lastAssistant = this.lastMessageOfRole("assistant");
+      for (const id of ids) {
+        const node = this.messageEls.get(id);
+        const msg = this.state.messages.find((m) => m.id === id);
+        if (!node || !msg) continue;
+        this.fillMessageEl(node, msg, msg.id === lastUser?.id, msg.id === lastAssistant?.id);
+      }
+      this.afterContentChange();
+    });
+  }
+
+  private lastMessageOfRole(role: "user" | "assistant"): ChatMessageView | undefined {
+    for (let i = this.state.messages.length - 1; i >= 0; i--) {
+      const m = this.state.messages[i];
+      if (m && m.role === role) return m;
+    }
+    return undefined;
+  }
+
+  // -------------------------------------------------------------------------
+  // Aktionen
+  // -------------------------------------------------------------------------
+
+  private copyMessage(msg: ChatMessageView): void {
+    if (msg.role === "user") {
+      this.post({ type: "copyText", text: msg.text ?? "" });
+      return;
+    }
+    const parts = (msg.parts ?? [])
+      .filter((p) => p.kind === "text")
+      .map((p) => p.text ?? "")
+      .join("\n\n");
+    this.post({ type: "copyText", text: parts.length > 0 ? parts : (msg.text ?? "") });
+  }
+
+  private editResend(msg: ChatMessageView): void {
+    this.input.value = msg.text ?? "";
+    this.setEditResendMode(true);
+    this.autogrow();
+    this.updateComposerDirection();
+    this.input.focus();
+  }
+
+  private setEditResendMode(on: boolean): void {
+    this.editResendMode = on;
+    this.editHint.hidden = !on;
+    if (on) {
+      this.editHint.replaceChildren(
+        el("span", "edit-hint-text", t(this.locale, "editResendMode")),
+        iconButton("x", t(this.locale, "editCancel"), () => this.setEditResendMode(false))
+      );
+    } else {
+      this.editHint.replaceChildren();
+    }
+  }
+
+  private autogrow(): void {
+    this.input.style.height = "auto";
+    this.input.style.height = Math.min(this.input.scrollHeight, 160) + "px";
+  }
+
+  /**
+   * Das Eingabefeld folgt der Schreibrichtung des ersten starken Zeichens
+   * (Persisch/Arabisch/Hebräisch → rechtsbündig). Leerer bzw. neutraler
+   * Inhalt erbt die Richtung der gesamten Oberfläche.
+   */
+  private updateComposerDirection(): void {
+    const dir = textDirectionOf(this.input.value);
+    if (dir) {
+      this.input.setAttribute("dir", dir);
+    } else {
+      this.input.removeAttribute("dir");
+    }
+  }
+}

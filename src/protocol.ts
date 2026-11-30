@@ -1,0 +1,536 @@
+/**
+ * Gemeinsames postMessage-Protokoll zwischen Extension Host und Webview.
+ * Alle Nachrichten werden auf der Extension-Seite defensiv dekodiert
+ * (isWebviewMessage), da der Webview-Inhalt als nicht vertrauenswürdig gilt.
+ */
+import type { PermissionMode } from "./chat/permissionMode";
+
+export type PermissionReply = "once" | "always" | "reject";
+
+export interface ModelRef {
+  id: string;
+  providerID: string;
+  variant?: string;
+}
+
+export interface ModelChoice {
+  ref: ModelRef;
+  label: string;
+  providerName?: string;
+  /** Verfügbare Varianten (Thinking-Stufen) des Modells, ggf. leer. */
+  variants?: string[];
+  /** Kontextfenster in Tokens (wenn der Server es mitliefert). */
+  context?: number;
+  /** Modell akzeptiert Bild-Eingaben. */
+  vision?: boolean;
+  /** Veröffentlichungszeitstempel (Unix-ms), wenn vom Server mitgeliefert. */
+  released?: number;
+}
+
+/** Ein Slash-Befehl des OpenCode-Servers (z. B. init, review). */
+export interface CommandItem {
+  name: string;
+  description?: string;
+}
+
+export type AttachmentKind = "file" | "selection" | "workspace" | "image";
+
+export interface AttachmentRef {
+  id: string;
+  kind: AttachmentKind;
+  label: string;
+  uri?: string;
+  relativePath?: string;
+  start?: number;
+  end?: number;
+  text?: string;
+  description?: string;
+  /** Bildinhalt als data-URL (nur kind "image"). */
+  dataUrl?: string;
+}
+
+/** Eine lokal (am Rechner der Webview) gewählte Datei als data-URL. */
+export interface FilePayload {
+  name: string;
+  mime: string;
+  dataUrl: string;
+}
+
+export type ConnectionStatus =
+  "connected" | "connecting" | "disconnected" | "auth-error" | "unreachable";
+
+export interface SessionSummary {
+  id: string;
+  title: string;
+  localTitle?: string;
+  updatedAt: number;
+  model?: string;
+  /** Aktueller Agent der Session (Server-Wahrheit, z. B. "build"). */
+  agent?: string;
+  location?: string;
+  busy?: boolean;
+}
+
+export type ChatPartKind = "text" | "reasoning" | "tool" | "shell";
+
+export interface ChatPart {
+  id: string;
+  kind: ChatPartKind;
+  streaming?: boolean;
+  /** Inhalt für "text"/"reasoning" */
+  text?: string;
+  /** "tool" */
+  toolName?: string;
+  toolStatus?: "running" | "success" | "failed";
+  toolSummary?: string;
+  toolDetail?: string;
+  toolError?: string;
+  /** "shell" */
+  command?: string;
+  output?: string;
+}
+
+export interface ChatTokens {
+  input: number;
+  output: number;
+  reasoning: number;
+}
+
+export interface ChatMessageView {
+  id: string;
+  sessionID: string;
+  role: "user" | "assistant" | "system";
+  /** Unix-Zeitstempel in ms */
+  timestamp: number;
+  text?: string;
+  parts?: ChatPart[];
+  attachments?: AttachmentRef[];
+  agent?: string;
+  model?: string;
+  finish?: string;
+  cost?: number;
+  tokens?: ChatTokens;
+  error?: { message: string; retryable: boolean };
+  streaming?: boolean;
+}
+
+export interface PermissionCard {
+  id: string;
+  sessionID: string;
+  action: string;
+  resources: string[];
+  metadata?: Record<string, unknown>;
+  /**
+   * Von der Extension im Permission-Modus (auto/bypass) automatisch
+   * freigegeben – die Karte wird gedimmt mit Badge statt Aktionsknöpfen
+   * gerendert, bis der Request aufgelöst ist.
+   */
+  autoApproved?: boolean;
+}
+
+export interface QuestionOption {
+  label: string;
+  description: string;
+  /** Wire-Wert, der bei der Antwort zurückgesendet wird (Forms); fehlt = label. */
+  value?: string;
+}
+
+/** Eine einzelne Frage; eine Anfrage kann mehrere Fragen enthalten. */
+export interface QuestionInfo {
+  /** Kurze Überschrift (max. 30 Zeichen). */
+  header: string;
+  question: string;
+  options: QuestionOption[];
+  multiple: boolean;
+  /** Freie Antwort neben den Optionen erlaubt. */
+  custom: boolean;
+  /** Feld-Key einer Frage-Form (Server 2.3.2); im Legacy-Format abwesend. */
+  key?: string;
+}
+
+export interface QuestionCard {
+  id: string;
+  sessionID: string;
+  questions: QuestionInfo[];
+}
+
+export interface ChatErrorView {
+  code: string;
+  message: string;
+}
+
+/**
+ * Nutzungsstatus eines Chats (wird von der Extension aus den Nachrichten
+ * berechnet, kein separater REST-Aufruf). `contextUsed` = Input-Tokens der
+ * letzten Assistant-Nachricht (der Kontext, den der Server beim letzten
+ * Schritt tatsächlich belegt hat); `contextTotal` = Kontextfenster des
+ * Modells, wenn der Server es mitliefert. `sessionTokens`/`sessionCost`
+ * sind die Summen über alle Nachrichten der Session.
+ */
+export interface ChatUsage {
+  /** Tokens im aktiven Kontextfenster (Server-Wert des letzten Schritts). */
+  contextUsed: number;
+  /** Kontextfenster des Modells in Tokens (falls bekannt). */
+  contextTotal?: number;
+  /** Gesamt-Tokens (in + out + Reasoning) aller Nachrichten der Session. */
+  sessionTokens: number;
+  /** Gesamtkosten der Session in USD. */
+  sessionCost: number;
+}
+
+// ---------------------------------------------------------------------------
+// Webview → Extension
+// ---------------------------------------------------------------------------
+
+export type WebviewToExtension =
+  | { type: "ready" }
+  | { type: "webviewError"; message: string }
+  | { type: "newSession" }
+  | { type: "newChatTab" }
+  /** Chat-Tab im Panel (rechte Fläche) aktivieren. */
+  | { type: "selectChatTab"; id: string }
+  /** Chat-Tab im Panel (rechte Fläche) schließen. */
+  | { type: "closeChatTab"; id: string }
+  | { type: "switchSession"; sessionID: string }
+  | { type: "renameSession"; sessionID: string; title: string }
+  | { type: "searchSessions"; query: string }
+  | { type: "send"; text: string; attachments: AttachmentRef[] }
+  | {
+      type: "runCommand";
+      /** Befehlsname ohne Schrägstrich, z. B. "init". */
+      name: string;
+      /** Argumente nach dem Befehlsnamen; leer erlaubt. */
+      text?: string;
+    }
+  | { type: "stop" }
+  /** Kompaktiert die Session (serverseitige Zusammenfassung, 204). */
+  | { type: "compactSession" }
+  | { type: "retry" }
+  | { type: "editResend"; text: string }
+  | { type: "selectModel"; model: ModelRef | null }
+  /**
+   * Permission-Modus der aktiven Session setzen (ask/auto/bypass);
+   * steuert, welche Permission-Requests die Extension automatisch
+   * mit "once" beantwortet.
+   */
+  | { type: "setPermissionMode"; mode: PermissionMode }
+  /**
+   * Session auf den Plan-Agenten (Server-seitig, read-only) umstellen.
+   * Verlassen des Plan-Modus erfolgt implizit über setPermissionMode.
+   */
+  | { type: "enterPlan" }
+  | { type: "attachActiveFile" }
+  | { type: "attachSelection" }
+  | { type: "attachImages"; images: FilePayload[] }
+  | {
+      type: "attachLocalFiles";
+      /** Aus dem System-Dateidialog des Webviews gewählte Dateien. */
+      files: FilePayload[];
+    }
+  | { type: "openInEditor"; sessionID?: string }
+  | { type: "removeAttachment"; id: string }
+  | { type: "approvePermission"; sessionID: string; requestID: string; reply: PermissionReply }
+  | { type: "answerQuestion"; sessionID: string; requestID: string; answers: string[][] }
+  | { type: "reconnect" }
+  | { type: "restartServer" }
+  | { type: "setPassword" }
+  | { type: "copyText"; text: string }
+  | { type: "insertAtCursor"; text: string; language?: string }
+  | { type: "openCodeFile"; code: string; language: string };
+
+/** Chat-Tab im Panel (rechte Fläche); nur das Panel-Webview erhält diese. */
+export interface PanelTabInfo {
+  id: string;
+  /** An den Tab gebundene Session (null = neuer Chat). */
+  sessionID: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// Extension → Webview
+// ---------------------------------------------------------------------------
+
+export type ExtensionToWebview =
+  | { type: "connection"; status: ConnectionStatus; detail?: string }
+  | { type: "sessionList"; sessions: SessionSummary[]; activeID: string | null }
+  | {
+      type: "chatState";
+      sessionID: string;
+      messages: ChatMessageView[];
+      busy: boolean;
+      attachments: AttachmentRef[];
+      permissions: PermissionCard[];
+      questions: QuestionCard[];
+      model: ModelRef | null;
+      models: ModelChoice[];
+      /** Permission-Modus der Session (Default: "ask"). */
+      permissionMode: PermissionMode;
+      /** Aktueller Agent der Session (Server-Wahrheit, z. B. "build"/"plan"). */
+      agent?: string;
+      /** Nutzungsstatus (Kontext + Session-Gesamt); ohne Session abwesend. */
+      usage?: ChatUsage;
+    }
+  | { type: "messageAdded"; sessionID: string; message: ChatMessageView }
+  | { type: "textDelta"; sessionID: string; messageID: string; partID: string; delta: string }
+  | { type: "partUpdated"; sessionID: string; messageID: string; part: ChatPart }
+  | { type: "messageUpdated"; sessionID: string; message: ChatMessageView }
+  | { type: "messageRemoved"; sessionID: string; messageID: string }
+  | { type: "busyChanged"; sessionID: string; busy: boolean; status?: "idle" | "busy" | "retry" }
+  | { type: "permissionRequested"; sessionID: string; permission: PermissionCard }
+  | { type: "permissionResolved"; sessionID: string; requestID: string; reply: PermissionReply }
+  | { type: "questionRequested"; sessionID: string; question: QuestionCard }
+  | { type: "questionResolved"; sessionID: string; requestID: string }
+  | { type: "errorBanner"; sessionID: string; error: ChatErrorView | null }
+  | { type: "attachments"; sessionID: string; attachments: AttachmentRef[] }
+  | { type: "modelChanged"; model: ModelRef | null; models: ModelChoice[] }
+  | { type: "commands"; commands: CommandItem[] }
+  | { type: "focusInput" }
+  | { type: "chatTabs"; tabs: PanelTabInfo[]; activeId: string }
+  | { type: "toast"; text: string; kind: "info" | "error" };
+
+// ---------------------------------------------------------------------------
+// Defensives Dekodieren (Extension-Seite)
+// ---------------------------------------------------------------------------
+
+function isRecord(x: unknown): x is Record<string, unknown> {
+  return typeof x === "object" && x !== null && !Array.isArray(x);
+}
+
+function isNonEmptyString(x: unknown): x is string {
+  return typeof x === "string" && x.length > 0;
+}
+
+function isModelRef(x: unknown): x is ModelRef {
+  return isRecord(x) && isNonEmptyString(x.id) && isNonEmptyString(x.providerID);
+}
+
+function isFilePayload(x: unknown): x is FilePayload {
+  return (
+    isRecord(x) &&
+    isNonEmptyString(x.name) &&
+    isNonEmptyString(x.mime) &&
+    typeof x.dataUrl === "string" &&
+    /^data:[^;,]+;base64,/.test(x.dataUrl)
+  );
+}
+
+function isAttachmentRef(x: unknown): x is AttachmentRef {
+  if (!isRecord(x) || !isNonEmptyString(x.id) || !isNonEmptyString(x.label)) return false;
+  if (x.kind === "image") {
+    return typeof x.dataUrl === "string" && x.dataUrl.startsWith("data:");
+  }
+  return x.kind === "file" || x.kind === "selection" || x.kind === "workspace";
+}
+
+export function isWebviewMessage(x: unknown): x is WebviewToExtension {
+  if (!isRecord(x)) return false;
+  const t = x.type;
+  switch (t) {
+    case "ready":
+    case "newSession":
+    case "newChatTab":
+    case "enterPlan":
+    case "stop":
+    case "compactSession":
+    case "retry":
+    case "attachActiveFile":
+    case "attachSelection":
+    case "reconnect":
+    case "restartServer":
+    case "setPassword":
+      return Object.keys(x).length <= 1;
+    case "openInEditor":
+      return x.sessionID === undefined || isNonEmptyString(x.sessionID);
+    case "attachImages":
+      return Array.isArray(x.images) && x.images.length > 0 && x.images.every(isFilePayload);
+    case "attachLocalFiles":
+      return Array.isArray(x.files) && x.files.length > 0 && x.files.every(isFilePayload);
+    case "switchSession":
+      return isNonEmptyString(x.sessionID);
+    case "removeAttachment":
+    case "selectChatTab":
+    case "closeChatTab":
+      return isNonEmptyString(x.id);
+    case "renameSession":
+      return (
+        isNonEmptyString(x.sessionID) && typeof x.title === "string" && x.title.trim().length > 0
+      );
+    case "searchSessions":
+      return typeof x.query === "string";
+    case "webviewError":
+      return typeof x.message === "string";
+    case "send":
+      return (
+        typeof x.text === "string" &&
+        Array.isArray(x.attachments) &&
+        x.attachments.every(isAttachmentRef)
+      );
+    case "runCommand":
+      return isNonEmptyString(x.name) && (x.text === undefined || typeof x.text === "string");
+    case "editResend":
+      return typeof x.text === "string";
+    case "selectModel":
+      return x.model === null || isModelRef(x.model);
+    case "setPermissionMode":
+      return x.mode === "ask" || x.mode === "auto" || x.mode === "bypass";
+    case "approvePermission":
+      return (
+        isNonEmptyString(x.sessionID) &&
+        isNonEmptyString(x.requestID) &&
+        (x.reply === "once" || x.reply === "always" || x.reply === "reject")
+      );
+    case "answerQuestion":
+      return (
+        isNonEmptyString(x.sessionID) &&
+        isNonEmptyString(x.requestID) &&
+        Array.isArray(x.answers) &&
+        x.answers.every((a) => Array.isArray(a) && a.every(isNonEmptyString))
+      );
+    case "copyText":
+      return typeof x.text === "string";
+    case "insertAtCursor":
+      return (
+        typeof x.text === "string" && (x.language === undefined || typeof x.language === "string")
+      );
+    case "openCodeFile":
+      return typeof x.code === "string" && isNonEmptyString(x.language);
+    default:
+      return false;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Defensives Dekodieren (Webview-Seite, eingehende Extension-Nachrichten)
+// ---------------------------------------------------------------------------
+
+function isModelChoice(x: unknown): x is ModelChoice {
+  return (
+    isRecord(x) &&
+    isModelRef(x.ref) &&
+    isNonEmptyString(x.label) &&
+    (x.variants === undefined ||
+      (Array.isArray(x.variants) && x.variants.every(isNonEmptyString))) &&
+    (x.context === undefined || (typeof x.context === "number" && x.context > 0)) &&
+    (x.vision === undefined || typeof x.vision === "boolean") &&
+    (x.released === undefined || (typeof x.released === "number" && x.released >= 0))
+  );
+}
+
+function isChatUsage(x: unknown): x is ChatUsage {
+  return (
+    isRecord(x) &&
+    typeof x.contextUsed === "number" &&
+    x.contextUsed >= 0 &&
+    (x.contextTotal === undefined || (typeof x.contextTotal === "number" && x.contextTotal > 0)) &&
+    typeof x.sessionTokens === "number" &&
+    x.sessionTokens >= 0 &&
+    typeof x.sessionCost === "number" &&
+    x.sessionCost >= 0
+  );
+}
+
+function isCommandItem(x: unknown): x is CommandItem {
+  return (
+    isRecord(x) &&
+    isNonEmptyString(x.name) &&
+    (x.description === undefined || typeof x.description === "string")
+  );
+}
+
+export function isExtensionMessage(x: unknown): x is ExtensionToWebview {
+  if (!isRecord(x)) return false;
+  const t = x.type;
+  switch (t) {
+    case "connection":
+      return (
+        x.status === "connected" ||
+        x.status === "connecting" ||
+        x.status === "disconnected" ||
+        x.status === "auth-error" ||
+        x.status === "unreachable"
+      );
+    case "sessionList":
+      return Array.isArray(x.sessions) && (x.activeID === null || typeof x.activeID === "string");
+    case "chatState":
+      return (
+        typeof x.sessionID === "string" &&
+        Array.isArray(x.messages) &&
+        typeof x.busy === "boolean" &&
+        Array.isArray(x.attachments) &&
+        Array.isArray(x.permissions) &&
+        Array.isArray(x.questions) &&
+        (x.model === null || isModelRef(x.model)) &&
+        Array.isArray(x.models) &&
+        x.models.every(isModelChoice) &&
+        (x.permissionMode === "ask" ||
+          x.permissionMode === "auto" ||
+          x.permissionMode === "bypass") &&
+        (x.agent === undefined || typeof x.agent === "string") &&
+        (x.usage === undefined || isChatUsage(x.usage))
+      );
+    case "messageAdded":
+    case "messageUpdated":
+      return isNonEmptyString(x.sessionID) && isRecord(x.message) && isNonEmptyString(x.message.id);
+    case "textDelta":
+      return (
+        isNonEmptyString(x.sessionID) &&
+        isNonEmptyString(x.messageID) &&
+        isNonEmptyString(x.partID) &&
+        typeof x.delta === "string"
+      );
+    case "partUpdated":
+      return isNonEmptyString(x.sessionID) && isNonEmptyString(x.messageID) && isRecord(x.part);
+    case "messageRemoved":
+      return isNonEmptyString(x.sessionID) && isNonEmptyString(x.messageID);
+    case "busyChanged":
+      return isNonEmptyString(x.sessionID) && typeof x.busy === "boolean";
+    case "permissionRequested":
+      return (
+        isNonEmptyString(x.sessionID) && isRecord(x.permission) && isNonEmptyString(x.permission.id)
+      );
+    case "permissionResolved":
+      return (
+        isNonEmptyString(x.sessionID) &&
+        isNonEmptyString(x.requestID) &&
+        (x.reply === "once" || x.reply === "always" || x.reply === "reject")
+      );
+    case "questionRequested":
+      return (
+        isNonEmptyString(x.sessionID) && isRecord(x.question) && isNonEmptyString(x.question.id)
+      );
+    case "questionResolved":
+      return isNonEmptyString(x.sessionID) && isNonEmptyString(x.requestID);
+    case "errorBanner":
+      return isNonEmptyString(x.sessionID) && (x.error === null || isRecord(x.error));
+    case "attachments":
+      return (
+        typeof x.sessionID === "string" &&
+        Array.isArray(x.attachments) &&
+        x.attachments.every(isAttachmentRef)
+      );
+    case "modelChanged":
+      return (
+        (x.model === null || isModelRef(x.model)) &&
+        Array.isArray(x.models) &&
+        x.models.every(isModelChoice)
+      );
+    case "commands":
+      return Array.isArray(x.commands) && x.commands.every(isCommandItem);
+    case "focusInput":
+      return Object.keys(x).length === 1;
+    case "chatTabs":
+      return (
+        isNonEmptyString(x.activeId) &&
+        Array.isArray(x.tabs) &&
+        x.tabs.every(
+          (t) =>
+            isRecord(t) &&
+            isNonEmptyString(t.id) &&
+            (t.sessionID === null || isNonEmptyString(t.sessionID))
+        )
+      );
+    case "toast":
+      return typeof x.text === "string" && (x.kind === "info" || x.kind === "error");
+    default:
+      return false;
+  }
+}
