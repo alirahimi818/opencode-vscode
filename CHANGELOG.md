@@ -4,6 +4,14 @@ Alle nennenswerten Änderungen an diesem Projekt werden in dieser Datei
 dokumentiert. Das Format folgt [Keep a Changelog](https://keepachangelog.com/de/1.1.0/),
 die Versionierung folgt [SemVer](https://semver.org/lang/de/).
 
+## [1.0.1] – 2026-11-30
+
+### Hinzugefügt
+
+- **Marktplatz-Icon:** `media/icon.png` (128×128) als Extension-Icon für
+  den VS Code Marketplace (vorher nur SVG-Icons, die dort nicht gerendert
+  werden).
+
 ## [1.0.0] – 2026-11-30
 
 ### Geändert

@@ -1,8 +1,9 @@
 {
   "name": "vscode-opencode-chat",
   "displayName": "OpenCode Local Chat",
+  "icon": "media/icon.png",
   "description": "Chat interface for a local OpenCode server (opencode serve) with streaming, sessions, context attachments and permission approval.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "publisher": "twos",
   "license": "MIT",
   "repository": {
