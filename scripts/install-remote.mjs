@@ -54,6 +54,17 @@ function findCodeServer() {
   return bin && existsSync(bin) ? bin : null;
 }
 
+/**
+ * `code` ist unter Windows ein .cmd-Shim: execFileSync ohne Shell scheitert
+ * dort (ENOENT bzw. EINVAL seit Node 18.20/20.12). Argumente sind hier fest
+ * (IDs/Pfade aus dem Repo), daher ist die Shell unbedenklich.
+ */
+function runCode(command, args, options = {}) {
+  if (process.platform !== "win32") return execFileSync(command, args, options);
+  const line = [command, ...args].map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(" ");
+  return execFileSync(line, { ...options, shell: true });
+}
+
 /** Frühere IDs dieser Extension (vor der Umbenennung in vscode-opencode-chat). */
 const LEGACY_IDS = ["twos.opencode-chat", "twos.opencode-vscode"];
 
@@ -84,21 +95,21 @@ function installInto(target) {
     );
     return;
   }
-  execFileSync(target.code, ["--install-extension", vsix, "--force"], { stdio: "inherit" });
+  runCode(target.code, ["--install-extension", vsix, "--force"], { stdio: "inherit" });
 
   // Frühere Extension-IDs (Umbenennungen 1.0.x) registrieren dieselbe View
   // und dieselben Befehle – bleiben sie installiert, gewinnt die alte
   // Version und die neue ist unsichtbar. Daher deinstallieren.
   let installed = "";
   try {
-    installed = execFileSync(target.code, ["--list-extensions"], { encoding: "utf8" });
+    installed = runCode(target.code, ["--list-extensions"], { encoding: "utf8" });
   } catch {
     // Liste nicht verfügbar – Aufräumen der Alt-IDs überspringen.
   }
   for (const legacy of LEGACY_IDS) {
     if (!installed.split(/\r?\n/).some((l) => l.trim().toLowerCase() === legacy)) continue;
     try {
-      execFileSync(target.code, ["--uninstall-extension", legacy], { stdio: "inherit" });
+      runCode(target.code, ["--uninstall-extension", legacy], { stdio: "inherit" });
       console.log(`[install] Alte Extension-ID deinstalliert: ${legacy}`);
     } catch (error) {
       console.warn(`[install] ${legacy} konnte nicht deinstalliert werden: ${error.message}`);

@@ -10,11 +10,15 @@ und Zurückspulen.
 
 ## Installation
 
-1. **OpenCode installieren** (einmalig) und bei einem Anbieter anmelden:
+1. **OpenCode installieren** (einmalig) und bei einem Anbieter anmelden.
+   Unter Linux, macOS und WSL:
    ```bash
    curl -fsSL https://opencode.ai/install | bash
    opencode auth login
    ```
+   Unter Windows der [Installationsanleitung von OpenCode](https://opencode.ai/docs)
+   folgen. `opencode --version` muss **2.x** zeigen (das npm-Paket
+   `opencode-ai` ist noch 1.x).
 2. **Erweiterung installieren:** in der Erweiterungsansicht nach
    **OpenCode Local Chat** suchen oder `ext install twos.vscode-opencode-chat`
    ausführen.
@@ -24,8 +28,10 @@ oder mit `Strg+Alt+C` (`Cmd+Alt+C`). Die Erweiterung startet `opencode serve`
 selbst (nur auf `127.0.0.1`) und kümmert sich automatisch um das
 Server-Passwort.
 
-> Läuft unter **Linux und WSL**. Unter WSL den Ordner über die
-> WSL-Erweiterung öffnen, damit Chat und Server auf derselben Seite laufen.
+> Läuft unter **Windows, Linux und WSL**. Unter WSL den Ordner über die
+> WSL-Erweiterung öffnen – der Chat läuft dann dort, wo OpenCode installiert
+> ist. Windows-Ordner, aber OpenCode nur in WSL? `opencodeChat.serverCommand`
+> auf `wsl.exe -e ~/.opencode/bin/opencode` setzen (absoluter Pfad in WSL).
 
 ## Was du bekommst
 
@@ -69,7 +75,7 @@ Die meisten brauchen keine davon.
 | ------------------------------- | ----------------------- | -------------------------------------------------------------------------------------------------------- |
 | `opencodeChat.serverUrl`        | `http://127.0.0.1:4096` | Adresse des OpenCode-Servers                                                                             |
 | `opencodeChat.autoStartServer`  | `true`                  | Lokalen Server automatisch starten, wenn keiner läuft                                                    |
-| `opencodeChat.serverCommand`    | `opencode`              | Befehl oder absoluter Pfad zum Starten                                                                   |
+| `opencodeChat.serverCommand`    | `opencode`              | Befehl zum Starten – Name, absoluter Pfad oder eine Befehlszeile wie `wsl.exe -e …`                      |
 | `opencodeChat.defaultModel`     | _(leer)_                | Standardmodell als `providerID/modelID`; leer = Server-Standard                                          |
 | `opencodeChat.requestTimeout`   | `30000`                 | Timeout (ms) für Anfragen ohne Streaming                                                                 |
 | `opencodeChat.includeWorkspace` | `false`                 | Zusätzlich Name und Pfad des Workspace-Ordners mitsenden                                                 |

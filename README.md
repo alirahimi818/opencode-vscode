@@ -9,11 +9,15 @@ streaming answers, sessions, skills, MCP tools, subagents and rewind.
 
 ## Install
 
-1. **Install OpenCode** (once) and sign in to a provider:
+1. **Install OpenCode** (once) and sign in to a provider. On Linux, macOS
+   and WSL:
    ```bash
    curl -fsSL https://opencode.ai/install | bash
    opencode auth login
    ```
+   On Windows, follow the [OpenCode install guide](https://opencode.ai/docs).
+   `opencode --version` must show **2.x** (the npm package `opencode-ai` is
+   still 1.x).
 2. **Install the extension:** search for **OpenCode Local Chat** in the
    Extensions view, or run `ext install twos.vscode-opencode-chat`.
 
@@ -21,8 +25,10 @@ That's it. Open the chat with the icon in the editor title bar or
 `Ctrl+Alt+C` (`Cmd+Alt+C`). The extension starts `opencode serve` for you
 (bound to `127.0.0.1`) and handles the server password automatically.
 
-> Runs on **Linux and WSL**. With WSL, open your folder via the WSL
-> extension so the chat and the server run on the same side.
+> Works on **Windows, Linux and WSL**. With WSL, open your folder via the
+> WSL extension – the chat then runs where OpenCode is installed. Windows
+> folder but OpenCode only in WSL? Set `opencodeChat.serverCommand` to
+> `wsl.exe -e ~/.opencode/bin/opencode` (absolute path inside WSL).
 
 ## What you get
 
@@ -59,16 +65,16 @@ That's it. Open the chat with the icon in the editor title bar or
 
 Most people need none of these.
 
-| Setting                         | Default                 | What it does                                                                          |
-| ------------------------------- | ----------------------- | ------------------------------------------------------------------------------------- |
-| `opencodeChat.serverUrl`        | `http://127.0.0.1:4096` | Address of the OpenCode server                                                        |
-| `opencodeChat.autoStartServer`  | `true`                  | Start a local server automatically when none is running                               |
-| `opencodeChat.serverCommand`    | `opencode`              | Command or absolute path used to start it                                             |
-| `opencodeChat.defaultModel`     | _(empty)_               | Default model as `providerID/modelID`; empty = server default                         |
-| `opencodeChat.requestTimeout`   | `30000`                 | Timeout (ms) for non-streaming requests                                               |
-| `opencodeChat.includeWorkspace` | `false`                 | Also send the workspace folder name and path                                          |
-| `opencodeChat.direction`        | `auto`                  | Text direction: `auto`, `ltr` or `rtl`                                                |
-| `opencodeChat.password`         | _(empty)_               | Fixed server password – prefer the **Set server password** command (stored encrypted) |
+| Setting                         | Default                 | What it does                                                                            |
+| ------------------------------- | ----------------------- | --------------------------------------------------------------------------------------- |
+| `opencodeChat.serverUrl`        | `http://127.0.0.1:4096` | Address of the OpenCode server                                                          |
+| `opencodeChat.autoStartServer`  | `true`                  | Start a local server automatically when none is running                                 |
+| `opencodeChat.serverCommand`    | `opencode`              | Command used to start it – name, absolute path or a command line such as `wsl.exe -e …` |
+| `opencodeChat.defaultModel`     | _(empty)_               | Default model as `providerID/modelID`; empty = server default                           |
+| `opencodeChat.requestTimeout`   | `30000`                 | Timeout (ms) for non-streaming requests                                                 |
+| `opencodeChat.includeWorkspace` | `false`                 | Also send the workspace folder name and path                                            |
+| `opencodeChat.direction`        | `auto`                  | Text direction: `auto`, `ltr` or `rtl`                                                  |
+| `opencodeChat.password`         | _(empty)_               | Fixed server password – prefer the **Set server password** command (stored encrypted)   |
 
 **Own server?** Start it yourself with `OPENCODE_SERVER_PASSWORD=… opencode serve --port 4096`
 and enter the same password via **OpenCode Chat: Set server password**.

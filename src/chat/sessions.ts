@@ -28,6 +28,7 @@ import type {
   SessionSummary
 } from "../protocol";
 import { formatModelRef } from "../modelref";
+import { isPathInside } from "./paths";
 import { t, type Locale } from "../i18n";
 import { buildAuthHeader, payloadOf } from "../server/client";
 import { toFormFieldInfos, toQuestionInfos } from "./chatEvent";
@@ -987,7 +988,6 @@ export function locationQuery(location?: { directory: string }): string {
  */
 export function toSkillItems(raw: unknown, workspaceDir?: string): SkillItem[] {
   if (!Array.isArray(raw)) return [];
-  const base = workspaceDir ? workspaceDir.replace(/\/+$/, "") + "/" : undefined;
   const seen = new Set<string>();
   const out: SkillItem[] = [];
   for (const s of raw) {
@@ -997,7 +997,7 @@ export function toSkillItems(raw: unknown, workspaceDir?: string): SkillItem[] {
     const path = typeof s.path === "string" ? s.path : "";
     const scope: SkillItem["scope"] = path.startsWith("skill://")
       ? "builtin"
-      : base !== undefined && path.startsWith(base)
+      : workspaceDir !== undefined && isPathInside(path, workspaceDir)
         ? "project"
         : "user";
     const item: SkillItem = {

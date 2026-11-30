@@ -11,6 +11,7 @@ import { rmSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { ConfigService } from "./config";
+import { normalizeWorkspacePath } from "./chat/paths";
 import { LocalTitleStore } from "./chat/sessions";
 import { resolveLocale, t, type Locale } from "./i18n";
 import { ChatController, type ChatControllerActions, type WebviewLike } from "./chatController";
@@ -176,7 +177,8 @@ export function activate(context: vscode.ExtensionContext): void {
     locale,
     getWorkspace: () => {
       const folder = vscode.workspace.workspaceFolders?.[0];
-      return folder ? { name: folder.name, path: folder.uri.fsPath } : null;
+      // Laufwerksbuchstabe groß wie bei OpenCode selbst (Windows, s. paths.ts).
+      return folder ? { name: folder.name, path: normalizeWorkspacePath(folder.uri.fsPath) } : null;
     },
     onStatus: (status, detail, busy) => {
       updateStatusBar(statusItem, status, detail, busy, server.isRunning(), locale);

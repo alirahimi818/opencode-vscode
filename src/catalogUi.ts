@@ -9,6 +9,7 @@ import * as vscode from "vscode";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import type { ChatController, WebviewLike } from "./chatController";
+import { splitCommandLine } from "./serverProcess";
 import {
   MCP_PRESETS,
   addServer,
@@ -338,15 +339,6 @@ async function mcpOp(
       return;
     }
   }
-}
-
-/** Zerlegt eine Befehlszeile in Argumente ("…"/'…' gruppieren). */
-export function splitCommandLine(line: string): string[] {
-  const out: string[] = [];
-  const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(line)) !== null) out.push(m[1] ?? m[2] ?? m[3] ?? "");
-  return out;
 }
 
 async function addMcp(

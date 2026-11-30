@@ -6,6 +6,8 @@
  */
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
+import { existsSync } from "node:fs";
+import * as path from "node:path";
 
 export interface ServerProcessOptions {
   port: number;
@@ -15,6 +17,10 @@ export interface ServerProcessOptions {
   command?: string;
   /** Bind-Adresse, Standard "127.0.0.1" – der Server darf nie ins Netz lauschen. */
   hostname?: string;
+  /** Test-Injektion: Plattform (Default process.platform). */
+  platform?: NodeJS.Platform;
+  /** Test-Injektion: Prozessbaum beenden (Windows: taskkill /T /F). */
+  killTree?: (pid: number) => void;
   /** Test-Injektion: eigenen spawn verwenden. */
   spawn?: (command: string, args: string[], options: ServerSpawnOptions) => ChildProcess;
   /** Jede stdout/stderr-Zeile des Servers (für den Output-Channel). */
@@ -27,12 +33,98 @@ export interface ServerProcessOptions {
 
 export interface ServerSpawnOptions {
   env: Record<string, string | undefined>;
+  /** Über die Shell starten (Windows: .cmd/.bat-Shims). */
+  shell?: boolean;
+}
+
+/** Wie der Server-Befehl tatsächlich gestartet wird. */
+export interface ResolvedCommand {
+  /** Ausführbare Datei (bzw. bei shell die komplette Befehlszeile). */
+  file: string;
+  args: string[];
+  shell: boolean;
+}
+
+/** Zerlegt eine Befehlszeile in Teile ("…"/'…' gruppieren). */
+export function splitCommandLine(line: string): string[] {
+  const out: string[] = [];
+  const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(line)) !== null) out.push(m[1] ?? m[2] ?? m[3] ?? "");
+  return out;
+}
+
+function quoteForCmd(arg: string): string {
+  return /[\s"&|<>^]/.test(arg) ? `"${arg.replace(/"/g, '""')}"` : arg;
+}
+
+/**
+ * Löst `opencodeChat.serverCommand` in Datei + Argumente auf.
+ *
+ * - Ein vorhandener Pfad gilt als Ganzes (auch mit Leerzeichen, z. B.
+ *   `C:\Program Files\…`); sonst wird die Zeile zerlegt, sodass z. B.
+ *   `wsl.exe -e opencode` möglich ist.
+ * - Windows (live verifiziert mit dem Node von VS Code, v24): `spawn`
+ *   findet ohne Endung nur `.exe` (ENOENT für den npm-Shim `opencode.cmd`)
+ *   und verweigert `.cmd` ohne Shell (EINVAL, CVE-2024-27980). Daher wird
+ *   im PATH mit PATHEXT gesucht; `.cmd`/`.bat` laufen über die Shell als
+ *   eine fertig gequotete Befehlszeile.
+ */
+export function resolveServerCommand(
+  command: string,
+  args: string[],
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+  exists: (p: string) => boolean = existsSync
+): ResolvedCommand {
+  const trimmed = command.trim();
+  const parts = exists(trimmed) ? [trimmed] : splitCommandLine(trimmed);
+  const head = parts[0] ?? "opencode";
+  const allArgs = [...parts.slice(1), ...args];
+  if (platform !== "win32") return { file: head, args: allArgs, shell: false };
+
+  const win = path.win32;
+  const exts = (env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD")
+    .split(";")
+    .map((e) => e.toLowerCase())
+    .filter((e) => [".com", ".exe", ".bat", ".cmd"].includes(e));
+  const withExt = (base: string): string | undefined => {
+    if (win.extname(base) !== "" && exists(base)) return base;
+    for (const e of exts) if (exists(base + e)) return base + e;
+    return undefined;
+  };
+  let file: string | undefined;
+  if (/[\\/]/.test(head)) {
+    file = withExt(head);
+  } else {
+    const dirs = (env.PATH ?? env.Path ?? "").split(";").filter((d) => d.length > 0);
+    for (const dir of dirs) {
+      file = withExt(win.join(dir, head));
+      if (file) break;
+    }
+  }
+  const resolved = file ?? head;
+  const ext = win.extname(resolved).toLowerCase();
+  if (ext === ".cmd" || ext === ".bat") {
+    return { file: [resolved, ...allArgs].map(quoteForCmd).join(" "), args: [], shell: true };
+  }
+  return { file: resolved, args: allArgs, shell: false };
 }
 
 export type ServerStartResult =
   | { started: true }
   | { started: false; reason: "already-running" }
   | { started: false; reason: "spawn-error"; error: string };
+
+/** Windows: ganzen Prozessbaum beenden (Server hinter einem .cmd-Shim). */
+function defaultKillTree(pid: number): void {
+  const killer = spawn("taskkill", ["/pid", String(pid), "/T", "/F"], {
+    stdio: "ignore",
+    windowsHide: true
+  });
+  killer.on("error", () => undefined);
+  killer.unref();
+}
 
 export interface ServerTarget {
   host: string;
@@ -95,6 +187,8 @@ export function isInsecureRemoteUrl(baseUrl: string): boolean {
 export class ServerProcess {
   private child: ChildProcess | null = null;
   private killTimer: NodeJS.Timeout | null = null;
+  private platform: NodeJS.Platform = process.platform;
+  private killTree: (pid: number) => void = defaultKillTree;
 
   isRunning(): boolean {
     return this.child !== null;
@@ -109,9 +203,16 @@ export class ServerProcess {
     const env: Record<string, string | undefined> = { ...process.env };
     if (options.password) env.OPENCODE_SERVER_PASSWORD = options.password;
 
+    const platform = options.platform ?? process.platform;
+    this.platform = platform;
+    this.killTree = options.killTree ?? defaultKillTree;
+    const resolved = resolveServerCommand(command, args, platform, env);
+    const spawnOptions: ServerSpawnOptions = resolved.shell ? { env, shell: true } : { env };
     let child: ChildProcess;
     try {
-      child = options.spawn ? options.spawn(command, args, { env }) : spawn(command, args, { env });
+      child = options.spawn
+        ? options.spawn(resolved.file, resolved.args, spawnOptions)
+        : spawn(resolved.file, resolved.args, spawnOptions);
     } catch (err) {
       return {
         started: false,
@@ -147,6 +248,17 @@ export class ServerProcess {
   stop(): void {
     const child = this.child;
     if (child === null) return;
+    // Windows: kill() träfe nur den direkten Kindprozess – bei einem
+    // .cmd-Shim ist das cmd.exe, der eigentliche Server liefe verwaist
+    // weiter (live verifiziert). taskkill /T beendet den ganzen Baum.
+    if (this.platform === "win32" && typeof child.pid === "number") {
+      try {
+        this.killTree(child.pid);
+        return;
+      } catch {
+        // Rückfall auf kill() unten.
+      }
+    }
     try {
       child.kill("SIGTERM");
     } catch {

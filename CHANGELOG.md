@@ -66,6 +66,14 @@ die Versionierung folgt [SemVer](https://semver.org/lang/de/).
   `media/icon.svg`, das einfarbige Seitenleisten-Icon passt dazu.
 - **README neu:** kürzer, mit Installation in zwei Schritten und neuen
   Screenshots (Chat, Subagenten, Zurückspulen, Skills, Agenten, MCP).
+- **Windows nativ:** Der Server-Start findet `opencode` jetzt auch als
+  `.cmd`-/`.bat`-Shim (vorher ENOENT bzw. EINVAL), Stoppen beendet unter
+  Windows den ganzen Prozessbaum (`taskkill /T`; vorher lief der Server
+  verwaist weiter), der Workspace-Pfad wird wie bei OpenCode mit großem
+  Laufwerksbuchstaben übergeben (Projektfilter der Chat-Liste) und
+  Pfadvergleiche sind trenner-unabhängig. `opencodeChat.serverCommand`
+  darf eine Befehlszeile sein, z. B. `wsl.exe -e …` für einen
+  Windows-Ordner mit OpenCode in WSL (live verifiziert).
 - **Farbiges Logo** (`media/icon.png`) als Icon der Chat-Editor-Tabs, des
   Titelleisten-Buttons und auf dem Startbildschirm des Chats. Das Icon der
   Seitenleiste bleibt einfarbig (VS Code zeichnet es als Maske).
