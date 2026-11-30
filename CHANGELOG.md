@@ -8,7 +8,7 @@ die Versionierung folgt [SemVer](https://semver.org/lang/de/).
 
 ### Geändert
 
-- **Erstveröffentlichung im VS Code Marketplace** (`twos.opencode-vscode`):
+- **Erstveröffentlichung im VS Code Marketplace** (`twos.vscode-opencode-chat`):
   Vollständige Chat-Extension für einen lokalen OpenCode-Server
   (v2-API) mit Streaming, Sitzungen, Kontext-Anhängen, Modellwahl,
   Kontext-Gauge, Permission-Freigaben und tabbiger Frage-Karte
