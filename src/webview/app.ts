@@ -413,9 +413,14 @@ export class ChatApp {
     this.messagesEl.setAttribute("aria-live", "polite");
     this.messagesEl.addEventListener("scroll", () => this.onScroll());
     this.cardsEl = el("div", "cards");
-    this.jumpBtn = el("button", "jump-latest", t(this.locale, "jumpToLatest"));
+    // Runder ↓-Button über dem Eingabebereich; Punkt = neue Inhalte, während
+    // nach oben gescrollt ist.
+    this.jumpBtn = el("button", "jump-latest");
     this.jumpBtn.type = "button";
     this.jumpBtn.hidden = true;
+    this.jumpBtn.title = t(this.locale, "jumpToLatest");
+    this.jumpBtn.setAttribute("aria-label", t(this.locale, "jumpToLatest"));
+    this.jumpBtn.append(icon("chevron-down", 16), el("span", "jump-dot"));
     this.jumpBtn.addEventListener("click", () => {
       this.autoScroll = true;
       this.scrollBottom(true);
@@ -495,6 +500,7 @@ export class ChatApp {
     this.input.className = "chat-input";
     this.input.placeholder = t(this.locale, "inputPlaceholder");
     this.input.setAttribute("aria-label", t(this.locale, "inputAriaLabel"));
+    this.input.title = t(this.locale, "inputHint");
     this.input.addEventListener("keydown", (e) => this.onInputKey(e));
     this.input.addEventListener("input", () => {
       this.autogrow();
@@ -2423,9 +2429,19 @@ export class ChatApp {
     );
     if (status === "running") summary.appendChild(el("span", "spin"));
     summary.appendChild(el("span", "tool-name", part.toolName ?? t(this.locale, "toolLabel")));
-    if (part.toolSummary) summary.appendChild(el("span", "tool-summary", part.toolSummary));
+    // Lange Zusammenfassungen (z. B. JSON-Ergebnisse) höchstens zweizeilig;
+    // der volle Text steht im aufklappbaren Bereich.
+    const longSummary = (part.toolSummary?.length ?? 0) > 160;
+    if (part.toolSummary) {
+      const sum = el("span", "tool-summary tool-sum-text", part.toolSummary);
+      if (longSummary) sum.classList.add("clamped");
+      summary.appendChild(sum);
+    }
     det.appendChild(summary);
     const detail = el("div", "tool-detail");
+    if (longSummary && part.toolSummary) {
+      detail.appendChild(el("pre", "tool-detail-pre", part.toolSummary));
+    }
     if (part.toolError) detail.appendChild(el("pre", "tool-error", part.toolError));
     if (part.toolDetail) detail.appendChild(el("pre", "tool-detail-pre", part.toolDetail));
     if (detail.children.length > 0) det.appendChild(detail);
@@ -3043,6 +3059,7 @@ export class ChatApp {
 
   private updateJumpButton(): void {
     this.jumpBtn.hidden = this.autoScroll || this.state.loading;
+    if (this.jumpBtn.hidden) this.jumpBtn.classList.remove("has-new");
   }
 
   private scrollBottom(force: boolean): void {
@@ -3050,6 +3067,8 @@ export class ChatApp {
   }
 
   private afterContentChange(): void {
+    // Neue Inhalte, während der Nutzer weiter oben liest → Punkt am ↓-Button.
+    if (!this.autoScroll) this.jumpBtn.classList.add("has-new");
     this.scrollBottom(false);
     this.updateJumpButton();
     this.renderInput();

@@ -94,6 +94,15 @@ die Versionierung folgt [SemVer](https://semver.org/lang/de/).
 
 ### Behoben
 
+- **„Zum neuesten Beitrag“-Button** saß wegen `translateX(50%)` rechts
+  neben der Mitte; jetzt ein kleiner runder ↓-Button, zentriert, mit Punkt
+  für neue Inhalte, während man weiter oben liest.
+- **Platzhalter des Eingabefelds** brach in schmalen Seitenleisten um und
+  wurde abgeschnitten; jetzt kurz und einzeilig („OpenCode fragen…“), die
+  Tastenhinweise stehen im Tooltip.
+- **Lange Tool-Zusammenfassungen** (z. B. JSON-Ergebnisse von MCP-Tools)
+  füllten die Tool-Zeile; jetzt höchstens zwei Zeilen, der volle Text im
+  aufklappbaren Bereich.
 - **Menüs schließen bei Klick außerhalb:** Das `/`-Befehlsmenü und die
   Chat-Liste (Verlauf) blieben offen, bis man sie erneut umschaltete.
 - **Leere Sessions im Verlauf:** Sessions ohne Titel, Kosten und Tokens
