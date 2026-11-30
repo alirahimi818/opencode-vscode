@@ -12,6 +12,7 @@ import type { ChatController, WebviewLike } from "./chatController";
 import {
   MCP_PRESETS,
   addServer,
+  presetEntry,
   configCandidates,
   isValidMcpName,
   listConfigured,
@@ -26,7 +27,13 @@ import {
   skillTemplate
 } from "./chat/skillTemplate";
 import { t, type Locale } from "./i18n";
-import type { CatalogAction, CatalogData, McpServerView } from "./protocol";
+import type { AgentView, CatalogAction, CatalogData, CatalogTab, McpServerView } from "./protocol";
+import {
+  agentAuthoringPrompt,
+  agentFileCandidates,
+  agentFilePath,
+  agentTemplate
+} from "./chat/agentTemplate";
 
 export interface CatalogDeps {
   controller: ChatController;
@@ -101,16 +108,45 @@ async function mcpViews(deps: CatalogDeps): Promise<McpServerView[]> {
   });
 }
 
+/** Agenten des Servers + Herkunft (eigene Datei im Projekt/global). */
+async function agentViews(deps: CatalogDeps): Promise<AgentView[]> {
+  const agents = await deps.controller.listAgentViews();
+  const ws = workspaceDir(deps);
+  return Promise.all(
+    agents.map(async (a) => {
+      const hit = await agentFileOf(a.id, ws);
+      return hit ? { ...a, scope: hit.scope } : a;
+    })
+  );
+}
+
+async function agentFileOf(
+  id: string,
+  ws: string | undefined
+): Promise<{ scope: Scope; file: string } | undefined> {
+  for (const c of agentFileCandidates(id, ws)) if (await exists(c.file)) return c;
+  return undefined;
+}
+
 /** Lädt die Modal-Daten und schickt sie an das Webview. */
 export async function sendCatalog(
   deps: CatalogDeps,
-  what: "skills" | "mcp",
+  what: CatalogTab,
   target?: WebviewLike,
   extra: { busy?: string; notice?: Notice } = {}
 ): Promise<void> {
   const data: CatalogData = { what, hasWorkspace: workspaceDir(deps) !== undefined, ...extra };
   if (what === "skills") {
     data.skills = await deps.controller.refreshSkills();
+  } else if (what === "agents") {
+    try {
+      data.agents = await agentViews(deps);
+    } catch (err) {
+      data.agents = [];
+      data.notice = { kind: "error", text: errorText(err) };
+    }
+    const current = deps.controller.currentAgentOf(target);
+    if (current) data.currentAgent = current;
   } else {
     data.presets = MCP_PRESETS.map((p) => p.id);
     try {
@@ -142,6 +178,17 @@ export async function runCatalogAction(
       case "openSkillFile":
         await openSkillFile(deps, action.id);
         return;
+      case "useAgent":
+        deps.controller.useAgent(action.id, target);
+        return;
+      case "openAgentFile": {
+        const hit = await agentFileOf(action.id, workspaceDir(deps));
+        if (hit) await vscode.window.showTextDocument(vscode.Uri.file(hit.file));
+        return;
+      }
+      case "createAgent":
+        await createAgent(deps, action, target);
+        return;
       case "createSkill":
         await createSkill(deps, action, target);
         return;
@@ -153,8 +200,12 @@ export async function runCatalogAction(
         return;
     }
   } catch (err) {
-    const what =
-      action.kind === "openSkillFile" || action.kind === "createSkill" ? "skills" : "mcp";
+    const what: CatalogTab =
+      action.kind === "openSkillFile" || action.kind === "createSkill"
+        ? "skills"
+        : action.kind === "mcp" || action.kind === "addMcp"
+          ? "mcp"
+          : "agents";
     await sendCatalog(deps, what, target, {
       notice: { kind: "error", text: t(locale, "mcpActionError", { error: errorText(err) }) }
     });
@@ -191,6 +242,38 @@ async function createSkill(
   await vscode.window.showTextDocument(vscode.Uri.file(file));
   await sendCatalog(deps, "skills", target, {
     notice: { kind: "info", text: t(locale, "skillCreated", { path: file }) }
+  });
+}
+
+async function createAgent(
+  deps: CatalogDeps,
+  action: Extract<CatalogAction, { kind: "createAgent" }>,
+  target?: WebviewLike
+): Promise<void> {
+  const { controller, locale } = deps;
+  const name = action.name.trim();
+  const fail = (text: string): Promise<void> =>
+    sendCatalog(deps, "agents", target, { notice: { kind: "error", text } });
+  if (!isValidSkillName(name)) return fail(t(locale, "skillNameInvalid"));
+  const file = agentFilePath(action.scope, name, workspaceDir(deps));
+  if (!file) return fail(t(locale, "noWorkspaceForProject"));
+  if (await exists(file)) return fail(t(locale, "agentExists", { path: file }));
+  if (action.how === "agent") {
+    controller.setComposerText(
+      agentAuthoringPrompt(name, action.description.trim(), action.mode, file, action.prompt),
+      target
+    );
+    return;
+  }
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await fs.writeFile(file, agentTemplate(action.description, action.mode, action.prompt), {
+    flag: "wx"
+  });
+  await vscode.window.showTextDocument(vscode.Uri.file(file));
+  // Der Server registriert neue Agenten nach kurzer Zeit (lazy).
+  await new Promise((r) => setTimeout(r, 1500));
+  await sendCatalog(deps, "agents", target, {
+    notice: { kind: "info", text: t(locale, "agentCreated", { path: file }) }
   });
 }
 
@@ -276,7 +359,9 @@ async function addMcp(
   const fail = (text: string): Promise<void> =>
     sendCatalog(deps, "mcp", target, { notice: { kind: "error", text } });
   if (!isValidMcpName(name)) return fail(t(locale, "mcpNameInvalid"));
-  let entry: McpEntry | undefined = MCP_PRESETS.find((p) => p.id === action.preset)?.entry;
+  let entry: McpEntry | undefined = action.preset
+    ? presetEntry(action.preset, action.scope)
+    : undefined;
   if (!entry && action.command) {
     const command = splitCommandLine(action.command);
     if (command.length === 0) return fail(t(locale, "mcpCommandRequired"));
@@ -291,6 +376,12 @@ async function addMcp(
   const file = await targetConfigFile(deps, action.scope);
   if (!file) return fail(t(locale, "noWorkspaceForProject"));
   const finalEntry = entry;
+  // Relatives Arbeitsverzeichnis (Playwright) muss existieren, sonst
+  // startet der MCP-Server nicht.
+  const ws = workspaceDir(deps);
+  if (finalEntry.type === "local" && finalEntry.cwd && action.scope === "project" && ws) {
+    await fs.mkdir(path.resolve(ws, finalEntry.cwd), { recursive: true });
+  }
   await updateConfig(file, (text) => addServer(text, name, finalEntry));
   await sendCatalog(deps, "mcp", target, { busy: t(locale, "mcpWaiting", { name }) });
   await waitForStatus(deps, name, target, file);

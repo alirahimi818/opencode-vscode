@@ -3,6 +3,7 @@
  * Rein: `reduceChatEvent(state, event)` liefert den neuen Zustand plus die
  * Webview-Nachrichten, die das Ergebnis verankern soll.
  */
+import { stripSubagentEnvelope, subagentOf, subagentResultOf, todosOf } from "./agentParts";
 import type {
   AttachmentRef,
   ChatMessageView,
@@ -384,6 +385,22 @@ export function reduceChatEvent(
       return { state, emitted };
     }
 
+    case "synthetic": {
+      if (prev.messages.has(ev.messageID)) return { state: prev, emitted };
+      const result = subagentResultOf(ev.metadata, ev.description);
+      const msg: ChatMessageView = {
+        id: ev.messageID,
+        sessionID: prev.sessionID,
+        role: "system",
+        timestamp: ev.timestamp,
+        text: result ? stripSubagentEnvelope(ev.text) : ev.text,
+        ...(result ? { subagentResult: result } : {})
+      };
+      const state = addMessage(prev, msg);
+      emitted.push({ type: "messageAdded", sessionID: prev.sessionID, message: msg });
+      return { state, emitted };
+    }
+
     case "prompted": {
       if (prev.messages.has(ev.messageID)) return { state: prev, emitted };
       const msg: ChatMessageView = {
@@ -545,12 +562,20 @@ export function reduceChatEvent(
     case "toolCalled": {
       const existing = findPart(prev, ev.assistantMessageID, ev.callID);
       if (!existing) return { state: prev, emitted };
+      const toolName = ev.tool || existing.toolName;
       const part: ChatPart = {
         ...existing,
-        toolName: ev.tool || existing.toolName,
+        toolName,
         toolSummary: summarizeToolInput(ev.input),
         streaming: false
       };
+      const subagent = subagentOf(toolName, ev.input);
+      if (subagent) {
+        const known = existing.subagent?.sessionID;
+        part.subagent = known ? { ...subagent, sessionID: known } : subagent;
+      }
+      const todos = todosOf(toolName, ev.input);
+      if (todos) part.todos = todos;
       const state = setPart(prev, ev.assistantMessageID, part);
       emitted.push({
         type: "partUpdated",
@@ -588,6 +613,9 @@ export function reduceChatEvent(
             ? ev.outputPaths.join("\n")
             : existing.toolDetail
       };
+      if (part.subagent && ev.childSessionID) {
+        part.subagent = { ...part.subagent, sessionID: ev.childSessionID };
+      }
       const state = setPart(prev, ev.assistantMessageID, part);
       emitted.push({
         type: "partUpdated",

@@ -59,6 +59,13 @@ Kontext-Anhänge, Modellwahl und Freigabe von Tool-Permissionen.
   (de)aktivieren, entfernen oder anmelden (`opencode mcp auth`).
   Änderungen landen in der `opencode.json` (Projekt oder global,
   Kommentare bleiben erhalten); der Server übernimmt sie in Sekunden
+- **Agenten & Subagenten** – startet der Agent einen Subagenten,
+  zeigt der Chat eine Karte mit Aufgabe und Live-Status (Kind-Session
+  als Tab öffnen oder stoppen); sein Bericht erscheint als einklappbare
+  Karte. Aufgabenlisten (`todowrite`) erscheinen als Checkliste. Der Tab
+  **Agenten** (Einstellungen-Menü) wechselt den primären Agenten,
+  spricht Subagenten per `@`-Chip an und legt neue Agenten an
+  (`.opencode/agents/` bzw. `~/.config/opencode/agents/`)
 - **Verbindung** – Statusleiste (verbunden / verbindet / getrennt /
   Auth-Fehler), Health-Check per Ping, „Verbindung neu aufbauen“,
   automatische SSE-Reconnects (intern im SDK + außen im Extension Host)

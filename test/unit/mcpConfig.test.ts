@@ -7,6 +7,7 @@ import {
   globalConfigDir,
   isValidMcpName,
   listConfigured,
+  presetEntry,
   removeServer,
   setServerDisabled
 } from "../../src/chat/mcpConfig";
@@ -100,5 +101,46 @@ describe("mcpConfig: Namen und Pfade", () => {
       "/w/p/.opencode/opencode.jsonc"
     ]);
     expect(configCandidates("project")).toEqual([]);
+  });
+});
+
+describe("mcpConfig: Vorlagen", () => {
+  it("Playwright im Projekt: alle Dateien nach .playwright-mcp (cwd + --ignore-roots)", () => {
+    expect(presetEntry("playwright", "project")).toEqual({
+      type: "local",
+      command: [
+        "npx",
+        "-y",
+        "@playwright/mcp@latest",
+        "--headless",
+        "--ignore-roots",
+        "--output-dir",
+        "."
+      ],
+      cwd: ".playwright-mcp"
+    });
+  });
+
+  it("Playwright global: kein cwd (Ordner fehlt in anderen Projekten), nur --output-dir", () => {
+    const e = presetEntry("playwright", "global");
+    expect(e).toEqual({
+      type: "local",
+      command: [
+        "npx",
+        "-y",
+        "@playwright/mcp@latest",
+        "--headless",
+        "--output-dir",
+        ".playwright-mcp"
+      ]
+    });
+  });
+
+  it("andere Vorlagen unverändert, unbekannte → undefined", () => {
+    expect(presetEntry("context7", "project")).toEqual({
+      type: "remote",
+      url: "https://mcp.context7.com/mcp"
+    });
+    expect(presetEntry("gibtsnicht", "project")).toBeUndefined();
   });
 });

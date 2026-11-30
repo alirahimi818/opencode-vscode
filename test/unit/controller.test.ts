@@ -2519,3 +2519,65 @@ describe("ChatController: leere Sessions", () => {
     expect(ids).toEqual(["ses_voll", "ses_new"]);
   });
 });
+
+describe("ChatController: Subagenten", () => {
+  it("Kind-Sessions erscheinen nicht in der Chat-Liste; öffnen/stoppen", async () => {
+    const h = makeHarness();
+    h.list.mockResolvedValue(
+      ok({
+        data: [
+          sessionInfo({ id: "ses_eltern", title: "Eltern", cost: 1 }),
+          sessionInfo({ id: "ses_kind", title: "Kind", cost: 1, parentID: "ses_eltern" })
+        ]
+      })
+    );
+    const c = makeController(h);
+    const wv = makeWebview();
+    c.controller.registerWebview(wv.wv);
+    await connect(c);
+    const sl = wv.last("sessionList");
+    expect(sl && sl.type === "sessionList" ? sl.sessions.map((x) => x.id) : []).toEqual([
+      "ses_eltern"
+    ]);
+    wv.send({ type: "openSubagent", sessionID: "ses_kind" });
+    wv.send({ type: "stopSubagent", sessionID: "ses_kind" });
+    await settle();
+    expect(h.actions.openEditorPanel).toHaveBeenCalledWith("ses_kind");
+    expect(h.interrupt).toHaveBeenCalledWith({ sessionID: "ses_kind" }, expect.anything());
+  });
+});
+
+describe("ChatController: Agenten", () => {
+  it("useAgent wechselt den Agenten der Session (optimistisch, switchAgent)", async () => {
+    const h = makeHarness();
+    h.list.mockResolvedValue(ok({ data: [sessionInfo({ id: "ses_new", agent: "build" })] }));
+    const c = makeController(h);
+    const wv = await sendInConnected(c);
+    c.controller.useAgent("reviewer", wv.wv);
+    await settle();
+    expect(c.controller.currentAgentOf(wv.wv)).toBe("reviewer");
+    expect(h.switchAgent).toHaveBeenCalledWith(
+      { sessionID: "ses_new", agent: "reviewer" },
+      expect.anything()
+    );
+  });
+
+  it("leerer Chat: Agent gilt für die nächste Session; @-Chip geht als agents[] mit", async () => {
+    const h = makeHarness();
+    const c = makeController(h);
+    const wv = makeWebview();
+    c.controller.registerWebview(wv.wv);
+    await connect(c);
+    await c.controller.newSession(wv.wv);
+    await settle();
+    c.controller.useAgent("reviewer", wv.wv);
+    expect(c.controller.currentAgentOf(wv.wv)).toBe("reviewer");
+    wv.send({ type: "attachAgent", name: "explore" });
+    await settle();
+    const att = wv.last("attachments");
+    const chips = att && att.type === "attachments" ? att.attachments : [];
+    await c.controller.send("Analysiere", chips, wv.wv);
+    expect(h.create).toHaveBeenCalledWith(expect.objectContaining({ agent: "reviewer" }));
+    expect(promptBodyOf(h.prompt)).toMatchObject({ agents: [{ name: "explore" }] });
+  });
+});

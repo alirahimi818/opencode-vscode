@@ -1549,6 +1549,13 @@ html[dir="rtl"] .settings-wrap {
   text-align: center;
 }
 
+.empty-logo {
+  width: 48px;
+  height: 48px;
+  margin-bottom: 8px;
+  border-radius: 10px;
+}
+
 .empty-icon {
   margin-bottom: 8px;
   color: var(--vscode-descriptionForeground);
@@ -2519,4 +2526,149 @@ textarea.cm-input {
   .cm-actions {
     flex-wrap: wrap;
   }
+}
+
+/* ---------- Subagenten & Aufgabenliste ---------- */
+
+.subagent-card,
+.subagent-result,
+.todo-card {
+  margin: 6px 0;
+  padding: 7px 9px;
+  border: 1px solid var(--vscode-widget-border, var(--oc-panel-border));
+  border-inline-start: 3px solid var(--vscode-focusBorder);
+  border-radius: var(--oc-radius-sm);
+  background: color-mix(in srgb, var(--vscode-foreground) 3%, transparent);
+  font-size: 12px;
+}
+
+.subagent-card.done,
+.subagent-result.done {
+  border-inline-start-color: var(--oc-ok);
+}
+
+.subagent-card.failed,
+.subagent-result.failed {
+  border-inline-start-color: var(--oc-err);
+}
+
+.subagent-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.subagent-result > summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.subagent-result > summary::-webkit-details-marker {
+  display: none;
+}
+
+.subagent-agent {
+  flex: none;
+  padding: 0 6px;
+  font-size: 10px;
+  font-weight: 600;
+  border-radius: 8px;
+  color: var(--vscode-badge-foreground);
+  background: var(--vscode-badge-background);
+}
+
+.subagent-desc {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.subagent-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.subagent-status {
+  flex: 1;
+  color: var(--vscode-descriptionForeground);
+}
+
+.subagent-card.done .subagent-status {
+  color: var(--oc-ok);
+}
+
+.subagent-card.failed .subagent-status,
+.subagent-error {
+  color: var(--oc-err);
+}
+
+.subagent-open {
+  flex: none;
+  margin-inline-start: auto;
+}
+
+.subagent-body {
+  margin-top: 6px;
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.todo-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.todo-count {
+  margin-inline-start: auto;
+  font-weight: 400;
+  color: var(--vscode-descriptionForeground);
+}
+
+.todo-list {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.todo-item {
+  display: flex;
+  gap: 6px;
+  padding: 1px 0;
+}
+
+.todo-mark {
+  flex: none;
+  width: 1em;
+  text-align: center;
+  color: var(--vscode-descriptionForeground);
+}
+
+.todo-item.completed .todo-text {
+  text-decoration: line-through;
+  color: var(--vscode-descriptionForeground);
+}
+
+.todo-item.completed .todo-mark {
+  color: var(--oc-ok);
+}
+
+.todo-item.in_progress .todo-text {
+  font-weight: 600;
+}
+
+.todo-item.in_progress .todo-mark {
+  color: var(--vscode-focusBorder);
+}
+
+.todo-item.cancelled .todo-text {
+  text-decoration: line-through;
+  opacity: 0.6;
 }

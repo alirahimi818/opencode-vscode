@@ -18,6 +18,8 @@ import * as path from "node:path";
 export interface McpLocalEntry {
   type: "local";
   command: string[];
+  /** Arbeitsverzeichnis; relativ = zum Projektordner (muss existieren). */
+  cwd?: string;
   environment?: Record<string, string>;
 }
 
@@ -45,6 +47,9 @@ export interface McpPreset {
   entry: McpEntry;
 }
 
+/** Ablage für Playwright-Dateien (Screenshots, Snapshots) im Projekt. */
+export const PLAYWRIGHT_DIR = ".playwright-mcp";
+
 export const MCP_PRESETS: readonly McpPreset[] = [
   {
     // Headless: unter WSL/Remote gibt es meist kein Display.
@@ -58,6 +63,30 @@ export const MCP_PRESETS: readonly McpPreset[] = [
     entry: { type: "remote", url: "https://mcp.context7.com/mcp" }
   }
 ];
+
+/**
+ * Konkreter Eintrag einer Vorlage für den Ziel-Scope.
+ *
+ * Playwright (live verifiziert): Dateien mit explizitem Namen landen in der
+ * „Workspace-Root“ – OpenCode meldet per MCP-roots den Projektordner, daher
+ * lagen Screenshots wie `ui-main.png` im Projekt. Projekt-Scope: `cwd`
+ * `.playwright-mcp` (relativ zum Projekt, muss existieren) + `--ignore-roots`
+ * + `--output-dir .` → alle Dateien landen dort. Global gibt es den Ordner
+ * nicht in jedem Projekt (fehlendes `cwd` = Startfehler), daher nur
+ * `--output-dir` für automatisch benannte Dateien.
+ */
+export function presetEntry(id: string, scope: "project" | "global"): McpEntry | undefined {
+  const preset = MCP_PRESETS.find((p) => p.id === id);
+  if (!preset) return undefined;
+  if (id !== "playwright" || preset.entry.type !== "local") return preset.entry;
+  return scope === "project"
+    ? {
+        type: "local",
+        command: [...preset.entry.command, "--ignore-roots", "--output-dir", "."],
+        cwd: PLAYWRIGHT_DIR
+      }
+    : { type: "local", command: [...preset.entry.command, "--output-dir", PLAYWRIGHT_DIR] };
+}
 
 /** Erlaubte Schlüssel für MCP-Server (Pfad-Segment der Server-API). */
 export function isValidMcpName(name: string): boolean {

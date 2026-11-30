@@ -18,4 +18,4 @@ PLAN.md
 AGENTS.md
 opencode.json
 .playwright-mcp/**
-ui-*.png
+*.png

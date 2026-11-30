@@ -16,6 +16,7 @@ import type {
   SessionV2Info
 } from "@opencode-ai/sdk/v2/types";
 import type {
+  AgentView,
   CommandItem,
   SkillItem,
   ModelChoice,
@@ -809,6 +810,20 @@ export class SessionService {
     return toSkillItems(payloadOf<unknown>(res.data), location?.directory);
   }
 
+  /**
+   * Alle sichtbaren Agenten (`GET /api/agent`, inkl. Subagenten) für den
+   * Agenten-Tab. Projekt-Agenten liest der Server aus `.opencode/agents/`
+   * bzw. `.opencode/agent/`, globale aus `~/.config/opencode/agents/`
+   * (live verifiziert, Server 2.3.2) – und lazy wie Skills.
+   */
+  async listAgentViews(location?: { directory: string }): Promise<AgentView[]> {
+    const res = await this.call((signal) =>
+      this.getJson("/api/agent" + locationQuery(location), signal)
+    );
+    this.assertOk(res);
+    return toAgentViews(payloadOf<unknown>(res.data));
+  }
+
   /** Status aller MCP-Server (`GET /api/mcp`, Server 2.3.x). */
   async listMcp(location?: { directory: string }): Promise<McpServerItem[]> {
     const res = await this.call((signal) =>
@@ -834,6 +849,26 @@ export class SessionService {
     const res = await this.call((signal) => this.request("POST", path, undefined, signal));
     this.ensureNoError(res);
   }
+}
+
+/** Rohliste von `/api/agent` → AgentView[] (versteckte Agenten entfallen). */
+export function toAgentViews(raw: unknown): AgentView[] {
+  if (!Array.isArray(raw)) return [];
+  const out: AgentView[] = [];
+  for (const a of raw) {
+    if (!isRecord(a) || typeof a.id !== "string" || a.id.length === 0 || a.hidden === true)
+      continue;
+    const mode = a.mode === "primary" || a.mode === "subagent" || a.mode === "all" ? a.mode : "all";
+    const view: AgentView = {
+      id: a.id,
+      name: typeof a.name === "string" && a.name.length > 0 ? a.name : a.id,
+      mode
+    };
+    const description = typeof a.description === "string" ? a.description.trim() : "";
+    if (description.length > 0) view.description = description;
+    out.push(view);
+  }
+  return out;
 }
 
 /** Status eines MCP-Servers laut `GET /api/mcp`. */

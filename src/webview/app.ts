@@ -18,6 +18,8 @@ import type {
   QuestionCard,
   SessionSummary,
   SkillItem,
+  SubagentResult,
+  TodoItem,
   WebviewToExtension
 } from "../protocol";
 
@@ -154,6 +156,8 @@ export class ChatApp {
    * sobald außerhalb geklickt wird.
    */
   private outsidePointer: ((e: MouseEvent) => void) | null = null;
+  /** Subagent-Karten → zugehöriger Tool-Part (für Status-Updates). */
+  private readonly subagentCards = new WeakMap<HTMLElement, ChatPart>();
   /** Verwaltungs-Modal für Skills und MCP-Server. */
   private catalog: CatalogModal | null = null;
   private headerStatus!: HTMLElement;
@@ -581,6 +585,9 @@ export class ChatApp {
     this.settingsMenu.append(
       item("sparkle", t(this.locale, "tabSkills"), t(this.locale, "settingsSkillsDesc"), () =>
         this.catalog?.open("skills")
+      ),
+      item("chat", t(this.locale, "tabAgents"), t(this.locale, "settingsAgentsDesc"), () =>
+        this.catalog?.open("agents")
       ),
       item("plug", t(this.locale, "tabMcp"), t(this.locale, "settingsMcpDesc"), () =>
         this.catalog?.open("mcp")
@@ -1034,9 +1041,12 @@ export class ChatApp {
   /** Modus-Pill aktualisieren: Label + Titel (Plan zeigt Listen-Icon). */
   private renderModePill(): void {
     const plan = this.isPlanActive();
+    const agent = this.state.agent;
+    // Eigener primärer Agent (nicht build/plan): Name vor dem Modus zeigen.
+    const custom = !plan && agent !== undefined && agent !== "build" ? agent + " · " : "";
     const label = plan
       ? this.modeName("plan")
-      : this.modeName(this.state.permissionMode as ModeMenuItem);
+      : custom + this.modeName(this.state.permissionMode as ModeMenuItem);
     this.modePill.replaceChildren(
       icon(plan ? "list" : "lock", 13),
       el("span", "mode-pill-label", label),
@@ -1427,6 +1437,9 @@ export class ChatApp {
         if (raw.sessionID !== this.key()) break;
         this.state.messages.push(raw.message);
         this.renderMessageEl(raw.message);
+        if (raw.message.subagentResult) {
+          this.refreshSubagentCards(raw.message.subagentResult.childID);
+        }
         this.afterContentChange();
         break;
       case "textDelta":
@@ -2141,6 +2154,16 @@ export class ChatApp {
       const md = el("div", "md");
       md.innerHTML = renderMarkdown(msg.text ?? "");
       body.appendChild(md);
+    } else if (msg.role === "system") {
+      // System-/synthetische Nachricht: Text (früher fälschlich als "…"),
+      // Subagent-Ergebnisse als einklappbare Karte.
+      if (msg.subagentResult) {
+        body.appendChild(this.buildSubagentResult(msg.subagentResult, msg.text ?? ""));
+      } else {
+        const md = el("div", "md");
+        md.innerHTML = renderMarkdown(msg.text ?? "");
+        body.appendChild(md);
+      }
     } else {
       body.appendChild(this.buildAssistantBody(msg));
     }
@@ -2197,6 +2220,8 @@ export class ChatApp {
         return det;
       }
       case "tool":
+        if (part.subagent) return this.buildSubagentCard(part);
+        if (part.todos) return this.buildTodoPart(part.todos);
         return this.buildToolPart(part);
       case "shell":
         return this.buildShellPart(part);
@@ -2226,6 +2251,147 @@ export class ChatApp {
     return det;
   }
 
+  /** Ergebnis eines Subagenten zu einer Kind-Session (falls schon da). */
+  private subagentResultFor(childID: string): SubagentResult | undefined {
+    for (const m of this.state.messages) {
+      if (m.subagentResult?.childID === childID) return m.subagentResult;
+    }
+    return undefined;
+  }
+
+  /** Karte für einen gestarteten Subagenten (Agent, Aufgabe, Status, Aktionen). */
+  private buildSubagentCard(part: ChatPart): HTMLElement {
+    const card = el("div", "subagent-card");
+    this.subagentCards.set(card, part);
+    this.fillSubagentCard(card, part);
+    return card;
+  }
+
+  private fillSubagentCard(card: HTMLElement, part: ChatPart): void {
+    const L = this.locale;
+    const sa = part.subagent;
+    if (!sa) return;
+    const result = sa.sessionID ? this.subagentResultFor(sa.sessionID) : undefined;
+    const state =
+      part.toolStatus === "failed"
+        ? "failed"
+        : result
+          ? result.state === "completed"
+            ? "done"
+            : "failed"
+          : "running";
+    card.className = "subagent-card " + state;
+    card.dataset.child = sa.sessionID ?? "";
+    const head = el("div", "subagent-head");
+    head.appendChild(
+      state === "running" ? el("span", "spin") : icon(state === "done" ? "check" : "alert", 13)
+    );
+    head.appendChild(el("span", "subagent-agent", sa.agent));
+    head.appendChild(el("span", "subagent-desc", sa.description || t(L, "subagentLabel")));
+    const status = el(
+      "span",
+      "subagent-status",
+      t(
+        L,
+        state === "running"
+          ? "subagentRunning"
+          : state === "done"
+            ? "subagentDone"
+            : "subagentFailed"
+      )
+    );
+    const actions = el("div", "subagent-actions");
+    actions.appendChild(status);
+    const child = sa.sessionID;
+    if (child) {
+      const open = el("button", "cm-btn", t(L, "subagentOpen"));
+      open.type = "button";
+      open.addEventListener("click", () => this.post({ type: "openSubagent", sessionID: child }));
+      actions.appendChild(open);
+      if (state === "running") {
+        const stop = el("button", "cm-btn ghost", t(L, "subagentStop"));
+        stop.type = "button";
+        stop.addEventListener("click", () => this.post({ type: "stopSubagent", sessionID: child }));
+        actions.appendChild(stop);
+      }
+    }
+    if (part.toolError) actions.appendChild(el("span", "subagent-error", part.toolError));
+    card.replaceChildren(head, actions);
+  }
+
+  /** Nach einem Subagent-Ergebnis die zugehörigen Karten aktualisieren. */
+  private refreshSubagentCards(childID: string): void {
+    for (const card of Array.from(
+      this.messagesEl.querySelectorAll<HTMLElement>(".subagent-card")
+    )) {
+      if (card.dataset.child !== childID) continue;
+      const part = this.subagentCards.get(card);
+      if (part) this.fillSubagentCard(card, part);
+    }
+  }
+
+  /** Einklappbare Ergebnis-Karte eines Subagenten. */
+  private buildSubagentResult(result: SubagentResult, text: string): HTMLElement {
+    const L = this.locale;
+    const ok = result.state === "completed";
+    const det = el("details", "subagent-result " + (ok ? "done" : "failed"));
+    const summary = el("summary", "subagent-head");
+    summary.appendChild(icon(ok ? "check" : "alert", 13));
+    summary.appendChild(el("span", "subagent-agent", result.agent ?? "subagent"));
+    summary.appendChild(
+      el(
+        "span",
+        "subagent-desc",
+        result.description || t(L, ok ? "subagentDone" : "subagentFailed")
+      )
+    );
+    const open = el("button", "cm-btn ghost subagent-open", t(L, "subagentOpen"));
+    open.type = "button";
+    open.addEventListener("click", (e) => {
+      e.preventDefault();
+      this.post({ type: "openSubagent", sessionID: result.childID });
+    });
+    summary.appendChild(open);
+    det.appendChild(summary);
+    const md = el("div", "md subagent-body");
+    md.innerHTML = renderMarkdown(text);
+    det.appendChild(md);
+    return det;
+  }
+
+  /** Aufgabenliste des Agenten (todowrite) als Checkliste. */
+  private buildTodoPart(todos: TodoItem[]): HTMLElement {
+    const L = this.locale;
+    const box = el("div", "todo-card");
+    const done = todos.filter((x) => x.status === "completed").length;
+    const head = el("div", "todo-head");
+    head.appendChild(icon("list", 13));
+    head.appendChild(el("span", "todo-title", t(L, "todoTitle")));
+    head.appendChild(el("span", "todo-count", `${done}/${todos.length}`));
+    box.appendChild(head);
+    const list = el("ul", "todo-list");
+    for (const item of todos) {
+      const li = el("li", "todo-item " + item.status.replace(/[^a-z_]/g, ""));
+      li.appendChild(
+        el(
+          "span",
+          "todo-mark",
+          item.status === "completed"
+            ? "✓"
+            : item.status === "in_progress"
+              ? "◐"
+              : item.status === "cancelled"
+                ? "✕"
+                : "○"
+        )
+      );
+      li.appendChild(el("span", "todo-text", item.content));
+      list.appendChild(li);
+    }
+    box.appendChild(list);
+    return box;
+  }
+
   private buildShellPart(part: ChatPart): HTMLElement {
     const det = el("details", "tool shell");
     const running = part.streaming === true && !part.output;
@@ -2241,9 +2407,22 @@ export class ChatApp {
 
   private buildEmptyState(): HTMLElement {
     const box = el("div", "empty-state");
-    const mark = icon("chat", 30);
-    mark.classList.add("empty-icon");
-    box.appendChild(mark);
+    // Farbiges Logo (von der Extension als data-logo übergeben), sonst
+    // das einfarbige Chat-Symbol.
+    const logo = document.documentElement.dataset.logo;
+    if (logo) {
+      const img = document.createElement("img");
+      img.className = "empty-logo";
+      img.src = logo;
+      img.alt = "";
+      img.width = 48;
+      img.height = 48;
+      box.appendChild(img);
+    } else {
+      const mark = icon("chat", 30);
+      mark.classList.add("empty-icon");
+      box.appendChild(mark);
+    }
     box.appendChild(el("div", "empty-title", "OpenCode Chat"));
     box.appendChild(el("div", "empty-sub", t(this.locale, "emptyHint")));
     const list = el("div", "empty-suggestions");
@@ -2583,7 +2762,9 @@ export class ChatApp {
                 ? "image"
                 : a.kind === "skill"
                   ? "sparkle"
-                  : "folder",
+                  : a.kind === "agent"
+                    ? "chat"
+                    : "folder",
           12
         )
       );

@@ -199,9 +199,9 @@ it("Einstellungen-Menü: Zahnrad öffnet, Eintrag schickt die Nachricht", async 
   gear.click();
   const before = posts.length;
   const items = Array.from(menu.querySelectorAll<HTMLElement>(".settings-item"));
-  // Skills, MCP-Server, dann die Server-Einträge.
-  expect(items.length).toBe(5);
-  items[2]!.click();
+  // Skills, Agenten, MCP-Server, dann die Server-Einträge.
+  expect(items.length).toBe(6);
+  items[3]!.click();
   expect(menu.hidden).toBe(true);
   expect(posts.slice(before).some((p) => (p as { type?: string })?.type === "restartServer")).toBe(
     true
@@ -680,7 +680,7 @@ it("Verwaltungs-Modal: MCP-Tab mit Status, Aktionen und Hinzufügen", async () =
   // Einstellungen → "MCP servers" öffnet das Modal im MCP-Tab und fordert Daten an.
   posts.length = 0;
   click(app.querySelector(".settings-wrap > button"));
-  click(Array.from(app.querySelectorAll(".settings-item"))[1]);
+  click(Array.from(app.querySelectorAll(".settings-item"))[2]);
   expect(overlay.hidden).toBe(false);
   expect(posts).toContainEqual({ type: "openCatalog", what: "mcp" });
   expect(overlay.querySelector(".cm-banner")?.textContent).toContain("Loading");
@@ -842,6 +842,213 @@ it("Verwaltungs-Modal: Skills-Tab – suchen, verwenden, anlegen", async () => {
     }
   });
   expect(overlay.hidden).toBe(true);
+});
+
+it("Subagent-Karte, Ergebnis-Karte, Aufgabenliste und System-Text", async () => {
+  const CHILD = "ses_child1";
+  const app = document.querySelector(".chat-app")!;
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: {
+        type: "chatState",
+        sessionID: "ses_p",
+        busy: false,
+        attachments: [],
+        permissions: [],
+        questions: [],
+        model: null,
+        models: [],
+        permissionMode: "ask",
+        messages: [
+          {
+            id: "a1",
+            sessionID: "ses_p",
+            role: "assistant",
+            timestamp: 1,
+            parts: [
+              {
+                id: "t1",
+                kind: "tool",
+                toolName: "subagent",
+                toolStatus: "success",
+                subagent: { agent: "explore", description: "Logs prüfen", sessionID: CHILD }
+              },
+              {
+                id: "t2",
+                kind: "tool",
+                toolName: "todowrite",
+                toolStatus: "success",
+                todos: [
+                  { content: "Tests", status: "completed" },
+                  { content: "Lint", status: "in_progress" }
+                ]
+              }
+            ]
+          },
+          { id: "y0", sessionID: "ses_p", role: "system", timestamp: 2, text: "Hinweis-Text" }
+        ]
+      }
+    })
+  );
+  await new Promise((r) => setTimeout(r, 10));
+  const card = app.querySelector<HTMLElement>(".subagent-card")!;
+  expect(card.classList.contains("running")).toBe(true);
+  expect(card.querySelector(".subagent-agent")?.textContent).toBe("explore");
+  expect(card.querySelector(".subagent-desc")?.textContent).toBe("Logs prüfen");
+  const btn = (root: Element, text: string): HTMLButtonElement =>
+    Array.from(root.querySelectorAll<HTMLButtonElement>("button")).find(
+      (b) => b.textContent === text
+    )!;
+  posts.length = 0;
+  btn(card, "Stop").click();
+  btn(card, "Open").click();
+  expect(posts).toEqual([
+    { type: "stopSubagent", sessionID: CHILD },
+    { type: "openSubagent", sessionID: CHILD }
+  ]);
+  // Aufgabenliste
+  const todo = app.querySelector(".todo-card")!;
+  expect(todo.querySelector(".todo-count")?.textContent).toBe("1/2");
+  expect(todo.querySelectorAll(".todo-item.completed").length).toBe(1);
+  // System-Nachricht zeigt ihren Text (früher nur "…").
+  expect(app.querySelector('[data-id="y0"] .md')?.textContent).toContain("Hinweis-Text");
+
+  // Ergebnis trifft ein → Karte "fertig", ohne Stop; Ergebnis-Karte erscheint.
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: {
+        type: "messageAdded",
+        sessionID: "ses_p",
+        message: {
+          id: "y1",
+          sessionID: "ses_p",
+          role: "system",
+          timestamp: 3,
+          text: "## Ergebnis\nalles gut",
+          subagentResult: { childID: CHILD, agent: "Explore", state: "completed" }
+        }
+      }
+    })
+  );
+  await new Promise((r) => setTimeout(r, 10));
+  const updated = app.querySelector<HTMLElement>(".subagent-card")!;
+  expect(updated.classList.contains("done")).toBe(true);
+  expect(Array.from(updated.querySelectorAll("button")).map((b) => b.textContent)).toEqual([
+    "Open"
+  ]);
+  const result = app.querySelector(".subagent-result")!;
+  expect(result.querySelector(".subagent-body h2")?.textContent).toBe("Ergebnis");
+});
+
+it("Verwaltungs-Modal: Agenten-Tab – verwenden, ansprechen, anlegen", async () => {
+  const app = document.querySelector(".chat-app")!;
+  const overlay = document.querySelector(".cm-overlay") as HTMLElement;
+  const click = (node: Element | null | undefined): void => {
+    node!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+  };
+  const byText = (root: Element, text: string): HTMLButtonElement | undefined =>
+    Array.from(root.querySelectorAll<HTMLButtonElement>("button.cm-btn")).find(
+      (b) => b.textContent === text
+    );
+  posts.length = 0;
+  click(app.querySelector(".settings-wrap > button"));
+  click(Array.from(app.querySelectorAll(".settings-item"))[1]);
+  expect(posts).toContainEqual({ type: "openCatalog", what: "agents" });
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: {
+        type: "catalog",
+        data: {
+          what: "agents",
+          hasWorkspace: true,
+          currentAgent: "build",
+          agents: [
+            { id: "build", name: "Build", mode: "primary", description: "Default" },
+            { id: "reviewer", name: "reviewer", mode: "primary", scope: "project" },
+            { id: "explore", name: "Explore", mode: "subagent", description: "Codebase" }
+          ]
+        }
+      }
+    })
+  );
+  await new Promise((r) => setTimeout(r, 0));
+  const rows = Array.from(overlay.querySelectorAll(".cm-row"));
+  expect(rows.map((r) => r.querySelector(".cm-name")?.textContent)).toEqual([
+    "build",
+    "reviewer",
+    "explore"
+  ]);
+  // Aktiver Agent: Badge, kein "Use"; eigene Datei: Öffnen-Button.
+  expect(rows[0]!.querySelector(".cm-badge-active")).not.toBeNull();
+  expect(byText(rows[0]!, "Use")).toBeUndefined();
+  expect(rows[1]!.querySelector('button[aria-label="Open agent file"]')).not.toBeNull();
+  // Subagent ansprechen → @-Chip, Modal zu.
+  posts.length = 0;
+  click(byText(rows[2]!, "@ Mention"));
+  expect(posts).toContainEqual({ type: "attachAgent", name: "explore" });
+  expect(overlay.hidden).toBe(true);
+  // Primären Agenten verwenden.
+  click(app.querySelector(".settings-wrap > button"));
+  click(Array.from(app.querySelectorAll(".settings-item"))[1]);
+  posts.length = 0;
+  click(byText(overlay.querySelectorAll(".cm-row")[1]!, "Use"));
+  expect(posts).toContainEqual({
+    type: "catalogAction",
+    action: { kind: "useAgent", id: "reviewer" }
+  });
+  // Anlegen (Datei).
+  click(app.querySelector(".settings-wrap > button"));
+  click(Array.from(app.querySelectorAll(".settings-item"))[1]);
+  click(byText(overlay, "New agent"));
+  overlay.querySelector<HTMLInputElement>('[data-cm="agent-name"]')!.value = "tester";
+  overlay.querySelector<HTMLInputElement>('[data-cm="agent-desc"]')!.value = "Schreibt Tests";
+  overlay.querySelector<HTMLTextAreaElement>('[data-cm="agent-prompt"]')!.value = "Du testest.";
+  posts.length = 0;
+  click(byText(overlay, "Create file"));
+  expect(posts).toContainEqual({
+    type: "catalogAction",
+    action: {
+      kind: "createAgent",
+      name: "tester",
+      description: "Schreibt Tests",
+      mode: "subagent",
+      prompt: "Du testest.",
+      scope: "project",
+      how: "template"
+    }
+  });
+  overlay
+    .querySelector(".cm-dialog")!
+    .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+});
+
+it("Startbildschirm zeigt das farbige Logo (data-logo), sonst das Chat-Symbol", async () => {
+  vi.resetModules();
+  document.documentElement.setAttribute("data-locale", "en");
+  document.documentElement.setAttribute("data-logo", "https://file.test/media/icon.png");
+  document.getElementById("root")?.replaceChildren();
+  await import("../../src/webview/webview");
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: {
+        type: "chatState",
+        sessionID: "",
+        messages: [],
+        busy: false,
+        attachments: [],
+        permissions: [],
+        questions: [],
+        model: null,
+        models: [],
+        permissionMode: "ask"
+      }
+    })
+  );
+  await new Promise((r) => setTimeout(r, 10));
+  const logo = document.querySelector<HTMLImageElement>(".empty-state .empty-logo");
+  expect(logo?.getAttribute("src")).toBe("https://file.test/media/icon.png");
+  expect(document.querySelector(".empty-state .empty-icon")).toBeNull();
+  document.documentElement.removeAttribute("data-logo");
 });
 
 it("ungültige Nachrichten von der Extension werden ignoriert (kein Absturz)", async () => {

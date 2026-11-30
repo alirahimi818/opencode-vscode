@@ -5,6 +5,7 @@
  * beide stets dieselben Werte zeigen (vscode-frei, wie i18n).
  */
 import type { ChatMessageView, ChatUsage, ModelChoice, ModelRef } from "./protocol";
+import { parseModelRef } from "./modelref";
 
 /**
  * Der aktive Kontext entspricht den Input-Tokens der letzten
@@ -32,9 +33,20 @@ export function usageFor(
     if (m.tokens) sessionTokens += m.tokens.input + m.tokens.output + m.tokens.reasoning;
     sessionCost += m.cost ?? 0;
   }
-  const choice = modelRef
-    ? models.find((c) => c.ref.id === modelRef.id && c.ref.providerID === modelRef.providerID)
-    : undefined;
+  const find = (
+    ref: { id: string; providerID: string } | null | undefined
+  ): ModelChoice | undefined =>
+    ref
+      ? models.find((c) => c.ref.id === ref.id && c.ref.providerID === ref.providerID)
+      : undefined;
+  // Ohne explizite Modellwahl (Server-Standard) bzw. bei unbekanntem Modell:
+  // das Modell der letzten Assistant-Nachricht nehmen – sonst bliebe das
+  // Kontextfenster "unbekannt", obwohl die Session ihr Modell kennt.
+  let choice = find(modelRef);
+  for (let i = messages.length - 1; !choice && i >= 0; i--) {
+    const m = messages[i];
+    if (m && m.role === "assistant" && m.model) choice = find(parseModelRef(m.model));
+  }
   return {
     contextUsed,
     contextTotal: choice?.context,

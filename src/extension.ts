@@ -15,7 +15,7 @@ import { LocalTitleStore } from "./chat/sessions";
 import { resolveLocale, t, type Locale } from "./i18n";
 import { ChatController, type ChatControllerActions, type WebviewLike } from "./chatController";
 import { runCatalogAction, sendCatalog, type CatalogDeps } from "./catalogUi";
-import type { CatalogAction } from "./protocol";
+import type { CatalogAction, CatalogTab } from "./protocol";
 import { DiagnosticLog } from "./diagnostics";
 import { buildAuthHeader, buildClient } from "./server/client";
 import {
@@ -94,7 +94,7 @@ export function activate(context: vscode.ExtensionContext): void {
   }
 
   /** Befehlspalette: Seitenleiste zeigen und dort das Modal öffnen. */
-  function showCatalog(what: "skills" | "mcp"): void {
+  function showCatalog(what: CatalogTab): void {
     void vscode.commands.executeCommand("workbench.view.extension.opencodeChat");
     controller.showCatalog(what);
   }
@@ -763,7 +763,10 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
   public resolveWebviewView(webviewView: vscode.WebviewView): void {
     webviewView.webview.options = {
       enableScripts: true,
-      localResourceRoots: [vscode.Uri.joinPath(this.context.extensionUri, "dist")]
+      localResourceRoots: [
+        vscode.Uri.joinPath(this.context.extensionUri, "dist"),
+        vscode.Uri.joinPath(this.context.extensionUri, "media")
+      ]
     };
     webviewView.webview.html = webviewHtml(
       webviewView.webview,
@@ -879,14 +882,18 @@ class ChatEditorProvider implements vscode.CustomEditorProvider {
 
   public resolveCustomEditor(document: ChatCustomDocument, panel: vscode.WebviewPanel): void {
     const sessionID = sessionFromChatTab(document.uri);
-    panel.iconPath = vscode.Uri.joinPath(this.context.extensionUri, "media", "chat-icon.svg");
+    // Farbiges Logo als Tab-Icon (Editor-Tabs zeigen Bilder unverändert).
+    panel.iconPath = vscode.Uri.joinPath(this.context.extensionUri, "media", "icon.png");
     panel.title =
       sessionID === null
         ? t(this.locale, "newChatTabTitle")
         : (this.sessionTitles.get(sessionID) ?? "OpenCode Chat");
     panel.webview.options = {
       enableScripts: true,
-      localResourceRoots: [vscode.Uri.joinPath(this.context.extensionUri, "dist")]
+      localResourceRoots: [
+        vscode.Uri.joinPath(this.context.extensionUri, "dist"),
+        vscode.Uri.joinPath(this.context.extensionUri, "media")
+      ]
     };
     panel.webview.html = webviewHtml(panel.webview, this.context.extensionUri, this.locale);
     this.editorPanels.set(panel.webview, panel);
@@ -936,6 +943,8 @@ function webviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri, locale: 
   const nonce = randomBytes(16).toString("hex");
   const scriptUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, "dist", "webview.js"));
   const styleUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, "dist", "webview.css"));
+  // Farbiges Logo für den Startbildschirm des Chats (img-src erlaubt cspSource).
+  const logoUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, "media", "icon.png"));
   const csp =
     "default-src 'none'; " +
     `img-src ${webview.cspSource} data:; ` +
@@ -952,7 +961,7 @@ function webviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri, locale: 
   const uiLanguage = vscode.env.language || "en";
   const dirAttribute = configured === "ltr" || configured === "rtl" ? ` dir="${configured}"` : "";
   return `<!DOCTYPE html>
-<html lang="${locale === "de" ? "de" : "en"}" data-locale="${locale}" data-ui-language="${uiLanguage}"${dirAttribute}>
+<html lang="${locale === "de" ? "de" : "en"}" data-locale="${locale}" data-ui-language="${uiLanguage}" data-logo="${logoUri}"${dirAttribute}>
 <head>
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="${csp}" />
@@ -979,7 +988,7 @@ function createActions(
   requestPasswordChange?: () => void | Promise<void>,
   globalState?: vscode.Memento,
   catalog?: {
-    open: (what: "skills" | "mcp", target?: WebviewLike) => Promise<void>;
+    open: (what: CatalogTab, target?: WebviewLike) => Promise<void>;
     action: (action: CatalogAction, target?: WebviewLike) => Promise<void>;
   }
 ): ChatControllerActions {

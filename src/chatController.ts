@@ -11,7 +11,9 @@ import type { V2Event } from "@opencode-ai/sdk/v2/types";
 import type { OpencodeClient } from "@opencode-ai/sdk/v2/client";
 import type {
   AttachmentRef,
+  AgentView,
   CatalogAction,
+  CatalogTab,
   CatalogData,
   CommandItem,
   SkillItem,
@@ -100,7 +102,7 @@ export interface ChatControllerActions {
    * Optional: Daten für das Verwaltungs-Modal (Skills bzw. MCP) laden und
    * per postCatalog an das auslösende Webview schicken.
    */
-  openCatalog?(what: "skills" | "mcp", target?: WebviewLike): void | Promise<void>;
+  openCatalog?(what: CatalogTab, target?: WebviewLike): void | Promise<void>;
   /** Optional: eine Aktion aus dem Verwaltungs-Modal ausführen. */
   catalogAction?(action: CatalogAction, target?: WebviewLike): void | Promise<void>;
 }
@@ -331,6 +333,8 @@ export class ChatController {
    * Plan-Agenten erzeugt (session.create mit agent).
    */
   private readonly pendingPlanWebviews = new Set<WebviewLike>();
+  /** Leerer Chat: gewählter (nicht-Plan-)Agent für die nächste Session. */
+  private readonly pendingAgents = new Map<WebviewLike, string>();
   /**
    * Permission-Modus, der in einem leeren Chat gewählt wurde: gilt für
    * die nächste von diesem Webview erstellte Session (vorher wurde die
@@ -342,7 +346,7 @@ export class ChatController {
   /** Skills des Servers (Slash-Menü + Skill-Verwaltung). */
   private skills: SkillItem[] = [];
   /** Modal-Öffnung, die auf das "ready" der Seitenleiste wartet. */
-  private pendingCatalog: "skills" | "mcp" | null = null;
+  private pendingCatalog: CatalogTab | null = null;
   private readonly attachments = new Map<string, AttachmentRef[]>();
   /**
    * Editor-Kontext der Extension (aktive Datei + aktuelle Auswahl):
@@ -628,6 +632,7 @@ export class ChatController {
         this.webviews.delete(wv);
         this.webviewSessions.delete(wv);
         this.pendingPlanWebviews.delete(wv);
+        this.pendingAgents.delete(wv);
         this.pendingModes.delete(wv);
         if (this.panelWebview === wv) this.panelWebview = null;
       }
@@ -678,6 +683,7 @@ export class ChatController {
     // Eine echte Bindung hebt die gemerkten Wahlen für den leeren Chat auf.
     if (sessionID !== null) {
       this.pendingPlanWebviews.delete(wv);
+      this.pendingAgents.delete(wv);
       this.pendingModes.delete(wv);
     }
     try {
@@ -804,8 +810,54 @@ export class ChatController {
    */
   private agentOf(sessionID: string | null, target?: WebviewLike): string | undefined {
     if (sessionID) return this.sessionList.find((s) => s.id === sessionID)?.agent;
-    if (target && this.pendingPlanWebviews.has(target)) return "plan";
-    return undefined;
+    return this.pendingAgentFor(target);
+  }
+
+  /** Im leeren Chat gemerkter Agent (Plan hat Vorrang). */
+  private pendingAgentFor(target?: WebviewLike): string | undefined {
+    if (target === undefined) return undefined;
+    if (this.pendingPlanWebviews.has(target)) return "plan";
+    return this.pendingAgents.get(target);
+  }
+
+  /**
+   * Wechselt den Agenten der Session des Webviews (Agenten-Tab im Modal).
+   * Plan läuft über enterPlan (Rückkehr-Agent); im leeren Chat gilt die
+   * Wahl für die nächste Session. Optimistisch wie enterPlan.
+   */
+  useAgent(agent: string, target?: WebviewLike): void {
+    if (agent === "plan") {
+      this.enterPlan(target);
+      return;
+    }
+    const s = this.sessions;
+    if (!s) return;
+    if (target !== undefined && this.webviewSessions.get(target) === null) {
+      this.pendingPlanWebviews.delete(target);
+      if (agent === "build") this.pendingAgents.delete(target);
+      else this.pendingAgents.set(target, agent);
+      this.postTo(target, this.chatStateFor(null, target));
+      this.logLine(`Agent gemerkt (leerer Chat): ${agent}`);
+      return;
+    }
+    const id = this.sessionOf(target);
+    if (!id) return;
+    const previous = this.agentOf(id) ?? "build";
+    if (previous === agent) return;
+    this.planReturnAgents.delete(id);
+    this.setSessionAgent(id, agent);
+    void s.switchAgent(id, agent).catch((err) => {
+      this.setSessionAgent(id, previous);
+      this.logLine(`Agentenwechsel fehlgeschlagen (${id} -> ${agent}): ${describeCause(err)}`);
+      this.notifyError(err);
+    });
+  }
+
+  /** Alle sichtbaren Agenten des Servers (Agenten-Tab). */
+  async listAgentViews(): Promise<AgentView[]> {
+    const s = this.sessions;
+    if (!s) return [];
+    return s.listAgentViews(this.catalogLocation());
   }
 
   /** Sendet jedem Webview den chatState seiner eigenen Session. */
@@ -1356,6 +1408,8 @@ export class ChatController {
         )
       );
       list = infos
+        // Kind-Sessions (Subagenten) erscheinen als Karte im Eltern-Chat.
+        .filter((info) => typeof info.parentID !== "string" || inUse.has(info.id))
         .filter(
           (info) =>
             !isEmptySession(info) ||
@@ -1542,8 +1596,8 @@ export class ChatController {
         const info = await s.createSession(
           this.effectiveModelRef() ?? undefined,
           ws ? { directory: ws.path } : undefined,
-          // Leerer Chat mit Plan-Wahl: Session direkt auf dem Plan-Agenten.
-          target !== undefined && this.pendingPlanWebviews.has(target) ? "plan" : undefined
+          // Leerer Chat mit Agenten-Wahl (Plan oder anderer): Session direkt darauf.
+          this.pendingAgentFor(target)
         );
         sessionID = info.id;
         this.logLine(`Session erstellt: ${sessionID}`);
@@ -1627,8 +1681,8 @@ export class ChatController {
         const info = await s.createSession(
           this.effectiveModelRef() ?? undefined,
           ws ? { directory: ws.path } : undefined,
-          // Leerer Chat mit Plan-Wahl: Session direkt auf dem Plan-Agenten.
-          target !== undefined && this.pendingPlanWebviews.has(target) ? "plan" : undefined
+          // Leerer Chat mit Agenten-Wahl (Plan oder anderer): Session direkt darauf.
+          this.pendingAgentFor(target)
         );
         sessionID = info.id;
         this.logLine(`Session erstellt: ${sessionID}`);
@@ -1895,6 +1949,18 @@ export class ChatController {
     );
   }
 
+  /** Bricht einen laufenden Subagenten (Kind-Session) ab. */
+  async stopSubagent(sessionID: string): Promise<void> {
+    const s = this.sessions;
+    if (!s) return;
+    try {
+      await s.interrupt(sessionID);
+      this.logLine(`Subagent ${sessionID} abgebrochen`);
+    } catch (err) {
+      this.notifyError(err);
+    }
+  }
+
   /** Schickt Daten an das Verwaltungs-Modal des Webviews (Default: Seitenleiste). */
   postCatalog(data: CatalogData, target?: WebviewLike): void {
     const wv = target ?? this.panelWebview;
@@ -1905,12 +1971,28 @@ export class ChatController {
    * Öffnet das Verwaltungs-Modal in der Seitenleiste (Befehlspalette).
    * Ist sie noch nicht geladen, folgt das Öffnen nach ihrem "ready".
    */
-  showCatalog(what: "skills" | "mcp"): void {
+  showCatalog(what: CatalogTab): void {
     if (this.panelWebview) {
       this.postTo(this.panelWebview, { type: "showCatalog", what });
       return;
     }
     this.pendingCatalog = what;
+  }
+
+  /**
+   * Hängt einen Agenten-Chip an (Subagent ansprechen); er geht mit der
+   * nächsten Nachricht als `agents: [{ name }]` an den Server.
+   */
+  attachAgent(name: string, target?: WebviewLike): void {
+    this.addChips(
+      [{ id: `agent:${name}`, kind: "agent", label: "@" + name, agentName: name }],
+      target ?? this.panelWebview ?? undefined
+    );
+  }
+
+  /** Agent der Session des Webviews (bzw. im leeren Chat gemerkt). */
+  currentAgentOf(target?: WebviewLike): string | undefined {
+    return this.agentOf(this.sessionOf(target), target);
   }
 
   /** Setzt den Text des Eingabefelds (z. B. vorbereiteter Skill-Prompt). */
@@ -2215,6 +2297,11 @@ export class ChatController {
     if (this.pendingPlanWebviews.delete(target)) {
       this.logLine(`Session ${sessionID} startet auf dem Plan-Agenten`);
     }
+    const agent = this.pendingAgents.get(target);
+    if (agent !== undefined) {
+      this.pendingAgents.delete(target);
+      this.logLine(`Session ${sessionID} startet auf dem Agenten ${agent}`);
+    }
     const mode = this.pendingModes.get(target);
     if (mode) {
       this.permissionModes.set(sessionID, mode);
@@ -2387,11 +2474,21 @@ export class ChatController {
       case "attachSkill":
         this.attachSkill(msg.skillID, target);
         return;
+      case "attachAgent":
+        this.attachAgent(msg.name, target);
+        return;
       case "openCatalog":
         this.safeRun(() => this.actions.openCatalog?.(msg.what, target));
         return;
       case "catalogAction":
         this.safeRun(() => this.actions.catalogAction?.(msg.action, target));
+        return;
+      case "openSubagent":
+        // Kind-Session als eigener Editor-Tab (live mitlesen, nachfragen).
+        this.actions.openEditorPanel?.(msg.sessionID);
+        return;
+      case "stopSubagent":
+        await this.stopSubagent(msg.sessionID);
         return;
       case "approvePermission":
         await this.approvePermission(msg.sessionID, msg.requestID, msg.reply);

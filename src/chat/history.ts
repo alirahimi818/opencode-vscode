@@ -9,6 +9,13 @@ import { formatModelRef } from "../modelref";
 import { type Locale } from "../i18n";
 import { contentText, truncateText } from "./chatEvent";
 import { filesToAttachments, summarizeToolInput } from "./chatState";
+import {
+  childSessionOf,
+  stripSubagentEnvelope,
+  subagentOf,
+  subagentResultOf,
+  todosOf
+} from "./agentParts";
 
 export function messagesToViews(
   sessionID: string,
@@ -33,9 +40,25 @@ export function messagesToViews(
         out.push(assistantToView(sessionID, m, locale));
         break;
       }
-      case "system":
-      case "synthetic": {
+      case "system": {
         out.push({ id: m.id, sessionID, role: "system", timestamp: m.time.created, text: m.text });
+        break;
+      }
+      case "synthetic": {
+        // Subagent-Ergebnisse tragen metadata.source = "subagent" (eigene Karte).
+        const extra = m as { metadata?: unknown; description?: unknown };
+        const result = subagentResultOf(
+          extra.metadata,
+          typeof extra.description === "string" ? extra.description : undefined
+        );
+        out.push({
+          id: m.id,
+          sessionID,
+          role: "system",
+          timestamp: m.time.created,
+          text: result ? stripSubagentEnvelope(m.text) : m.text,
+          ...(result ? { subagentResult: result } : {})
+        });
         break;
       }
       case "shell": {
@@ -102,6 +125,17 @@ function partToView(part: AssistantContentPart, locale: Locale = "de"): ChatPart
 
 function toolToView(part: SessionMessageAssistantTool, locale: Locale = "de"): ChatPart {
   const base: ChatPart = { id: part.id, kind: "tool", toolName: part.name };
+  const input: unknown = (part.state as { input?: unknown }).input;
+  const subagent = subagentOf(part.name, input);
+  if (subagent) {
+    const st = part.state as { metadata?: unknown; content?: unknown };
+    const text = Array.isArray(st.content) ? JSON.stringify(st.content) : undefined;
+    const child = childSessionOf(st.metadata, text);
+    if (child) subagent.sessionID = child;
+    base.subagent = subagent;
+  }
+  const todos = todosOf(part.name, input);
+  if (todos) base.todos = todos;
   switch (part.state.status) {
     case "pending":
       return { ...base, toolStatus: "running", toolDetail: truncateText(part.state.input, 2000) };

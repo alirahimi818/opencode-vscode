@@ -3,7 +3,7 @@
   "displayName": "OpenCode Local Chat",
   "icon": "media/icon.png",
   "description": "Chat interface for a local OpenCode server (opencode serve) with streaming, sessions, context attachments and permission approval.",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "publisher": "twos",
   "license": "MIT",
   "repository": {
@@ -71,8 +71,8 @@
         "command": "opencodeChat.open",
         "title": "%cmdOpen%",
         "icon": {
-          "light": "media/chat-icon-light.svg",
-          "dark": "media/chat-icon-dark.svg"
+          "light": "media/icon.png",
+          "dark": "media/icon.png"
         }
       },
       {

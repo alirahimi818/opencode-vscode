@@ -27,6 +27,11 @@ export interface WirePromptInput extends Omit<PromptInput, "files"> {
    * 1.19.6 kennt das Feld nicht.
    */
   skills?: { id: string }[];
+  /**
+   * Explizit angesprochene Agenten (`PromptInput.AgentAttachment`): der
+   * Haupt-Agent soll den Subagenten nutzen.
+   */
+  agents?: { name: string }[];
 }
 
 /**
@@ -40,7 +45,12 @@ export function toPromptInput(text: string, attachments: AttachmentRef[]): WireP
   const files: NonNullable<WirePromptInput["files"]> = [];
   const workspaces: string[] = [];
   const skills: string[] = [];
+  const agents: string[] = [];
   for (const a of attachments) {
+    if (a.kind === "agent") {
+      if (a.agentName && !agents.includes(a.agentName)) agents.push(a.agentName);
+      continue;
+    }
     if (a.kind === "skill") {
       if (a.skillID && !skills.includes(a.skillID)) skills.push(a.skillID);
       continue;
@@ -72,5 +82,6 @@ export function toPromptInput(text: string, attachments: AttachmentRef[]): WireP
     files: files.length > 0 ? files : undefined
   };
   if (skills.length > 0) input.skills = skills.map((id) => ({ id }));
+  if (agents.length > 0) input.agents = agents.map((name) => ({ name }));
   return input;
 }

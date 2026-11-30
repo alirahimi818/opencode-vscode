@@ -58,9 +58,25 @@ export interface McpServerView {
   disabled?: boolean;
 }
 
-/** Inhalt des Verwaltungs-Modals (Skills bzw. MCP). */
+/** Ein Agent des Servers (Agenten-Tab). */
+export interface AgentView {
+  id: string;
+  name: string;
+  description?: string;
+  mode: "primary" | "subagent" | "all";
+  /** Eigene Agenten-Datei (fehlt = eingebaut bzw. per Konfiguration). */
+  scope?: "project" | "global";
+}
+
+/** Inhalt des Verwaltungs-Modals (Skills, MCP bzw. Agenten). */
+/** Tabs des Verwaltungs-Modals. */
+export type CatalogTab = "skills" | "mcp" | "agents";
+
 export interface CatalogData {
-  what: "skills" | "mcp";
+  what: CatalogTab;
+  agents?: AgentView[];
+  /** Agent der Session des Webviews (Agenten-Tab: "aktiv"). */
+  currentAgent?: string;
   skills?: SkillItem[];
   mcp?: McpServerView[];
   /** IDs der MCP-Vorlagen (z. B. "playwright"). */
@@ -75,6 +91,18 @@ export interface CatalogData {
 /** Aktionen aus dem Verwaltungs-Modal. */
 export type CatalogAction =
   | { kind: "openSkillFile"; id: string }
+  | { kind: "useAgent"; id: string }
+  | { kind: "openAgentFile"; id: string }
+  | {
+      kind: "createAgent";
+      name: string;
+      description: string;
+      mode: "primary" | "subagent";
+      /** System-Prompt (leer = Gerüst bzw. vom Agenten schreiben lassen). */
+      prompt: string;
+      scope: "project" | "global";
+      how: "template" | "agent";
+    }
   | {
       kind: "createSkill";
       name: string;
@@ -97,7 +125,7 @@ export type CatalogAction =
       url?: string;
     };
 
-export type AttachmentKind = "file" | "selection" | "workspace" | "image" | "skill";
+export type AttachmentKind = "file" | "selection" | "workspace" | "image" | "skill" | "agent";
 
 export interface AttachmentRef {
   id: string;
@@ -113,6 +141,8 @@ export interface AttachmentRef {
   dataUrl?: string;
   /** Skill-ID (nur kind "skill") – geht als `skills: [{ id }]` an den Prompt. */
   skillID?: string;
+  /** Agent (nur kind "agent") – geht als `agents: [{ name }]` an den Prompt. */
+  agentName?: string;
 }
 
 /** Eine lokal (am Rechner der Webview) gewählte Datei als data-URL. */
@@ -139,6 +169,30 @@ export interface SessionSummary {
 
 export type ChatPartKind = "text" | "reasoning" | "tool" | "shell";
 
+/** Vom Agenten gestarteter Subagent (Tool `subagent`, Server 2.3.x). */
+export interface SubagentInfo {
+  agent: string;
+  description: string;
+  /** Kind-Session (sobald der Server sie gemeldet hat). */
+  sessionID?: string;
+}
+
+/** Eintrag der Aufgabenliste des Agenten (Tool `todowrite`). */
+export interface TodoItem {
+  content: string;
+  /** pending | in_progress | completed | cancelled (Server-Werte, ggf. weitere). */
+  status: string;
+}
+
+/** Ergebnis-Nachricht eines Subagenten (synthetic, `metadata.source = "subagent"`). */
+export interface SubagentResult {
+  childID: string;
+  agent?: string;
+  /** completed | failed | … (Server-Wert) */
+  state: string;
+  description?: string;
+}
+
 export interface ChatPart {
   id: string;
   kind: ChatPartKind;
@@ -154,6 +208,10 @@ export interface ChatPart {
   /** "shell" */
   command?: string;
   output?: string;
+  /** "tool" = Subagent-Start (Karte statt Tool-Zeile). */
+  subagent?: SubagentInfo;
+  /** "tool" = Aufgabenliste (Checkliste statt Tool-Zeile). */
+  todos?: TodoItem[];
 }
 
 export interface ChatTokens {
@@ -178,6 +236,8 @@ export interface ChatMessageView {
   tokens?: ChatTokens;
   error?: { message: string; retryable: boolean };
   streaming?: boolean;
+  /** role "system": Ergebnis eines Subagenten (eigene Karte). */
+  subagentResult?: SubagentResult;
 }
 
 export interface PermissionCard {
@@ -296,8 +356,11 @@ export type WebviewToExtension =
   | { type: "openInEditor"; sessionID?: string }
   | { type: "removeAttachment"; id: string }
   | { type: "attachSkill"; skillID: string }
-  | { type: "openCatalog"; what: "skills" | "mcp" }
+  | { type: "openCatalog"; what: CatalogTab }
+  | { type: "attachAgent"; name: string }
   | { type: "catalogAction"; action: CatalogAction }
+  | { type: "openSubagent"; sessionID: string }
+  | { type: "stopSubagent"; sessionID: string }
   | { type: "approvePermission"; sessionID: string; requestID: string; reply: PermissionReply }
   | { type: "answerQuestion"; sessionID: string; requestID: string; answers: string[][] }
   | { type: "reconnect" }
@@ -354,7 +417,7 @@ export type ExtensionToWebview =
   | { type: "commands"; commands: CommandItem[] }
   | { type: "skills"; skills: SkillItem[] }
   | { type: "catalog"; data: CatalogData }
-  | { type: "showCatalog"; what: "skills" | "mcp" }
+  | { type: "showCatalog"; what: CatalogTab }
   | { type: "focusInput" }
   | { type: "setInput"; text: string }
   | { type: "chatTabs"; tabs: PanelTabInfo[]; activeId: string }
@@ -392,6 +455,7 @@ function isAttachmentRef(x: unknown): x is AttachmentRef {
     return typeof x.dataUrl === "string" && x.dataUrl.startsWith("data:");
   }
   if (x.kind === "skill") return isNonEmptyString(x.skillID);
+  if (x.kind === "agent") return isNonEmptyString(x.agentName);
   return x.kind === "file" || x.kind === "selection" || x.kind === "workspace";
 }
 
@@ -443,9 +507,14 @@ export function isWebviewMessage(x: unknown): x is WebviewToExtension {
     case "attachSkill":
       return isNonEmptyString(x.skillID);
     case "openCatalog":
-      return x.what === "skills" || x.what === "mcp";
+      return isCatalogTab(x.what);
+    case "attachAgent":
+      return isNonEmptyString(x.name);
     case "catalogAction":
       return isCatalogAction(x.action);
+    case "openSubagent":
+    case "stopSubagent":
+      return isNonEmptyString(x.sessionID) && x.sessionID.startsWith("ses");
     case "editResend":
       return typeof x.text === "string";
     case "selectModel":
@@ -527,6 +596,21 @@ const MCP_STATUS: ReadonlySet<string> = new Set([
   "unknown"
 ]);
 
+function isCatalogTab(x: unknown): x is CatalogTab {
+  return x === "skills" || x === "mcp" || x === "agents";
+}
+
+function isAgentView(x: unknown): x is AgentView {
+  return (
+    isRecord(x) &&
+    isNonEmptyString(x.id) &&
+    isNonEmptyString(x.name) &&
+    isOptString(x.description) &&
+    (x.mode === "primary" || x.mode === "subagent" || x.mode === "all") &&
+    (x.scope === undefined || isScope(x.scope))
+  );
+}
+
 function isScope(x: unknown): x is "project" | "global" {
   return x === "project" || x === "global";
 }
@@ -539,7 +623,18 @@ function isCatalogAction(x: unknown): x is CatalogAction {
   if (!isRecord(x)) return false;
   switch (x.kind) {
     case "openSkillFile":
+    case "useAgent":
+    case "openAgentFile":
       return isNonEmptyString(x.id);
+    case "createAgent":
+      return (
+        isNonEmptyString(x.name) &&
+        isNonEmptyString(x.description) &&
+        (x.mode === "primary" || x.mode === "subagent") &&
+        typeof x.prompt === "string" &&
+        isScope(x.scope) &&
+        (x.how === "template" || x.how === "agent")
+      );
     case "createSkill":
       return (
         isNonEmptyString(x.name) &&
@@ -576,7 +671,11 @@ function isMcpServerView(x: unknown): x is McpServerView {
 }
 
 function isCatalogData(x: unknown): x is CatalogData {
-  if (!isRecord(x) || (x.what !== "skills" && x.what !== "mcp")) return false;
+  if (!isRecord(x) || !isCatalogTab(x.what)) return false;
+  if (x.agents !== undefined && !(Array.isArray(x.agents) && x.agents.every(isAgentView))) {
+    return false;
+  }
+  if (!isOptString(x.currentAgent)) return false;
   if (typeof x.hasWorkspace !== "boolean" || !isOptString(x.busy)) return false;
   if (x.skills !== undefined && !(Array.isArray(x.skills) && x.skills.every(isSkillItem))) {
     return false;
@@ -702,7 +801,7 @@ export function isExtensionMessage(x: unknown): x is ExtensionToWebview {
     case "catalog":
       return isCatalogData(x.data);
     case "showCatalog":
-      return x.what === "skills" || x.what === "mcp";
+      return isCatalogTab(x.what);
     case "focusInput":
       return Object.keys(x).length === 1;
     case "setInput":

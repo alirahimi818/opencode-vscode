@@ -4,6 +4,53 @@ Alle nennenswerten Änderungen an diesem Projekt werden in dieser Datei
 dokumentiert. Das Format folgt [Keep a Changelog](https://keepachangelog.com/de/1.1.0/),
 die Versionierung folgt [SemVer](https://semver.org/lang/de/).
 
+## [1.3.0] – 2026-11-30
+
+### Hinzugefügt
+
+- **Subagent-Karten:** Startet der Agent einen Subagenten (Tool
+  `subagent`), zeigt der Chat eine Karte mit Agent, Aufgabe und Status
+  (läuft / fertig / fehlgeschlagen) sowie „Öffnen“ (Kind-Session als
+  Editor-Tab) und „Stoppen“. Das Ergebnis erscheint als einklappbare
+  Karte; Kind-Sessions tauchen nicht mehr in der Chat-Liste auf.
+- **Aufgabenliste:** Aufrufe von `todowrite` erscheinen als Checkliste
+  mit Fortschritt statt als Tool-Zeile.
+- **Agenten-Tab** im Verwaltungs-Modal (Einstellungen → „Agenten“):
+  primäre Agenten für den Chat wählen (im leeren Chat für die nächste
+  Session), Subagenten per `@`-Chip ansprechen (`agents: [{ name }]`),
+  Agenten-Datei öffnen und neue Agenten anlegen (`.opencode/agents/`
+  bzw. `~/.config/opencode/agents/`, als Datei oder vom Agenten
+  geschrieben). Die Modus-Pill zeigt einen eigenen Agenten mit Namen.
+- **Farbiges Logo** (`media/icon.png`) als Icon der Chat-Editor-Tabs, des
+  Titelleisten-Buttons und auf dem Startbildschirm des Chats. Das Icon der
+  Seitenleiste bleibt einfarbig (VS Code zeichnet es als Maske).
+
+### Geändert
+
+- **Playwright-Vorlage:** Im Projekt-Scope landen alle Playwright-Dateien
+  (Screenshots, Snapshots – auch mit explizitem Namen) in
+  `.playwright-mcp/`: `cwd: ".playwright-mcp"` + `--ignore-roots` +
+  `--output-dir .`; die Extension legt den Ordner an. Live verifiziert:
+  OpenCode meldet per MCP-roots den Projektordner, daher landeten
+  benannte Screenshots bisher im Projekt. Global (ohne Ordner in jedem
+  Projekt) nur `--output-dir .playwright-mcp`.
+- **`opencode.json` ist nicht mehr Teil des Repos** (`.gitignore`) – die
+  MCP-Auswahl ist pro Entwickler.
+- Die einfarbigen `chat-icon-light/dark.svg` entfallen.
+
+### Behoben
+
+- **Kontextfenster „unbekannt“:** Ohne explizite Modellwahl (Server-Standard)
+  fand die Kontextanzeige kein Modell und zeigte nur die belegten Tokens.
+  Jetzt dient das Modell der letzten Antwort der Session als Rückfall.
+- **Live-Tool-Events:** Server 2.3.2 nennt die Aufruf-ID `id` statt
+  `callID`; alle `session.tool.*`-Events wurden deshalb verworfen und
+  Tool-Zeilen erschienen erst nach dem Neuladen der Historie.
+- **System-/synthetische Nachrichten** zeigten nur „…“ statt ihres
+  Textes.
+- **Paket-Inhalt:** PNG-Dateien im Projektwurzelverzeichnis (z. B.
+  Screenshots aus Agenten-Sitzungen) landen nicht mehr im `.vsix`.
+
 ## [1.2.0] – 2026-11-30
 
 ### Hinzugefügt

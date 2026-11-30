@@ -5,8 +5,10 @@
  * `catalogAction` (bzw. `attachSkill`) an die Extension.
  */
 import type {
+  AgentView,
   CatalogAction,
   CatalogData,
+  CatalogTab,
   McpServerView,
   SkillItem,
   WebviewToExtension
@@ -14,7 +16,7 @@ import type {
 import { t, type Locale } from "../i18n";
 import { el, icon, iconButton } from "./render";
 
-type Tab = "skills" | "mcp";
+type Tab = CatalogTab;
 type Post = (msg: WebviewToExtension) => void;
 
 /** Gleiche Regeln wie src/chat/skillTemplate.ts bzw. mcpConfig.ts (dort mit node:path). */
@@ -42,7 +44,7 @@ export class CatalogModal {
   private readonly body: HTMLElement;
   private tab: Tab = "skills";
   /** Letzter Datenstand je Tab (null = lädt). */
-  private data: Record<Tab, CatalogData | null> = { skills: null, mcp: null };
+  private data: Record<Tab, CatalogData | null> = { skills: null, mcp: null, agents: null };
   private query = "";
   private formOpen = false;
   /** MCP-Server, dessen Entfernen gerade bestätigt werden muss. */
@@ -74,14 +76,15 @@ export class CatalogModal {
     const head = el("div", "cm-head");
     const tabs = el("div", "cm-tabs");
     tabs.setAttribute("role", "tablist");
-    for (const [id, label] of [
-      ["skills", t(locale, "tabSkills")],
-      ["mcp", t(locale, "tabMcp")]
+    for (const [id, label, ic] of [
+      ["skills", t(locale, "tabSkills"), "sparkle"],
+      ["agents", t(locale, "tabAgents"), "chat"],
+      ["mcp", t(locale, "tabMcp"), "plug"]
     ] as const) {
       const b = el("button", "cm-tab");
       b.type = "button";
       b.setAttribute("role", "tab");
-      b.append(icon(id === "skills" ? "sparkle" : "plug", 13), el("span", undefined, label));
+      b.append(icon(ic, 13), el("span", undefined, label));
       b.addEventListener("click", () => this.open(id));
       this.tabButtons.set(id, b);
       tabs.appendChild(b);
@@ -150,7 +153,11 @@ export class CatalogModal {
     // Fokus im Formular behalten, wenn die Daten (z. B. Status) neu kommen.
     const focusedName = document.activeElement?.getAttribute("data-cm") ?? null;
     this.body.replaceChildren(
-      this.tab === "skills" ? this.renderSkills(data) : this.renderMcp(data)
+      this.tab === "skills"
+        ? this.renderSkills(data)
+        : this.tab === "agents"
+          ? this.renderAgents(data)
+          : this.renderMcp(data)
     );
     if (focusedName) {
       this.body.querySelector<HTMLElement>(`[data-cm="${focusedName}"]`)?.focus();
@@ -327,6 +334,163 @@ export class CatalogModal {
     form.append(
       field(t(L, "skillNameLabel"), name),
       field(t(L, "skillDescLabel"), desc),
+      field(t(L, "scopeLabel"), scope),
+      error,
+      buttons
+    );
+    return form;
+  }
+
+  // ---------- Agenten ----------
+
+  private renderAgents(data: CatalogData | null): HTMLElement {
+    const L = this.locale;
+    const root = el("div", "cm-pane");
+    const bar = el("div", "cm-toolbar");
+    bar.appendChild(el("div", "cm-hint", t(L, "agentsHint")));
+    const add = button(
+      t(L, "agentNew"),
+      () => {
+        this.formOpen = !this.formOpen;
+        this.render();
+        this.body.querySelector<HTMLElement>('[data-cm="agent-name"]')?.focus();
+      },
+      "primary"
+    );
+    add.prepend(icon("plus", 13));
+    bar.appendChild(add);
+    root.appendChild(bar);
+    if (this.formOpen && data) root.appendChild(this.agentForm(data.hasWorkspace));
+    const list = el("div", "cm-list");
+    const agents = data?.agents ?? [];
+    if (data && agents.length === 0) list.appendChild(el("div", "cm-empty", t(L, "agentsEmpty")));
+    const groups: [string, (a: AgentView) => boolean][] = [
+      [t(L, "agentGroupPrimary"), (a) => a.mode !== "subagent"],
+      [t(L, "agentGroupSubagent"), (a) => a.mode === "subagent"]
+    ];
+    for (const [label, match] of groups) {
+      const items = agents.filter(match);
+      if (items.length === 0) continue;
+      list.appendChild(el("div", "cm-group", label));
+      for (const a of items) list.appendChild(this.agentRow(a, data?.currentAgent));
+    }
+    root.appendChild(list);
+    return root;
+  }
+
+  private agentRow(a: AgentView, current: string | undefined): HTMLElement {
+    const L = this.locale;
+    const row = el("div", "cm-row");
+    const main = el("div", "cm-main");
+    const title = el("div", "cm-title");
+    title.append(el("span", "cm-name", a.id));
+    const active = a.mode !== "subagent" && (current ?? "build") === a.id;
+    if (active) title.appendChild(el("span", "cm-badge cm-badge-active", t(L, "agentActive")));
+    if (a.scope) {
+      title.appendChild(
+        el("span", "cm-badge", t(L, a.scope === "project" ? "scopeProject" : "scopeGlobal"))
+      );
+    }
+    main.appendChild(title);
+    if (a.description) main.appendChild(el("div", "cm-desc", a.description));
+    const actions = el("div", "cm-actions");
+    if (a.mode !== "subagent" && !active) {
+      actions.appendChild(
+        button(
+          t(L, "agentUse"),
+          () => {
+            this.send({ kind: "useAgent", id: a.id });
+            this.close();
+          },
+          "primary"
+        )
+      );
+    }
+    if (a.mode !== "primary") {
+      // Subagent gezielt ansprechen: @-Chip an der nächsten Nachricht.
+      actions.appendChild(
+        button("@ " + t(L, "agentMention"), () => {
+          this.post({ type: "attachAgent", name: a.id });
+          this.close();
+        })
+      );
+    }
+    if (a.scope) {
+      actions.appendChild(
+        iconButton("file", t(L, "agentOpenFile"), () =>
+          this.send({ kind: "openAgentFile", id: a.id })
+        )
+      );
+    }
+    row.append(main, actions);
+    return row;
+  }
+
+  private agentForm(hasWorkspace: boolean): HTMLElement {
+    const L = this.locale;
+    const form = el("div", "cm-form");
+    const name = el("input", "cm-input");
+    name.placeholder = "reviewer";
+    name.setAttribute("data-cm", "agent-name");
+    const desc = el("input", "cm-input");
+    desc.setAttribute("data-cm", "agent-desc");
+    const mode = el("select", "cm-input");
+    mode.setAttribute("data-cm", "agent-mode");
+    for (const [value, label] of [
+      ["subagent", t(L, "agentModeSubagent")],
+      ["primary", t(L, "agentModePrimary")]
+    ] as const) {
+      const o = el("option", undefined, label);
+      o.value = value;
+      mode.appendChild(o);
+    }
+    const prompt = el("textarea", "cm-input");
+    prompt.rows = 5;
+    prompt.placeholder = t(L, "agentPromptPlaceholder");
+    prompt.setAttribute("data-cm", "agent-prompt");
+    const scope = this.scopeSelect(hasWorkspace, "agent-scope");
+    const error = el("div", "cm-error");
+    error.hidden = true;
+    const submit = (how: "template" | "agent"): void => {
+      const n = name.value.trim();
+      const d = desc.value.trim();
+      let msg = "";
+      if (!SKILL_NAME.test(n) || n.length > 64) msg = t(L, "skillNameInvalid");
+      else if (d.length === 0) msg = t(L, "agentDescriptionRequired");
+      error.textContent = msg;
+      error.hidden = msg.length === 0;
+      if (msg) return;
+      this.send({
+        kind: "createAgent",
+        name: n,
+        description: d,
+        mode: mode.value === "primary" ? "primary" : "subagent",
+        prompt: prompt.value.trim(),
+        scope: scope.value === "global" ? "global" : "project",
+        how
+      });
+      this.formOpen = false;
+      if (how === "agent") this.close();
+      else this.render();
+    };
+    const buttons = el("div", "cm-form-actions");
+    buttons.append(
+      button(t(L, "skillModeAgent"), () => submit("agent"), "primary"),
+      button(t(L, "agentCreateFile"), () => submit("template")),
+      button(
+        t(L, "cancel"),
+        () => {
+          this.formOpen = false;
+          this.render();
+        },
+        "ghost"
+      )
+    );
+    form.append(
+      field(t(L, "skillNameLabel"), name),
+      field(t(L, "agentDescLabel"), desc),
+      field(t(L, "agentModeLabel"), mode),
+      field(t(L, "agentPromptLabel"), prompt),
       field(t(L, "scopeLabel"), scope),
       error,
       buttons

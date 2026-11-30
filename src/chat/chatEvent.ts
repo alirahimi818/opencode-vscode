@@ -6,6 +6,7 @@
  * oder die eine ungueltige Form haben (Netzwerkdaten sind nicht vertrauenswuerdig).
  */
 import type { LlmToolContent, V2Event } from "@opencode-ai/sdk/v2/types";
+import { childSessionOf } from "./agentParts";
 import type { PermissionReply, QuestionInfo, QuestionOption } from "../protocol";
 import type { ModelRefLite } from "../modelref";
 import type { MessageFile } from "./chatState";
@@ -161,6 +162,17 @@ export type ChatEvent =
       callID: string;
       summary: string;
       outputPaths?: string[];
+      /** Kind-Session eines Subagent-Aufrufs (structured/metadata/Text). */
+      childSessionID?: string;
+      timestamp: number;
+    }
+  | {
+      kind: "synthetic";
+      sessionID: string;
+      messageID: string;
+      text: string;
+      description?: string;
+      metadata?: Record<string, unknown>;
       timestamp: number;
     }
   | {
@@ -433,7 +445,14 @@ export function toChatEvent(ev: V2Event, locale: Locale = "de"): ChatEvent | nul
   if (!ev || typeof ev !== "object" || typeof ev.type !== "string") return null;
   const rec = ev as Record<string, unknown>;
   const created = isNum(rec.created) ? rec.created : 0;
-  const data = isRecord(rec.data) ? rec.data : null;
+  const raw = isRecord(rec.data) ? rec.data : null;
+  // Server 2.3.2 nennt die Aufruf-ID der session.tool.*-Events `id` statt
+  // `callID` (live verifiziert) – ohne Angleichung fielen alle Tool-Events
+  // durch und Tool-Zeilen erschienen erst nach dem Historie-Laden.
+  const data =
+    raw !== null && /^session\.(next\.)?tool\./.test(String(rec.type)) && !isStr(raw.callID)
+      ? { ...raw, callID: raw.id }
+      : raw;
   // Als string switchen: der Server emittiert Event-Namen, die im SDK-Typ
   // noch nicht existieren (session.inbox.*, session.step.*, ...).
   const type: string = ev.type;
@@ -536,10 +555,25 @@ export function toChatEvent(ev: V2Event, locale: Locale = "de"): ChatEvent | nul
     }
     case "session.inbox.enqueued": {
       // Echo der Nutzernachricht: item.type === "user", payload = PromptInput.
+      // item.type === "synthetic": z. B. Subagent-Ergebnis (live verifiziert,
+      // payload { text, description, metadata { source: "subagent", … } }).
       if (!data || !isStr(data.sessionID) || !isStr(data.inboxID)) return null;
       const item = data.item;
-      if (!isRecord(item) || item.type !== "user") return null;
+      if (!isRecord(item)) return null;
       const payload = isRecord(item.payload) ? item.payload : {};
+      if (item.type === "synthetic") {
+        if (!isStr(payload.text)) return null;
+        return {
+          kind: "synthetic",
+          sessionID: data.sessionID,
+          messageID: data.inboxID,
+          text: payload.text,
+          ...(isStr(payload.description) ? { description: payload.description } : {}),
+          ...(isRecord(payload.metadata) ? { metadata: payload.metadata } : {}),
+          timestamp: created
+        };
+      }
+      if (item.type !== "user") return null;
       return {
         kind: "prompted",
         sessionID: data.sessionID,
@@ -692,6 +726,22 @@ export function toChatEvent(ev: V2Event, locale: Locale = "de"): ChatEvent | nul
         timestamp: isNum(data.timestamp) ? data.timestamp : created
       };
     }
+    case "session.synthetic":
+    case "session.next.synthetic": {
+      // Synthetische Nachricht (z. B. Subagent-Ergebnis, metadata.source).
+      if (!data || !isStr(data.sessionID) || !isStr(data.text)) return null;
+      const messageID = isStr(data.messageID) ? data.messageID : isStr(rec.id) ? rec.id : "";
+      if (messageID.length === 0) return null;
+      return {
+        kind: "synthetic",
+        sessionID: data.sessionID,
+        messageID,
+        text: data.text,
+        ...(isStr(data.description) ? { description: data.description } : {}),
+        ...(isRecord(data.metadata) ? { metadata: data.metadata } : {}),
+        timestamp: isNum(data.timestamp) ? data.timestamp : created
+      };
+    }
     case "session.next.prompted": {
       if (!data || !isStr(data.sessionID) || !isStr(data.messageID) || !isRecord(data.prompt)) {
         return null;
@@ -797,13 +847,16 @@ export function toChatEvent(ev: V2Event, locale: Locale = "de"): ChatEvent | nul
       }
       const explicit = Array.isArray(data.outputPaths) ? data.outputPaths.filter(isStr) : undefined;
       const outputPaths = explicit && explicit.length > 0 ? explicit : outputPathsOf(data.content);
+      const summary = contentText(data.content as LlmToolContent[] | undefined, 2000, locale);
+      const childSessionID = childSessionOf(data.structured, data.metadata, data.result, summary);
       return {
         kind: "toolSuccess",
         sessionID: data.sessionID,
         assistantMessageID: data.assistantMessageID,
         callID: data.callID,
-        summary: contentText(data.content as LlmToolContent[] | undefined, 2000, locale),
+        summary,
         outputPaths,
+        ...(childSessionID ? { childSessionID } : {}),
         timestamp: isNum(data.timestamp) ? data.timestamp : created
       };
     }

@@ -52,6 +52,13 @@ context attachments, model selection and tool-permission approval.
   permanently, remove, or sign in (`opencode mcp auth`). Changes are
   written to `opencode.json` (project or global, comments preserved) and
   picked up by the server within seconds
+- **Agents & subagents** – when the agent starts a subagent, the chat
+  shows a card with its task and live status (open the subagent's
+  session in a tab, or stop it); its report appears as a collapsible
+  card. Task lists (`todowrite`) render as a checklist. The **Agents**
+  tab (settings menu) switches the chat's primary agent, mentions
+  subagents with an `@` chip, and creates new agents
+  (`.opencode/agents/` or `~/.config/opencode/agents/`)
 - **Connection** – status bar (connected / connecting / disconnected /
   auth error), health check by ping, "rebuild connection", automatic
   SSE reconnection (inside the SDK and in the extension host)
