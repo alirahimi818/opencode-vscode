@@ -5,6 +5,10 @@
   "version": "1.0.0",
   "publisher": "twos",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/alirahimi818/opencode-vscode.git"
+  },
   "engines": {
     "vscode": "^1.90.0"
   },
@@ -201,7 +205,7 @@
     "lint": "eslint . && prettier --check .",
     "lint:fix": "eslint . --fix && prettier --write .",
     "typecheck": "tsc --noEmit",
-    "package": "npm run build && vsce package --allow-missing-repository --no-dependencies && node scripts/install-remote.mjs",
+    "package": "npm run build && vsce package --no-dependencies && node scripts/install-remote.mjs",
     "publish": "vsce publish --no-dependencies",
     "vscode:prepublish": "npm run build"
   },

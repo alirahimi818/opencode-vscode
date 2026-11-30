@@ -1,193 +1,172 @@
-# OpenCode Chat für VS Code
+# OpenCode Chat
 
-Chat-Interface für einen lokalen [OpenCode](https://opencode.ai)-Server
-(`opencode serve`) direkt in VS Code: Token-Streaming, Sitzungen,
-Kontext-Anhänge, Modellwahl und Freigabe von Tool-Permissionen.
+A chat interface for a local [OpenCode](https://opencode.ai) server
+(`opencode serve`) right inside VS Code: token streaming, sessions,
+context attachments, model selection and tool-permission approval.
 
-- Läuft im Extension Host gegen den echten OpenCode-Server (v2-API,
-  `@opencode-ai/sdk` 1.19.6); das Webview ist nur die Oberfläche.
-- WSL/Linux (der Server läuft typischerweise unter WSL, VS Code über den
-  WSL-Client oder Remote Tunnel).
+> **Deutsch:** [README.de.md](README.de.md)
 
-## Funktionen
+## Screenshot
 
-- **Chat** im rechten Panel (Auxiliary Bar) oder als eigener Editor-Tab
-  - Markdown mit syntax-hervorgehobenen Codeblöcken (Copy /
-    An-Cursor-einfügen / In neuer Datei öffnen)
-  - Token-Streaming mit Abbruch (Stop), Neugenerieren,
-    letzte Nutzernachricht bearbeiten & neu senden, Nachricht kopieren
-  - `Enter` sendet, `Shift+Enter` neue Zeile; Eingabe während der
-    Ausführung gesperrt
-  - Auto-Scroll pausiert beim Hochscrollen („Zu neuesten“-Knopf),
-    Ladeskelett, Leerzustand mit Beispiel-Prompts, Fehlerbanner mit Retry
-- **Sitzungen** – 1:1 mit OpenCode-Sitzungen: neu anlegen, umschalten,
-  umbenennen (Anzeigetitel lokal), durchsuchbare Liste
-- **Kontext** – aktive Datei, Auswahl oder beliebige Dateien anhängen
-  (Picker oder `@`-Erwähnung), entfernbar als Chips; optional
-  Workspace-Ordner (Name + Pfad) mit im Prompt
-- **Modellwahl** – Modelle vom Server, Auswahl pro Workspace gemerkt,
-  Fallback auf das Server-Default-Modell
-- **Kontext-Nutzung** – kleines Ring-Gauge in der Aktionszeile des
-  Composers (neben der Modus-Auswahl) zeigt den belegten Kontext des
-  Modells (Farbe nach Auslastung) und aktualisiert sich live nach
-  jedem Schritt der Antwort; bei Hover/Focus öffnet sich ein
-  Tooltip mit den Details (belegt, gesamt, Auslastung, verbleibend –
-  je Wert eine Zeile) und dem Button zum **Kompaktieren** der Session
-  (serverseitige Zusammenfassung, gibt Kontext frei). Oben im Chat die
-  Gesamtbilanz des Chats (alle Tokens + Kosten in USD), ebenfalls mit
-  Hover-Tooltip
-- **Berechtigung & Fragen** – Permission-Anfragen im Chat mit
-  Einmalig/Immer/ablehnen; Tool-Aktivität einklappbar; Frage-Karten
-  (einfach/mehrfach + Freitext) direkt beantworten
-- **Verbindung** – Statusleiste (verbunden / verbindet / getrennt /
-  Auth-Fehler), Health-Check per Ping, „Verbindung neu aufbauen“,
-  automatische SSE-Reconnects (intern im SDK + außen im Extension Host)
-- **Barrierefreiheit & Layout** – ARIA-Rollen, Tastaturbedienung,
-  `prefers-reduced-motion`, RTL (Persisch/Arabic erkannt per
-  `navigator.language`), themenkonforme VS-Code-Farben
+| Sidebar panel | Editor tab |
+| ------------- | ---------- |
+| ![OpenCode Chat in the sidebar](media/screenshots/chat-sidebar.png) | ![OpenCode Chat as an editor tab](media/screenshots/chat-editor.png) |
 
-## Voraussetzungen
+## Features
+
+- **Chat** in the secondary sidebar or as a full editor tab
+  - Markdown with syntax-highlighted code blocks (copy / insert at
+    cursor / open in new file)
+  - Token streaming with stop, regenerate, edit-and-resend your last
+    message, copy any message
+  - `Enter` sends, `Shift+Enter` new line; input locked while running
+  - Auto-scroll pauses when you scroll up ("jump to latest" button),
+    loading skeletons, empty state with example prompts, error banner
+    with retry
+- **Sessions** – 1:1 with OpenCode sessions: create, switch, rename
+  (display title), searchable list
+- **Context** – attach the active file, the current selection or any
+  files (picker or `@`-mention), removable as chips; optionally include
+  the workspace folder (name + path) in the prompt
+- **Model selection** – models served by the server, choice remembered
+  per workspace, falls back to the server default
+- **Context gauge** – a small ring in the composer shows the model's
+  used context (color by load), updated live after every step; hover
+  for details (used / total / load / remaining) and a **compact
+  session** button (server-side summary frees context). The chat header
+  shows the overall balance (tokens + cost in USD) with a hover tooltip
+- **Permissions & questions** – permission requests in the chat with
+  once / always / deny; collapsible tool activity; question cards
+  (single/multi choice + free text, one tab per question) answered
+  inline
+- **Connection** – status bar (connected / connecting / disconnected /
+  auth error), health check by ping, "rebuild connection", automatic
+  SSE reconnection (inside the SDK and in the extension host)
+- **Accessibility & layout** – ARIA roles, full keyboard operation,
+  `prefers-reduced-motion`, first-class RTL (Persian/Arabic, detected
+  via `navigator.language`), VS Code theme colors throughout
+
+## Requirements
 
 - VS Code ≥ 1.90
-- OpenCode-CLI (`opencode`) installiert und angemeldet
-- WSL/Linux-Umgebung für den Server
+- The OpenCode CLI (`opencode`) installed and signed in
+- Linux / WSL (the server typically runs under WSL; VS Code via the WSL
+  client or a Remote Tunnel)
 
-## Server starten
+## Getting started
 
-Die Extension kann den Server selbst starten (empfohlen) – **ohne
-Passworteingabe**:
+The extension can start the server for you (recommended) – **no
+password entry needed**:
 
-1. Chat öffnen (oder **„OpenCode Chat: Lokalen Server starten“**): ist der
-   Server (auf localhost) nicht erreichbar, startet die Extension
-   `opencode serve` automatisch (einmal pro Verbindungsepisode,
-   ausblendbar über `opencodeChat.autoStartServer`).
-2. Der Server verlangt immer ein Passwort. Ohne gespeichertes Passwort
-   generiert er ein zufälliges – die Extension liest es aus der
-   Server-Ausgabe aus und speichert es selbst im SecretStorage. Danach
-   läuft alles ohne Zutun.
-3. **„OpenCode Chat: Lokalen Server stoppen“** beendet den Server wieder;
-   beim Schließen der Erweiterung wird ein gestarteter Server mit beendet.
+1. Open the chat (or run **OpenCode Chat: Start local server**): if the
+   server (on localhost) is not reachable, the extension starts
+   `opencode serve` automatically (once per connection episode,
+   switchable via `opencodeChat.autoStartServer`).
+2. The server always requires a password. Without a stored one it
+   generates a random one – the extension reads it from the server
+   output and stores it in SecretStorage itself. Everything just works
+   afterwards.
+3. **OpenCode Chat: Stop local server** stops the server again; a
+   server started by the extension is stopped when the window closes.
 
-Ein eigenes Passwort lässt sich jederzeit mit **„OpenCode Chat:
-Server-Passwort setzen“** (Befehle, `Strg+Shift+P`) oder über die
-Einstellung `opencodeChat.password` ändern; läuft die Extension bereits
-mit einem Server, wird dieser automatisch mit dem neuen Passwort neu
-gestartet. Das Passwort liegt im SecretStorage bzw. (optional) in der
-Einstellung – ein nicht-leerer Einstellungswert hat Vorrang vor dem
-SecretStorage-Wert.
+You can set your own password any time via **OpenCode Chat: Set server
+password** (command palette) or the `opencodeChat.password` setting; if
+the extension already runs a server, it is restarted with the new
+password automatically. The password lives in SecretStorage or
+(optionally) the setting – a non-empty setting value wins.
 
-Der gestartete Server bindet immer nur `127.0.0.1`, und seine
-Server-Ausgabe landet im Ausgabe-Kanal **„OpenCode Server“**.
+The started server binds `127.0.0.1` only, and its output goes to the
+**"OpenCode Server"** output channel.
 
-Alternativ manuell im Terminal:
+Alternatively, start it manually in a terminal:
 
 ```bash
-# Beispiel: festes Passwort
-export OPENCODE_SERVER_PASSWORD="ein-sicheres-passwort"
+# Example: fixed password
+export OPENCODE_SERVER_PASSWORD="a-secure-password"
 opencode serve --port 4096
 ```
 
-Dann muss das Passwort mit „Server-Passwort setzen“ exakt denselben Wert
-haben (die Extension verbindet sich nur, wenn beides übereinstimmt – bei
-einem von ihr gestarteten Server übernimmt sie das generierte Passwort
-automatisch). Die Base-URL lautet `http://127.0.0.1:4096` (anderer Port →
-`opencodeChat.serverUrl` anpassen).
+In that case the password must match exactly (set it via
+**Set server password**). Base URL is `http://127.0.0.1:4096` (other
+port → adjust `opencodeChat.serverUrl`).
 
-## Installation
+### Quick start
 
-### Aus dem Quellbaum (Entwicklung)
+1. Open the chat: OpenCode icon in the editor title bar (right of the
+   tabs) or `Ctrl+Alt+C` (`Cmd+Alt+C`) – opens the chat in the sidebar;
+   the local server starts automatically (no password needed).
+2. If the connection fails: **OpenCode Chat: Rebuild connection**.
+3. Optional: set a default model, `opencodeChat.defaultModel`, in the
+   format `providerID/modelID`.
 
-```bash
-git clone <repo> opencode-chat && cd opencode-chat
-npm install
-npm run build
-npm run package            # erzeugt opencode-chat-0.2.8.vsix
-code --install-extension opencode-chat-0.2.8.vsix
-```
+## Settings
 
-Danach VS Code neu starten (oder „Developer: Reload Window“).
+| Setting                    | Default                 | Meaning                                                                                                                        |
+| -------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `opencodeChat.serverUrl`   | `http://127.0.0.1:4096` | Base URL of the OpenCode server                                                                                                  |
+| `opencodeChat.password`    | _(empty)_               | Server password as a setting; non-empty wins over the SecretStorage value (command "Set server password")                        |
+| `opencodeChat.defaultModel`| _(empty)_               | Default model `providerID/modelID`; empty = server default                                                                       |
+| `opencodeChat.requestTimeout` | `30000`              | Timeout (ms) for non-streaming calls                                                                                             |
+| `opencodeChat.includeWorkspace` | `false`            | Attach the workspace folder (name + path) as context (off by default – the server already runs in the workspace)                |
+| `opencodeChat.autoStartServer` | `true`              | Automatically start an unreachable local server (localhost)                                                                      |
+| `opencodeChat.serverCommand` | `opencode`            | Command used to start the server: name from PATH or absolute path                                                                |
 
-## Erste Schritte
+## Commands & keyboard
 
-1. Chat öffnen: OpenCode-Icon in der Editor-Titelzeile (rechts der
-   Tabs) oder `Strg+Alt+C` (`cmd+alt+c`) – öffnet den Chat im rechten
-   Panel; der lokale Server startet dabei automatisch (siehe
-   „Server starten“), kein Passwort nötig.
-2. Bei Verbindungsproblemen: **„OpenCode Chat: Verbindung neu
-   aufbauen“**.
-3. Optional Standardmodell setzen:
-   `opencodeChat.defaultModel` im Format `providerID/modelID`.
-
-## Einstellungen
-
-| Einstellung                     | Standard                | Bedeutung                                                                                                                          |
-| ------------------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `opencodeChat.serverUrl`        | `http://127.0.0.1:4096` | Base-URL des OpenCode-Servers                                                                                                      |
-| `opencodeChat.password`         | _(leer)_                | Server-Passwort, direkt als Einstellung setzbar; nicht-leer = Vorrang vor dem SecretStorage-Wert (Befehl „Server-Passwort setzen“) |
-| `opencodeChat.defaultModel`     | _(leer)_                | Standard-Modell `providerID/modelID`; leer = Server-Default                                                                        |
-| `opencodeChat.requestTimeout`   | `30000`                 | Timeout (ms) für nicht-streamende Aufrufe                                                                                          |
-| `opencodeChat.includeWorkspace` | `false`                 | Workspace-Ordner (Name + Pfad) als Kontext anhängen (Standard aus, der Server läuft ohnehin im Workspace)                          |
-| `opencodeChat.autoStartServer`  | `true`                  | Lokal unerreichenbaren Server (localhost) automatisch starten                                                                      |
-| `opencodeChat.serverCommand`    | `opencode`              | Kommando für den Start: Name aus dem PATH oder absoluter Pfad                                                                      |
-
-## Befehle & Tastatur
-
-| Befehl                       | Shortcut                   |
+| Command                      | Shortcut                   |
 | ---------------------------- | -------------------------- |
-| Chat öffnen                  | `Strg+Alt+C` / `cmd+alt+C` |
-| Neuer Chat                   | `Strg+Alt+N` / `cmd+alt+N` |
-| Antwort stoppen              | `Esc` (Chat fokussiert)    |
-| Chat im Editor öffnen        | –                          |
-| Verbindung neu aufbauen      | –                          |
-| Diagnose ausgeben            | –                          |
-| Server-Passwort setzen       | –                          |
-| Lokalen Server starten       | –                          |
-| Lokalen Server neu starten   | –                          |
-| Lokalen Server stoppen       | –                          |
-| Auswahl als Kontext anhängen | –                          |
-| Nachricht kopieren           | –                          |
-| Code an Cursor einfügen      | –                          |
-| Code in neuer Datei öffnen   | –                          |
+| Open chat                    | `Ctrl+Alt+C` / `Cmd+Alt+C` |
+| New chat                     | `Ctrl+Alt+N` / `Cmd+Alt+N` |
+| Stop response                | `Esc` (chat focused)       |
+| Open chat in editor          | –                          |
+| Rebuild connection           | –                          |
+| Print diagnostics            | –                          |
+| Set server password          | –                          |
+| Start / restart / stop local server | –                     |
+| Attach selection as context  | –                          |
+| Copy message                 | –                          |
+| Insert code at cursor        | –                          |
+| Open code in new file        | –                          |
 
-## Fehlerbehandlung
+## Troubleshooting
 
-| Anzeige                                                          | Ursache / Lösung                                                                                                                                                                                                                                                                                                                          |
-| ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| „OpenCode-Server nicht erreichbar unter …“                       | Server läuft nicht oder falscher Port/URL. „Lokalen Server starten“ (oder Auto-Start, wenn `opencodeChat.autoStartServer` aktiv), `opencodeChat.serverUrl` prüfen.                                                                                                                                                                        |
-| „OpenCode-Server konnte nicht gestartet werden …“                | `opencode`-CLI nicht im `PATH` des Extension Hosts (z. B. nur über `.bashrc` ergänzt). Lösung: `opencodeChat.serverCommand` auf den absoluten Pfad setzen (in WSL typisch `~/.opencode/bin/opencode`). Server-Ausgabe: Kanal „OpenCode Server“.                                                                                           |
-| „Falsches Server-Passwort …“                                     | Passwort über den Banner-/Status-Button „Passwort setzen“, den Befehl „Server-Passwort setzen“ oder die Einstellung `opencodeChat.password` korrigieren – läuft der Server über die Extension, wird er automatisch mit dem neuen Passwort neu gestartet. Bei einem manuell gestarteten Server: dort `OPENCODE_SERVER_PASSWORD` verwenden. |
-| API-Key in `opencode.json` geändert, Server nutzt noch den alten | Die Konfiguration wird nur beim Start eingelesen → „Lokalen Server neu starten“ (Menü unter dem Zahnrad-Button in der Chat-Kopfzeile oder Command-Palette).                                                                                                                                                                               |
-| „Der Server unterstützt diese API-Version nicht“                 | OpenCode-Server zu alt → `opencode update`.                                                                                                                                                                                                                                                                                               |
-| Antwort bricht ab (Zeitüberschreitung)                           | Nicht-streamende Aufrufe dauern zu lang → `opencodeChat.requestTimeout` erhöhen.                                                                                                                                                                                                                                                          |
-| Statusleiste „verbinde …“ bleibt hängen                          | SSE-Strom hat Probleme → „Verbindung neu aufbauen“.                                                                                                                                                                                                                                                                                       |
-| Verbindungsstatus „unreachable“ bleibt hängen                    | Befehl „OpenCode Chat: Diagnose ausgeben“ (F1): protokolliert Ziel, Fetch-Selbstprobe, SDK-Aufruf und Event-Strom in den Ausgabe-Kanal „OpenCode Chat“ (OUTPUT → Kanal „OpenCode Chat“).                                                                                                                                                  |
+| Symptom                                              | Cause / fix                                                                                                                                                                                                                     |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "OpenCode server not reachable at …"                 | Server not running or wrong port/URL. Run "Start local server" (or auto-start if `opencodeChat.autoStartServer` is on), check `opencodeChat.serverUrl`.                                                                          |
+| "Could not start the OpenCode server …"              | `opencode` not on the extension host's `PATH` (e.g. only added in `.bashrc`). Set `opencodeChat.serverCommand` to the absolute path (under WSL typically `~/.opencode/bin/opencode`). Server output: channel "OpenCode Server". |
+| "Wrong server password …"                            | Fix via the banner/status-bar button "Set password", the "Set server password" command, or `opencodeChat.password`. For a server started by the extension it is restarted automatically; for a manual server set `OPENCODE_SERVER_PASSWORD` there. |
+| Changed an API key in `opencode.json`, server still uses the old one | Config is only read at start → "Restart local server" (menu under the gear button in the chat header or the command palette).                                               |
+| "The server does not support this API version"       | OpenCode server too old → `opencode update`.                                                                                                                                                                                    |
+| Response aborted (timeout)                           | Non-streaming calls take too long → raise `opencodeChat.requestTimeout`.                                                                                                                                                        |
+| Status bar stuck on "connecting …"                   | SSE stream has problems → "Rebuild connection".                                                                                                                                                                                 |
+| Connection status "unreachable" persists             | Run "OpenCode Chat: Print diagnostics" (F1) – logs target, fetch self-test, SDK call and event stream to the "OpenCode Chat" output channel.                                                                                  |
 
-## Bekannte Einschränkungen
+## Known limitations
 
-- **Sitzungen lassen sich nicht löschen** – die OpenCode-v2-API bietet
-  kein Session-Delete; die Extension blendet gelöschte Sitzungen (via
-  Server-Event) aus, mehr ist ohne API-Änderung nicht möglich.
-- **Umbenennen ist nur ein lokaler Anzeigetitel** – die API kennt kein
-  Session-Rename; der Name wird pro Workspace lokal gemerkt.
-- Das Webview zeigt Tool-Aktivität zusammengefasst; einzelne
-  Tool-Ergebnisse werden nicht im Volltext ausgeklappt.
+- **Sessions cannot be deleted** – the OpenCode v2 API has no
+  session-delete; the extension hides sessions deleted on the server
+  (via server event); more would require an API change.
+- **Renaming is a local display title only** – the API has no
+  session-rename; the name is remembered locally per workspace.
+- Tool activity is shown collapsed in the webview; individual tool
+  results are not expanded in full text.
 
-## Entwicklung
+## Development
 
 ```bash
+npm install
 npm run build        # esbuild: dist/extension.js + dist/webview.js
-npm test             # vitest: 335 Tests (Unit + Integration gegen Mock-Server)
+npm test             # vitest: unit + integration tests against a mock server
 npm run typecheck    # tsc --noEmit (strict)
 npm run lint         # eslint + prettier
-npm run package      # .vsix (vsce)
+npm run package      # .vsix (vsce) + local install
 ```
 
-Die Integrationstests laufen gegen einen Mock-OpenCode-Server
-(`test/integration/mockOpencode.ts`), der die verifizierten v2-Routen
-(HTTP Basic Auth, Location-Envelope, Named Errors, SSE mit
-`Last-Event-ID`) nachspricht – es wird dabei kein echter Provider
-aufgerufen.
+The integration tests run against a mock OpenCode server
+(`test/integration/mockOpencode.ts`) that replays the verified v2
+routes (HTTP Basic Auth, Location envelope, named errors, SSE with
+`Last-Event-ID`) – no real provider is ever called.
 
-## Lizenz
+## License
 
 MIT
