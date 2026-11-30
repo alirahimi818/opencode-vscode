@@ -1,0 +1,42 @@
+name: Publish
+
+# Veröffentlicht die Extension im VS Code Marketplace per Trusted Publishing
+# (OIDC, kein PAT). Auslöser: ein Tag "vX.Y.Z", der zur Version in
+# package.json passen muss.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # OIDC-Token für den Marketplace
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      - name: Tag muss zur package.json-Version passen
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if [ "v${version}" != "${GITHUB_REF_NAME}" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} passt nicht zu package.json-Version ${version}"
+            exit 1
+          fi
+
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+
+      # --oidc erst ab @vscode/vsce 4.x; vscode:prepublish baut dist/.
+      - name: Im Marketplace veröffentlichen
+        run: npx --yes @vscode/vsce@4.1.1 publish --no-dependencies --oidc
