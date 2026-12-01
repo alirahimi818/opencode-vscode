@@ -72,11 +72,15 @@ package `opencode-ai` still install 1.x.
 - **Comfort** – English and German UI, first-class right-to-left layout,
   full keyboard control, your VS Code theme.
 
-| Subagents                                                       | Rewind                                      |
-| --------------------------------------------------------------- | ------------------------------------------- |
-| ![Subagent cards](media/screenshots/subagents.png)              | ![Rewind bar](media/screenshots/rewind.png) |
-| **Skills in the `/` menu**                                      | **Agents & MCP** (settings menu ⚙)          |
-| ![Skills in the slash menu](media/screenshots/slash-skills.png) | ![Agents tab](media/screenshots/agents.png) |
+| Subagents                                                       | Rewind                                        |
+| --------------------------------------------------------------- | --------------------------------------------- |
+| ![Subagent cards](media/screenshots/subagents.png)              | ![Rewind bar](media/screenshots/rewind.png)   |
+| **Skills in the `/` menu**                                      | **Agents & MCP** (settings menu ⚙)            |
+| ![Skills in the slash menu](media/screenshots/slash-skills.png) | ![Agents tab](media/screenshots/agents.png)   |
+| **Changes in this chat**                                        | **Diff of each edit**                         |
+| ![Changes panel](media/screenshots/changes.png)                 | ![Edit diff](media/screenshots/tool-diff.png) |
+| **Find in chat** (`Ctrl+F`)                                     | **First-run setup**                           |
+| ![Search bar](media/screenshots/search.png)                     | ![Setup banner](media/screenshots/setup.png)  |
 
 ## Settings
 

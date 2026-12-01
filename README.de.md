@@ -83,6 +83,10 @@ npm-Paket `opencode-ai` installieren noch 1.x.
 | ![Subagenten-Karten](media/screenshots/subagents.png)       | ![Leiste beim Zurückspulen](media/screenshots/rewind.png) |
 | **Skills im `/`-Menü**                                      | **Agenten & MCP** (Einstellungen ⚙)                       |
 | ![Skills im Slash-Menü](media/screenshots/slash-skills.png) | ![Agenten-Tab](media/screenshots/agents.png)              |
+| **Änderungen in diesem Chat**                               | **Diff jeder Änderung**                                   |
+| ![Änderungs-Panel](media/screenshots/changes.png)           | ![Diff einer Änderung](media/screenshots/tool-diff.png)   |
+| **Im Chat suchen** (`Strg+F`)                               | **Ersteinrichtung**                                       |
+| ![Suchleiste](media/screenshots/search.png)                 | ![Einrichtungs-Banner](media/screenshots/setup.png)       |
 
 ## Einstellungen
 

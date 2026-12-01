@@ -10,6 +10,8 @@
  * - EventStreamService über client.v2.event.subscribe: Turn-Events in
  *   Reihenfolge, SDK-internes Retry mit Last-Event-ID bei abruptem Abbruch,
  *   externes Reconnect bei sauberem Stream-Ende, 401 am SSE-Endpunkt
+ * - Server 2.4.3: Session-Diff (`from` = erste Nachricht), Jobs-API
+ *   (nur laufende Jobs, Abbruch + `experimental.job.updated`), `outcome`
  */
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -718,5 +720,93 @@ describe("EventStreamService + SDK gegen Mock-Server", () => {
     expect(collect.events[0]).toEqual({ kind: "catalogChanged", what: "agents" });
     expect(collect.events[1]).toEqual({ kind: "catalogChanged", what: "models" });
     es.stop();
+  });
+});
+
+describe("Änderungen, Subagent-Jobs und outcome gegen Mock-Server (Server 2.4.3)", () => {
+  let mock: MockOpencode;
+
+  beforeEach(async () => {
+    mock = await startMockOpencode({ password: PW, directory: DIR });
+  });
+  afterEach(async () => {
+    await mock.stop();
+  });
+
+  function service(): { client: ReturnType<typeof buildClient>; s: SessionService } {
+    const client = buildClient({ baseUrl: mock.baseUrl, password: PW });
+    return { client, s: new SessionService(client.v2, mock.baseUrl, 5000, PW) };
+  }
+
+  it("sessionDiff(): erste Nachricht als from, flacher Body, Patches", async () => {
+    const { s } = service();
+    mock.addSession(sessionFixture("ses_d"));
+    mock.setMessages("ses_d", [userMessage("msg_first", "a"), userMessage("msg_second", "b")]);
+    mock.setDiff("ses_d", [
+      {
+        file: "src/a.ts",
+        patch: "@@ -1,1 +1,1 @@\n-a\n+b\n",
+        additions: 1,
+        deletions: 1,
+        status: "modified"
+      },
+      {
+        file: "neu.md",
+        patch: "@@ -0,0 +1,1 @@\n+x\n",
+        additions: 1,
+        deletions: 0,
+        status: "added"
+      }
+    ]);
+    const from = await s.firstMessageID("ses_d");
+    expect(from).toBe("msg_first");
+    const files = await s.sessionDiff("ses_d", from);
+    expect(files.map((f) => [f.file, f.status, f.additions, f.deletions])).toEqual([
+      ["src/a.ts", "modified", 1, 1],
+      ["neu.md", "added", 1, 0]
+    ]);
+    const req = mock.requests.find((r) => r.path === "/api/session/ses_d/diff");
+    expect(req?.query.from).toBe("msg_first");
+    // Ohne from (nur letzte Runde) → hier leer; ungültiges from → Fehler.
+    expect(await s.sessionDiff("ses_d")).toEqual([]);
+    await expect(s.sessionDiff("ses_d", "falsch")).rejects.toBeInstanceOf(ChatServerError);
+  });
+
+  it("runningSubagents() / cancelJob(): nur laufende Jobs, Abbruch meldet das Event", async () => {
+    const { client, s } = service();
+    mock.addSubagentJob("ses_p", "ses_k1");
+    mock.addSubagentJob("ses_p", "ses_k2", "completed");
+    mock.addSubagentJob("ses_x", "ses_k3");
+    expect(await s.runningSubagents("ses_p")).toEqual(["ses_k1"]);
+
+    const events: ChatEvent[] = [];
+    const stream = new EventStreamService({
+      subscribe: (signal) => client.v2.event.subscribe({ signal }),
+      onEvent: (e) => events.push(e),
+      onState: () => undefined
+    });
+    stream.start();
+    await waitFor(() => mock.sseConnectionCount > 0);
+    await s.cancelJob("ses_k1");
+    await waitFor(() => events.some((e) => e.kind === "subagentJob"));
+    stream.stop();
+    expect(events.find((e) => e.kind === "subagentJob")).toEqual({
+      kind: "subagentJob",
+      sessionID: "ses_p",
+      childID: "ses_k1",
+      status: "cancelled"
+    });
+    expect(await s.runningSubagents("ses_p")).toEqual([]);
+    await expect(s.cancelJob("ses_unbekannt")).rejects.toBeInstanceOf(ChatServerError);
+  });
+
+  it("sessionOutcome(): succeeded/failed/interrupted, fehlt solange die Session läuft", async () => {
+    const { s } = service();
+    mock.addSession({ ...sessionFixture("ses_ok"), outcome: "succeeded" } as SessionV2Info);
+    mock.addSession({ ...sessionFixture("ses_stop"), outcome: "interrupted" } as SessionV2Info);
+    mock.addSession(sessionFixture("ses_run"));
+    expect(await s.sessionOutcome("ses_ok")).toBe("succeeded");
+    expect(await s.sessionOutcome("ses_stop")).toBe("interrupted");
+    expect(await s.sessionOutcome("ses_run")).toBeUndefined();
   });
 });

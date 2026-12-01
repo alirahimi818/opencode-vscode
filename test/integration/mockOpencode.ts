@@ -75,6 +75,10 @@ export class MockOpencode {
   private readonly sessions = new Map<string, SessionV2Info>();
   private readonly messages = new Map<string, SessionMessage[]>();
   private readonly forms = new Map<string, Array<Record<string, unknown>>>();
+  /** Dateiänderungen je Session (GET /api/session/:id/diff, Server 2.4.3). */
+  private readonly diffs = new Map<string, Array<Record<string, unknown>>>();
+  /** Subagent-Jobs (GET /api/experimental/job, Server 2.4.3). */
+  private readonly jobs = new Map<string, Record<string, unknown>>();
   private readonly active = new Set<string>();
   private sseConns = new Set<SseConn>();
   private counter = 0;
@@ -111,6 +115,29 @@ export class MockOpencode {
   setForms(sessionID: string, forms: Array<Record<string, unknown>>): void {
     if (forms.length === 0) this.forms.delete(sessionID);
     else this.forms.set(sessionID, forms);
+  }
+
+  /** Dateiänderungen einer Session setzen (`FileDiff.Info[]`). */
+  setDiff(sessionID: string, files: Array<Record<string, unknown>>): void {
+    this.diffs.set(sessionID, files);
+  }
+
+  /**
+   * Subagent-Job anlegen (kind "subagent", Job-ID = Kind-Session). Wie der
+   * echte Server listet GET /api/experimental/job nur laufende Jobs.
+   */
+  addSubagentJob(parentID: string, childID: string, status = "running"): void {
+    this.jobs.set(childID, {
+      kind: "subagent",
+      id: childID,
+      sessionID: parentID,
+      status,
+      title: "job",
+      time: { started: 1 },
+      childSessionID: childID,
+      agent: "general",
+      description: "job"
+    });
   }
 
   /** Anzahl offener SSE-Verbindungen. */
@@ -245,6 +272,27 @@ export class MockOpencode {
       return this.handleSse(res);
     }
 
+    // Jobs-API (experimentell, Server 2.4.3, live verifiziert)
+    if (seg[1] === "experimental" && seg[2] === "job") {
+      if (seg.length === 3 && method === "GET") {
+        const data = [...this.jobs.values()].filter(
+          (j) =>
+            j.status === "running" &&
+            (!query.sessionID || j.sessionID === query.sessionID) &&
+            (!query.kind || j.kind === query.kind)
+        );
+        return this.json(res, 200, { data });
+      }
+      if (seg.length === 5 && seg[4] === "cancel" && method === "POST") {
+        const job = this.jobs.get(seg[3] ?? "");
+        if (!job)
+          return this.json(res, 404, { _tag: "JobNotFoundError", message: "job not found" });
+        job.status = "cancelled";
+        this.sendEvent("experimental.job.updated", { info: { ...job } });
+        return this.noContent(res);
+      }
+    }
+
     if (seg[1] === "session") {
       // GET/POST /api/session
       if (seg.length === 2) {
@@ -324,6 +372,17 @@ export class MockOpencode {
           const a = isRecord(body) ? body.agent : undefined;
           if (typeof a === "string" && a.length > 0) info.agent = a;
           return this.noContent(res);
+        }
+        // GET /api/session/:id/diff?from=msg_… → flach { data: FileDiff.Info[] }
+        if (sub === "diff" && method === "GET") {
+          if (query.from && !query.from.startsWith("msg_")) {
+            return this.json(res, 400, {
+              _tag: "InvalidRequestError",
+              message: 'Expected a string starting with "msg_"\n  at ["from"]',
+              kind: "Query"
+            });
+          }
+          return this.json(res, 200, { data: query.from ? (this.diffs.get(sessionID) ?? []) : [] });
         }
         // GET /api/session/:id/form (Server 2.3.2: ausstehende Fragen)
         if (sub === "form" && method === "GET") {

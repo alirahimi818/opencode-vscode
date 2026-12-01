@@ -1,8 +1,12 @@
-* text=auto
-*.md text
-*.ts text
-*.mjs text
-*.json text
-*.css text
-*.svg text
+# Zeilenumbrüche im Repo und im Arbeitsverzeichnis immer LF – unabhängig von
+# core.autocrlf (Windows/WSL). Ohne eol=lf würde Git bei autocrlf=true beim
+# Auschecken CRLF schreiben und bei jedem Commit warnen.
+* text=auto eol=lf
+*.md text eol=lf
+*.ts text eol=lf
+*.mjs text eol=lf
+*.json text eol=lf
+*.css text eol=lf
+*.svg text eol=lf
 *.vsix binary
+*.png binary
