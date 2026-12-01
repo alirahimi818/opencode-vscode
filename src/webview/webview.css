@@ -3215,8 +3215,10 @@ mark.search-hit.current {
 
 .jobs-toggle .jobs-dot {
   position: absolute;
-  top: 3px;
-  inset-inline-end: 3px;
+  top: 1px;
+  inset-inline-end: 1px;
+  /* Ring in Hintergrundfarbe: Punkt löst sich sauber vom Roboter-Symbol. */
+  outline: 2px solid var(--vscode-sideBar-background);
 }
 
 .jobs-dot[hidden] {
