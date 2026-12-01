@@ -2426,8 +2426,12 @@ it("Hintergrund: grüner Punkt, schwebende Leiste, Modal mit Stoppen/Weiter; Auf
   expect(toggle.querySelector<HTMLElement>(".jobs-dot")!.hidden).toBe(false);
   const bar = document.querySelector<HTMLElement>(".float-bar")!;
   expect(bar.hidden).toBe(false);
-  expect(bar.querySelector(".jobs-chip")?.textContent).toBe("1 running in the background");
-  expect(bar.querySelector(".todo-chip")?.textContent).toBe("Tasks 1/3");
+  expect(bar.querySelector(".jobs-chip")?.textContent).toBe("1 running");
+  expect(bar.querySelector(".jobs-chip")?.getAttribute("title")).toBe(
+    "1 running in the background"
+  );
+  expect(bar.querySelector(".todo-chip")?.textContent).toBe("1/3");
+  expect(bar.querySelector(".todo-chip")?.getAttribute("title")).toBe("Tasks 1/3");
 
   bar.querySelector<HTMLButtonElement>(".jobs-chip")!.click();
   const modal = document.querySelector<HTMLElement>(".jobs-modal")!;
@@ -2516,7 +2520,7 @@ it("Aufgaben-Chip: nur per Klick auf/zu, Klick außerhalb schließt, kein Neuzei
   await wait();
   const wrap = (): HTMLElement => document.querySelector<HTMLElement>(".float-todo")!;
   const chip = document.querySelector<HTMLButtonElement>(".todo-chip")!;
-  expect(chip.textContent).toBe("Tasks 1/2");
+  expect(chip.textContent).toBe("1/2");
   expect(wrap().classList.contains("open")).toBe(false);
 
   chip.click();
@@ -2598,4 +2602,84 @@ it("Hintergrund-Liste wächst nicht mit jedem Befehl: Befehle unter ihrem Subage
   expect(rowNames().length).toBe(2 + 11);
   modal.querySelector<HTMLButtonElement>(".jobs-sub-toggle")!.click();
   expect(rowNames().length).toBe(2);
+});
+
+it("Eine Zeile: „arbeitet…“ zuerst – auch wenn nur Subagenten laufen –, dann Hintergrund und Aufgaben", async () => {
+  vi.resetModules();
+  installVsCodeApi();
+  document.body.innerHTML = '<div id="root"></div>';
+  document.documentElement.setAttribute("data-locale", "en");
+  await import("../../src/webview/webview");
+  const send = (data: unknown): void => {
+    window.dispatchEvent(new MessageEvent("message", { data }));
+  };
+  const wait = (ms = 30): Promise<void> => new Promise((r) => setTimeout(r, ms));
+  const state = (busy: boolean) => ({
+    type: "chatState",
+    sessionID: "ses_w",
+    messages: [
+      {
+        id: "a1",
+        sessionID: "ses_w",
+        role: "assistant",
+        timestamp: 1,
+        parts: [
+          {
+            id: "td",
+            kind: "tool",
+            toolName: "todowrite",
+            toolStatus: "success",
+            todos: [{ content: "A", status: "pending" }]
+          }
+        ]
+      }
+    ],
+    busy,
+    attachments: [],
+    permissions: [],
+    questions: [],
+    model: null,
+    models: [],
+    permissionMode: "ask"
+  });
+  send({ type: "connection", status: "connected" });
+  send(state(false));
+  await wait();
+  const bar = document.querySelector<HTMLElement>(".float-bar")!;
+  const kinds = (): string[] => Array.from(bar.children).map((c) => c.className);
+  // Haupt-Agent fertig, nichts im Hintergrund → nur die Aufgaben
+  expect(kinds()).toEqual(["float-todo"]);
+  // Nur Subagent läuft → „arbeitet…“ erscheint trotzdem, zuerst
+  send({
+    type: "jobs",
+    jobs: [
+      {
+        id: "ses_k",
+        kind: "subagent",
+        sessionID: "ses_w",
+        childSessionID: "ses_k",
+        status: "running"
+      }
+    ]
+  });
+  await wait();
+  expect(kinds()).toEqual(["float-working", "float-chip jobs-chip", "float-todo"]);
+  expect(bar.querySelector(".float-working")?.textContent).toContain("working");
+  expect(document.querySelector(".working-row")).toBeNull(); // keine eigene Zeile mehr
+  // Subagent fertig, Haupt-Agent arbeitet → nur „arbeitet…“ + Aufgaben
+  send({
+    type: "jobs",
+    jobs: [
+      {
+        id: "ses_k",
+        kind: "subagent",
+        sessionID: "ses_w",
+        childSessionID: "ses_k",
+        status: "completed"
+      }
+    ]
+  });
+  send({ type: "busyChanged", sessionID: "ses_w", busy: true });
+  await wait();
+  expect(kinds()).toEqual(["float-working", "float-todo"]);
 });

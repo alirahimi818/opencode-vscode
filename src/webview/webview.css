@@ -3237,7 +3237,8 @@ mark.search-hit.current {
 .float-bar {
   position: relative;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  min-width: 0;
   align-items: center;
   gap: 6px;
   margin-bottom: 6px;
@@ -3433,4 +3434,36 @@ mark.search-hit.current {
 [dir="rtl"] .jobs-section[aria-expanded="false"] svg,
 [dir="rtl"] .jobs-sub-toggle[aria-expanded="false"] svg {
   transform: rotate(90deg);
+}
+
+/* „arbeitet…“ als erstes Element der Leiste; alles in einer Zeile. */
+.float-working {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding-inline: 4px 2px;
+  font-size: 11.5px;
+  color: var(--vscode-descriptionForeground);
+}
+
+.float-chip {
+  min-width: 0;
+  flex-shrink: 1;
+}
+
+.float-chip > span:last-child {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.float-todo {
+  display: flex;
+  min-width: 0;
+}
+
+/* Aufgaben-Chip ist kurz – nie stauchen (die Zahl muss sichtbar bleiben). */
+.todo-chip {
+  flex-shrink: 0;
 }

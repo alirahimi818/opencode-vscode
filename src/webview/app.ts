@@ -279,7 +279,6 @@ export class ChatApp {
   /** Kontextmenü des Senden-Buttons (Zustellart). */
   private sendMenu!: HTMLElement;
   private sendMenuOutside: ((e: MouseEvent) => void) | null = null;
-  private workingRow!: HTMLElement;
   private slashMenu!: HTMLElement;
   private editHint!: HTMLElement;
   /** Session-Nutzungszeile über dem Nachrichtenbereich (Tokens + Kosten). */
@@ -537,19 +536,9 @@ export class ChatApp {
     this.editHint = el("div", "edit-hint");
     this.editHint.hidden = true;
 
-    // Ladezeile über dem Composer, während die Session arbeitet.
-    this.workingRow = el("div", "working-row");
-    this.workingRow.hidden = true;
-    this.workingRow.setAttribute("role", "status");
-    this.workingRow.appendChild(el("span", "spin"));
-    this.workingRow.appendChild(el("span", "working-text", t(this.locale, "working")));
-
-    // Ring-Gauge (Groesse der Composer-Icons) fuer das belegte
-    // Kontextfenster – steht in der unteren Composer-Aktionszeile
-    // neben der Modus-Auswahl. Bei Hover/Focus zeigt ein Tooltip die
-    // Details (je Wert eine Zeile) plus den Kompaktieren-Button
-    // (serverseitige Zusammenfassung). Der Button ist also nur im
-    // Tooltip sichtbar. Ohne Session verborgen.
+    // Ring-Gauge fuer das belegte Kontextfenster; Tooltip bei Hover/Focus zeigt
+    // Details plus den Kompaktieren-Button (serverseitige Zusammenfassung),
+    // der nur im Tooltip sichtbar ist. Ohne Session verborgen.
     const gauge = ringGauge();
     this.ringProgress = gauge.progress;
     this.contextRing = el("button", "context-ring", gauge.svg);
@@ -701,7 +690,9 @@ export class ChatApp {
     this.revertBar.setAttribute("role", "status");
     this.floatBar = el("div", "float-bar");
     this.floatBar.hidden = true;
-    footer.append(this.editHint, this.floatBar, this.workingRow, this.revertBar, composer);
+    // Eine Zeile über der Eingabe: „arbeitet…“, Hintergrund-Aufgaben und
+    // Aufgabenliste nebeneinander (die frühere eigene „arbeitet“-Zeile entfällt).
+    footer.append(this.editHint, this.floatBar, this.revertBar, composer);
 
     this.toastsEl = el("div", "toasts");
     this.toastsEl.setAttribute("role", "status");
@@ -2000,21 +1991,30 @@ export class ChatApp {
       todos.some((x) => x.status !== "completed" && x.status !== "cancelled");
     // Nur neu zeichnen, wenn sich der Inhalt geändert hat – sonst ersetzte
     // jedes Streaming-Update die Leiste (Flackern, offene Liste geht zu).
-    const signature = JSON.stringify([running, showTodos ? todos : null]);
+    // „arbeitet…“ auch, wenn nur noch Subagenten laufen (Haupt-Agent fertig).
+    const working = this.state.busy || running > 0;
+    const signature = JSON.stringify([working, running, showTodos ? todos : null]);
     if (signature === this.floatBarSignature) return;
     this.floatBarSignature = signature;
     if (!showTodos) this.setTodoPopOpen(false);
     bar.replaceChildren();
+    if (working) {
+      const w = el("span", "float-working");
+      w.setAttribute("role", "status");
+      w.append(el("span", "spin"), el("span", "working-text", t(L, "working")));
+      bar.appendChild(w);
+    }
     if (running > 0) {
       const chip = el("button", "float-chip jobs-chip");
       chip.type = "button";
+      // Kurz in der Leiste (passt auch in eine schmale Seitenleiste), voll als Tooltip.
+      const long =
+        running === 1 ? t(L, "jobsRunningOne") : t(L, "jobsRunningChip", { count: running });
+      chip.title = long;
+      chip.setAttribute("aria-label", long);
       chip.append(
         el("span", "jobs-dot"),
-        el(
-          "span",
-          "",
-          running === 1 ? t(L, "jobsRunningOne") : t(L, "jobsRunningChip", { count: running })
-        )
+        el("span", "", t(L, "jobsRunningShort", { count: running }))
       );
       chip.addEventListener("click", () => this.openJobsModal());
       bar.appendChild(chip);
@@ -2024,10 +2024,10 @@ export class ChatApp {
       const wrap = el("div", "float-todo");
       const chip = el("button", "float-chip todo-chip");
       chip.type = "button";
-      chip.append(
-        icon("list", 13),
-        el("span", "", t(L, "todoChip", { done, total: todos.length }))
-      );
+      const label = t(L, "todoChip", { done, total: todos.length });
+      chip.title = label;
+      chip.setAttribute("aria-label", label);
+      chip.append(icon("list", 13), el("span", "", `${done}/${todos.length}`));
       const pop = el("div", "float-todo-pop");
       pop.appendChild(this.buildTodoPart(todos));
       if (this.todoPopOpen) wrap.classList.add("open");
@@ -4224,7 +4224,7 @@ export class ChatApp {
       this.sendBtn.replaceChildren(icon(stopMode ? "stop" : "send", stopMode ? 13 : 15));
     }
     this.sendBtn.disabled = offline || (empty && !stopMode);
-    this.workingRow.hidden = !this.state.busy;
+    this.renderFloatBar();
     const title = stopMode
       ? t(this.locale, "stopResponse")
       : this.state.busy
