@@ -728,6 +728,22 @@ describe("ChatController: Senden / Stoppen / Wiederholen", () => {
     }
   });
 
+  it("Zustellart: queue/steer gehen als delivery mit, interrupt stoppt erst", async () => {
+    const h = makeHarness();
+    const c = makeController(h);
+    await sendInConnected(c);
+    h.queue.push(ev("session.status", { sessionID: "ses_new", status: { type: "busy" } }));
+    await settle();
+    await c.controller.send("später bitte", [], undefined, "queue");
+    expect(promptBodyOf(h.prompt, 1)).toEqual({ text: "später bitte", delivery: "queue" });
+    await c.controller.send("sofort", [], undefined, "steer");
+    expect(promptBodyOf(h.prompt, 2)).toEqual({ text: "sofort", delivery: "steer" });
+    h.interrupt.mockClear();
+    await c.controller.send("neu anfangen", [], undefined, "interrupt");
+    expect(h.interrupt).toHaveBeenCalledWith({ sessionID: "ses_new" }, expect.anything());
+    expect(promptBodyOf(h.prompt, 3)).toEqual({ text: "neu anfangen" });
+  });
+
   it("compact bei busy Session wird abgelehnt (kein Serveraufruf)", async () => {
     const h = makeHarness();
     const c = makeController(h);

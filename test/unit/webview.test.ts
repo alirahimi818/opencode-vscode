@@ -309,10 +309,9 @@ it("Modell-Pill: Menü mit Beschreibung, Häkchen und Denk-Stufen-Punkten", asyn
   expect(items[1]!.querySelector("svg")).toBeTruthy();
 
   // Regression (0.4.2): der Hover-Update darf NICHT neu rendern – dieselben
-  // DOM-Knoten müssen bestehen bleiben. Ein replaceChildren() +
-  // scrollIntoView unter einem stillstehenden Cursor löst beim
-  // Wheel-Scrollen endlose Enter/Render-Zyklen aus, und die Liste lässt
-  // sich nicht scrollen ("hängt").
+  // DOM-Knoten müssen bleiben, sonst lösen replaceChildren() + scrollIntoView
+  // unter stillstehendem Cursor endlose Enter/Render-Zyklen beim Wheel-Scrollen
+  // aus (die Liste lässt sich nicht scrollen, "hängt").
   const nodesAfterHover = Array.from(menu.querySelectorAll<HTMLElement>(".model-item"));
   nodesAfterHover.forEach((n, i) => expect(n).toBe(items[i]));
 
@@ -2159,4 +2158,103 @@ it("Review-Fixes: Zurückspulen-Buttons folgen busy, fremde Änderungen verworfe
   up(); // /review
   expect(input.value).toBe("/review");
   expect(document.querySelector<HTMLElement>(".slash-menu")!.hidden).toBe(true);
+});
+
+it("Senden/Stoppen in einem Button, Rechtsklick-Menü und Alt+Enter; Suche ohne Tool-Zeilen", async () => {
+  vi.resetModules();
+  window.localStorage.removeItem("opencodeChat.searchThinking");
+  installVsCodeApi();
+  posts.length = 0;
+  document.body.innerHTML = '<div id="root"></div>';
+  document.documentElement.setAttribute("data-locale", "en");
+  await import("../../src/webview/webview");
+  const send = (data: unknown): void => {
+    window.dispatchEvent(new MessageEvent("message", { data }));
+  };
+  const wait = (ms = 30): Promise<void> => new Promise((r) => setTimeout(r, ms));
+  send({ type: "connection", status: "connected" });
+  send({
+    type: "chatState",
+    sessionID: "ses_s",
+    messages: [
+      {
+        id: "a1",
+        sessionID: "ses_s",
+        role: "assistant",
+        timestamp: 1,
+        parts: [
+          { id: "x1", kind: "text", text: "Ich lese die Datei." },
+          {
+            id: "t1",
+            kind: "tool",
+            toolName: "read",
+            toolStatus: "success",
+            toolSummary: "Inhalt mit Pinguin"
+          }
+        ]
+      }
+    ],
+    busy: true,
+    attachments: [],
+    permissions: [],
+    questions: [],
+    model: null,
+    models: [],
+    permissionMode: "ask"
+  });
+  await wait();
+  const btn = document.querySelector<HTMLButtonElement>(".send-btn")!;
+  const input = document.querySelector<HTMLTextAreaElement>("textarea")!;
+  // busy + leer → Stopp
+  expect(btn.classList.contains("stop-mode")).toBe(true);
+  expect(btn.disabled).toBe(false);
+  btn.click();
+  expect(posts).toContainEqual({ type: "stop" });
+  expect(document.querySelector(".stop-btn")).toBeNull(); // kein zweiter Button mehr
+
+  // Text tippen → wieder Senden
+  input.value = "noch etwas";
+  input.dispatchEvent(new Event("input"));
+  expect(btn.classList.contains("stop-mode")).toBe(false);
+
+  // Rechtsklick → Menü mit drei Zustellarten; „Einreihen“ sendet mit delivery queue.
+  btn.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+  const menu = document.querySelector<HTMLElement>(".send-menu")!;
+  expect(menu.hidden).toBe(false);
+  const items = Array.from(menu.querySelectorAll<HTMLButtonElement>(".send-menu-item"));
+  expect(items.map((i) => i.dataset.delivery)).toEqual(["steer", "queue", "interrupt"]);
+  items[1]!.click();
+  expect(posts).toContainEqual({
+    type: "send",
+    text: "noch etwas",
+    attachments: [],
+    delivery: "queue"
+  });
+  expect(menu.hidden).toBe(true);
+
+  // Alt+Enter = einreihen, Enter = jetzt (ohne delivery = Server-Standard steer)
+  input.value = "per Tastatur";
+  input.dispatchEvent(new Event("input"));
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", altKey: true, bubbles: true }));
+  expect(posts).toContainEqual({
+    type: "send",
+    text: "per Tastatur",
+    attachments: [],
+    delivery: "queue"
+  });
+  input.value = "normal";
+  input.dispatchEvent(new Event("input"));
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  expect(posts).toContainEqual({ type: "send", text: "normal", attachments: [] });
+
+  // Suche: Tool-Ausgabe nur mit „alles durchsuchen“
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true }));
+  const bar = document.querySelector<HTMLElement>(".search-bar")!;
+  const sInput = bar.querySelector<HTMLInputElement>(".search-input")!;
+  sInput.value = "pinguin";
+  sInput.dispatchEvent(new Event("input"));
+  await wait(200);
+  expect(bar.querySelector(".search-count")?.textContent).toBe("No results");
+  bar.querySelector<HTMLButtonElement>(".search-thinking")!.click();
+  expect(bar.querySelector(".search-count")?.textContent).toBe("1 of 1");
 });

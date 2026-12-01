@@ -8,6 +8,13 @@ die Versionierung folgt [SemVer](https://semver.org/lang/de/).
 
 ### Hinzugefügt
 
+- **Senden während der Agent arbeitet:** Ein Button für Senden und Stoppen –
+  arbeitet der Agent und ist das Eingabefeld leer, stoppt er; sobald Text da
+  ist, sendet er. Rechtsklick wählt die Zustellart: **Jetzt senden**
+  (`delivery: "steer"`, vor dem nächsten Schritt des Agenten – Standard,
+  `Enter`), **Einreihen** (`"queue"`, nach der laufenden Arbeit – auch
+  `Alt+Enter`) und **Stoppen und senden** (Abbruch, dann Senden). Beide
+  Zustellarten live gegen Server 2.4.3 verifiziert.
 - **Entwurf pro Chat:** Jeder Chat (und der neue, leere Chat) hat sein
   eigenes Eingabefeld. Der Text wird fortlaufend im Projekt gespeichert
   (`workspaceState`) und überlebt Reload, Schließen des Tabs und Neustart von
@@ -23,8 +30,8 @@ die Versionierung folgt [SemVer](https://semver.org/lang/de/).
   nicht angezeigten Nachrichten werden nachgeladen –, Treffer werden
   markiert, zugeklappte Tool-Zeilen öffnen sich. `Enter` = älterer,
   `Umschalt+Enter` = neuerer Treffer, `Esc` schließt (stoppt dann nicht die
-  Antwort). Die Glühbirne in der Leiste schaltet die Suche im Denken des
-  Agenten zu (Standard: aus, wird gemerkt). Neuer Befehl „OpenCode Chat: Im
+  Antwort). Ein Umschalter in der Leiste bezieht Denken und Tool-Ausgaben ein
+  (Standard: aus, wird gemerkt). Neuer Befehl „OpenCode Chat: Im
   Chat suchen“.
 - **Diff an jeder Datei-Änderung des Agenten:** Tool-Zeilen von `edit`/`patch`
   zeigen `+/−` in der Kopfzeile; aufgeklappt folgt der farbige Diff
@@ -156,6 +163,11 @@ die Versionierung folgt [SemVer](https://semver.org/lang/de/).
 
 ### Geändert
 
+- **Suche im Chat:** Standardmäßig wird nur das Gespräch durchsucht
+  (Nachrichten und Antworten); der Umschalter (Ebenen-Symbol) bezieht auch
+  Denken, Tool-Ausgaben (gelesene/geänderte Dateien, Shell), Diffs und
+  Aufgabenlisten ein.
+- `/`-Symbol im Eingabefeld so hoch wie die übrigen Symbole.
 - **Lange Chats schneller:** Die Ansicht rendert zunächst nur die letzten
   80 Nachrichten („Frühere Nachrichten anzeigen“ lädt blockweise nach), und
   Beginn/Ende einer Antwort bauen die Nachrichtenliste nicht mehr komplett

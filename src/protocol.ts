@@ -21,7 +21,6 @@ export interface ModelChoice {
   variants?: string[];
   /** Kontextfenster in Tokens (wenn der Server es mitliefert). */
   context?: number;
-  /** Modell akzeptiert Bild-Eingaben. */
   vision?: boolean;
   /** Veröffentlichungszeitstempel (Unix-ms), wenn vom Server mitgeliefert. */
   released?: number;
@@ -68,7 +67,6 @@ export interface AgentView {
   scope?: "project" | "global";
 }
 
-/** Inhalt des Verwaltungs-Modals (Skills, MCP bzw. Agenten). */
 /** Tabs des Verwaltungs-Modals. */
 export type CatalogTab = "skills" | "mcp" | "agents";
 
@@ -172,6 +170,9 @@ export type SetupIssue =
   | { kind: "start-failed"; message: string }
   /** Verbunden, aber kein Modell verfügbar (kein Provider angemeldet). */
   | { kind: "no-models" };
+
+/** Zustellart einer Nachricht während einer laufenden Antwort. */
+export type SendDelivery = "steer" | "queue" | "interrupt";
 
 /** Status eines Subagenten (Jobs-API bzw. `Session.outcome`). */
 export type SubagentStatus = "running" | "completed" | "failed" | "cancelled";
@@ -399,12 +400,9 @@ export interface ChatErrorView {
 }
 
 /**
- * Nutzungsstatus eines Chats (wird von der Extension aus den Nachrichten
- * berechnet, kein separater REST-Aufruf). `contextUsed` = Input-Tokens der
- * letzten Assistant-Nachricht (der Kontext, den der Server beim letzten
- * Schritt tatsächlich belegt hat); `contextTotal` = Kontextfenster des
- * Modells, wenn der Server es mitliefert. `sessionTokens`/`sessionCost`
- * sind die Summen über alle Nachrichten der Session.
+ * Nutzungsstatus, von der Extension aus den Nachrichten berechnet (kein
+ * separater REST-Aufruf). `contextUsed` = Input-Tokens der letzten
+ * Assistant-Nachricht; `sessionTokens`/`sessionCost` = Session-Summen.
  */
 export interface ChatUsage {
   /** Tokens im aktiven Kontextfenster (Server-Wert des letzten Schritts). */
@@ -416,10 +414,6 @@ export interface ChatUsage {
   /** Gesamtkosten der Session in USD. */
   sessionCost: number;
 }
-
-// ---------------------------------------------------------------------------
-// Webview → Extension
-// ---------------------------------------------------------------------------
 
 export type WebviewToExtension =
   | { type: "ready" }
@@ -453,9 +447,19 @@ export type WebviewToExtension =
   /** Eine geänderte Datei im Diff-Editor öffnen (vorher ↔ jetzt). */
   | { type: "openChange"; file: string }
   | { type: "searchSessions"; query: string }
-  /** Chat-Liste auf das Projekt beschränken oder alle Chats zeigen. */
   | { type: "setSessionScope"; scope: SessionScope }
-  | { type: "send"; text: string; attachments: AttachmentRef[] }
+  | {
+      type: "send";
+      text: string;
+      attachments: AttachmentRef[];
+      /**
+       * Zustellung, während der Agent arbeitet (Server 2.4.3, live
+       * verifiziert): "steer" = vor dem nächsten Modellaufruf (Standard),
+       * "queue" = nach der laufenden Arbeit, "interrupt" = erst stoppen,
+       * dann senden (Extension-seitig).
+       */
+      delivery?: SendDelivery;
+    }
   | {
       type: "runCommand";
       /** Befehlsname ohne Schrägstrich, z. B. "init". */
@@ -506,7 +510,6 @@ export type WebviewToExtension =
    * zurück zur automatischen Service-Erkennung).
    */
   | { type: "setServerUrl" }
-  /** Aktion aus dem Einrichtungs-Banner (Installieren, CLI wählen, …). */
   | { type: "setupAction"; action: SetupAction }
   | { type: "copyText"; text: string }
   | { type: "insertAtCursor"; text: string; language?: string }
@@ -518,10 +521,6 @@ export interface PanelTabInfo {
   /** An den Tab gebundene Session (null = neuer Chat). */
   sessionID: string | null;
 }
-
-// ---------------------------------------------------------------------------
-// Extension → Webview
-// ---------------------------------------------------------------------------
 
 export type ExtensionToWebview =
   | { type: "connection"; status: ConnectionStatus; detail?: string }
@@ -551,7 +550,6 @@ export type ExtensionToWebview =
       type: "sessionList";
       sessions: SessionSummary[];
       activeID: string | null;
-      /** Aktueller Umfang der Liste. */
       scope: SessionScope;
       /** False ohne Workspace-Ordner: dann gibt es nur "alle", ohne Umschalter. */
       projectAvailable: boolean;
@@ -709,7 +707,11 @@ export function isWebviewMessage(x: unknown): x is WebviewToExtension {
       return (
         typeof x.text === "string" &&
         Array.isArray(x.attachments) &&
-        x.attachments.every(isAttachmentRef)
+        x.attachments.every(isAttachmentRef) &&
+        (x.delivery === undefined ||
+          x.delivery === "steer" ||
+          x.delivery === "queue" ||
+          x.delivery === "interrupt")
       );
     case "runCommand":
       return isNonEmptyString(x.name) && (x.text === undefined || typeof x.text === "string");

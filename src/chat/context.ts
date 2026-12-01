@@ -18,9 +18,14 @@ export interface PromptFileInput {
   mention?: { start: number; end: number; text: string };
 }
 
-/** PromptInput mit der korrekten Wire-Form der Dateianhaengte. */
 export interface WirePromptInput extends Omit<PromptInput, "files"> {
   files?: PromptFileInput[];
+  /**
+   * Zustellung bei laufender Antwort (`Session.Inbox.Delivery`, Server 2.4.3):
+   * "steer" (Standard) vor dem nächsten Modellaufruf, "queue" nach der
+   * laufenden Arbeit. Das SDK 1.19.6 kennt das Feld nicht.
+   */
+  delivery?: "steer" | "queue";
   /**
    * Explizit angehängte Skills (`PromptInput.SkillAttachment`, Server 2.3.x,
    * live verifiziert: unbekannte ID → 400 `field: "skills"`). Das SDK

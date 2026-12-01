@@ -203,3 +203,14 @@ describe("Entwürfe & Verlauf: Protokoll", () => {
     expect(isExtensionMessage({ type: "promptHistory", items: [1] })).toBe(false);
   });
 });
+
+describe("Senden: Zustellart im Protokoll", () => {
+  it("delivery steer/queue/interrupt, sonst abgelehnt", () => {
+    for (const delivery of ["steer", "queue", "interrupt"]) {
+      expect(isWebviewMessage({ type: "send", text: "x", attachments: [], delivery })).toBe(true);
+    }
+    expect(isWebviewMessage({ type: "send", text: "x", attachments: [], delivery: "now" })).toBe(
+      false
+    );
+  });
+});

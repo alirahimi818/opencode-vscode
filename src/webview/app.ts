@@ -21,6 +21,7 @@ import type {
   SkillItem,
   RevertFile,
   RevertView,
+  SendDelivery,
   SetupAction,
   SetupIssue,
   SubagentStatus,
@@ -259,7 +260,9 @@ export class ChatApp {
   private historyNavigating = false;
   private fileInput!: HTMLInputElement;
   private sendBtn!: HTMLButtonElement;
-  private stopBtn!: HTMLElement;
+  /** Kontextmenü des Senden-Buttons (Zustellart). */
+  private sendMenu!: HTMLElement;
+  private sendMenuOutside: ((e: MouseEvent) => void) | null = null;
   private workingRow!: HTMLElement;
   private slashMenu!: HTMLElement;
   private editHint!: HTMLElement;
@@ -589,6 +592,8 @@ export class ChatApp {
       // Eigene Eingabe beendet das Blättern im Verlauf und wird Entwurf.
       if (!this.historyNavigating) this.historyIndex = -1;
       this.scheduleDraftSave();
+      // Senden/Stoppen-Button folgt dem Inhalt (leer + busy = Stopp).
+      this.renderInput();
     });
     // Beim Ausblenden/Schließen den Entwurf sofort sichern (Reload, Tab zu).
     window.addEventListener("pagehide", () => this.flushDraft());
@@ -608,12 +613,18 @@ export class ChatApp {
     this.sendBtn.appendChild(icon("send", 15));
     this.sendBtn.setAttribute("aria-label", t(this.locale, "send"));
     this.sendBtn.title = t(this.locale, "send");
-    this.sendBtn.addEventListener("click", () => this.send());
-    this.stopBtn = iconButton("stop", t(this.locale, "stopResponse"), () =>
-      this.post({ type: "stop" })
-    );
-    this.stopBtn.className = "icon-btn stop-btn";
-    this.stopBtn.hidden = true;
+    // Ein Button für Senden und Stoppen: arbeitet der Agent und ist das
+    // Eingabefeld leer, stoppt er; sobald Text da ist, sendet er wieder.
+    this.sendBtn.addEventListener("click", () => {
+      if (this.sendBtn.classList.contains("stop-mode")) this.post({ type: "stop" });
+      else this.send();
+    });
+    // Rechtsklick: Zustellart wählen (jetzt / einreihen / stoppen und senden).
+    this.sendBtn.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      this.toggleSendMenu();
+    });
+    this.sendMenu = this.buildSendMenu();
     const actionsSpacer = el("div", "composer-spacer");
     const composerActions = el("div", "composer-actions");
     // Verstecktes Datei-Feld: öffnet den nativen System-Dateidialog des
@@ -644,7 +655,6 @@ export class ChatApp {
     // erscheint und verschwindet auf der anderen Seite).
     composerActions.appendChild(this.contextTipWrap);
     composerActions.appendChild(actionsSpacer);
-    composerActions.appendChild(this.stopBtn);
     composerActions.appendChild(this.sendBtn);
     const composer = el("div", "composer");
     this.composer = composer;
@@ -655,6 +665,7 @@ export class ChatApp {
       this.slashMenu,
       this.input,
       composerActions,
+      this.sendMenu,
       this.modelMenu,
       this.modeMenu
     );
@@ -859,7 +870,74 @@ export class ChatApp {
     }
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
-      this.send();
+      // Alt+Enter: einreihen (nach der laufenden Arbeit zustellen).
+      this.send(e.altKey ? "queue" : undefined);
+    }
+  }
+
+  /** Menü „Jetzt senden / Einreihen / Stoppen und senden“ (Rechtsklick). */
+  private buildSendMenu(): HTMLElement {
+    const menu = el("div", "send-menu");
+    menu.hidden = true;
+    menu.setAttribute("role", "menu");
+    menu.setAttribute("aria-label", t(this.locale, "sendMenuLabel"));
+    const entries: [SendDelivery, IconName, "sendSteer" | "sendQueue" | "sendInterrupt"][] = [
+      ["steer", "send", "sendSteer"],
+      ["queue", "list", "sendQueue"],
+      ["interrupt", "stop", "sendInterrupt"]
+    ];
+    for (const [delivery, iconName, key] of entries) {
+      const row = el("button", "settings-item send-menu-item");
+      row.type = "button";
+      row.setAttribute("role", "menuitem");
+      row.dataset.delivery = delivery;
+      row.appendChild(icon(iconName, 14));
+      const text = el("span", "settings-item-text");
+      text.append(
+        el("span", "settings-item-label", t(this.locale, key)),
+        el("span", "settings-item-desc", t(this.locale, `${key}Desc` as Parameters<typeof t>[1]))
+      );
+      row.appendChild(text);
+      row.addEventListener("click", () => this.send(delivery));
+      menu.appendChild(row);
+    }
+    menu.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        this.closeSendMenu();
+        this.input.focus();
+      }
+    });
+    return menu;
+  }
+
+  private toggleSendMenu(): void {
+    if (!this.sendMenu.hidden) {
+      this.closeSendMenu();
+      return;
+    }
+    const empty = this.input.value.trim().length === 0 && this.state.attachments.length === 0;
+    for (const row of Array.from(this.sendMenu.querySelectorAll<HTMLButtonElement>("button"))) {
+      // Ohne Text gibt es nichts zu senden; „Stoppen und senden“ nur bei laufender Antwort.
+      row.disabled = empty || (row.dataset.delivery === "interrupt" && !this.state.busy);
+    }
+    this.sendMenu.hidden = false;
+    this.sendMenu.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+    this.sendMenuOutside = (e: MouseEvent) => {
+      if (!this.sendMenu.contains(e.target as Node) && e.target !== this.sendBtn) {
+        this.closeSendMenu();
+      }
+    };
+    document.addEventListener("mousedown", this.sendMenuOutside, true);
+  }
+
+  private closeSendMenu(): void {
+    if (!this.sendMenu || this.sendMenu.hidden) return;
+    this.sendMenu.hidden = true;
+    if (this.sendMenuOutside) {
+      document.removeEventListener("mousedown", this.sendMenuOutside, true);
+      this.sendMenuOutside = null;
     }
   }
 
@@ -947,7 +1025,8 @@ export class ChatApp {
    * Sendet die Eingabe. Busy ist keine Sperre mehr: weitere Nachrichten
    * werden vom Server als Steuereingaben angenommen (eingereiht).
    */
-  private send(): void {
+  private send(delivery?: SendDelivery): void {
+    this.closeSendMenu();
     const text = this.input.value;
     const chips = this.state.attachments;
     if (text.trim().length === 0 && chips.length === 0) return;
@@ -960,7 +1039,12 @@ export class ChatApp {
       this.post({ type: "runCommand", name: cmd.name, text: cmd.args });
       this.state.attachments = [];
     } else {
-      this.post({ type: "send", text, attachments: chips });
+      this.post({
+        type: "send",
+        text,
+        attachments: chips,
+        ...(delivery && delivery !== "steer" ? { delivery } : {})
+      });
       // Optimistisch leeren: die Nachricht trägt die Chips jetzt selbst.
       // Die Extension bestaetigt anschliessend per attachments-Message.
       this.state.attachments = [];
@@ -1645,7 +1729,7 @@ export class ChatApp {
     this.searchCount = el("span", "search-count");
     this.searchCount.setAttribute("aria-live", "polite");
     this.searchThinkingBtn = iconButton(
-      "bulb",
+      "layers",
       "",
       () => {
         this.searchThinking = !this.searchThinking;
@@ -3745,15 +3829,24 @@ export class ChatApp {
     // dürfen weitere Nachrichten eintippen und gesendet werden (der Server
     // nimmt sie als Steuereingaben an).
     this.input.disabled = offline;
-    this.sendBtn.disabled =
-      offline || (this.input.value.trim().length === 0 && this.state.attachments.length === 0);
-    this.stopBtn.hidden = !this.state.busy;
+    const empty = this.input.value.trim().length === 0 && this.state.attachments.length === 0;
+    // Arbeitet der Agent und ist nichts eingegeben → derselbe Button stoppt.
+    const stopMode = this.state.busy && empty && !offline;
+    if (this.sendBtn.classList.contains("stop-mode") !== stopMode) {
+      this.sendBtn.classList.toggle("stop-mode", stopMode);
+      this.sendBtn.replaceChildren(icon(stopMode ? "stop" : "send", stopMode ? 13 : 15));
+    }
+    this.sendBtn.disabled = offline || (empty && !stopMode);
     this.workingRow.hidden = !this.state.busy;
-    this.sendBtn.title = this.state.busy
-      ? t(this.locale, "sendQueued")
-      : offline
-        ? t(this.locale, "noConnection")
-        : t(this.locale, "send");
+    const title = stopMode
+      ? t(this.locale, "stopResponse")
+      : this.state.busy
+        ? t(this.locale, "sendBusyTitle")
+        : offline
+          ? t(this.locale, "noConnection")
+          : t(this.locale, "send");
+    this.sendBtn.title = title;
+    this.sendBtn.setAttribute("aria-label", title);
   }
 
   private pushToast(text: string, kind: "info" | "error"): void {
@@ -3914,9 +4007,11 @@ const INITIAL_RENDER_LIMIT = 80;
 const RENDER_LIMIT_STEP = 100;
 
 /** Durchsuchbarer Text einer Nachricht (Vorfilter, klein geschrieben). */
-function searchableText(m: ChatMessageView, thinking: boolean): string {
+function searchableText(m: ChatMessageView, everything: boolean): string {
+  // Aus: nur das Gespräch (Nachrichtentext + Antwort-Text); an: auch Denken,
+  // Tool-Zeilen (gelesene/geänderte Dateien, Shell), Diffs, Aufgaben.
   const parts = (m.parts ?? [])
-    .filter((p) => thinking || p.kind !== "reasoning")
+    .filter((p) => everything || p.kind === "text")
     .map((p) =>
       [
         p.text,
@@ -3942,9 +4037,11 @@ function searchableText(m: ChatMessageView, thinking: boolean): string {
  * Dokument-Reihenfolge. Eingabefelder und Buttons bleiben unberührt.
  */
 function highlightMatches(root: HTMLElement, q: string, thinking: boolean): HTMLElement[] {
-  // Ohne „Denken durchsuchen“ bleiben Denk-Blöcke (details.reasoning) außen vor.
+  // Nur Gespräch: Denken, Tool-/Shell-Zeilen, Diffs, Aufgaben und
+  // Subagent-Startkarten bleiben außen vor.
   const skip =
-    "button, textarea, input, .earlier-btn, .msg-meta" + (thinking ? "" : ", .reasoning");
+    "button, textarea, input, .earlier-btn, .msg-meta" +
+    (thinking ? "" : ", .reasoning, details.tool, .todo-card, .subagent-card");
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     acceptNode: (node) => {
       const parent = node.parentElement;

@@ -18,6 +18,7 @@ import type {
   CommandItem,
   SkillItem,
   ConnectionStatus,
+  SendDelivery,
   SetupAction,
   SetupIssue,
   ExtensionToWebview,
@@ -182,12 +183,8 @@ const META_REFRESH_DELAY_MS = 500;
 /** agent/model/command.updated: der Server schickt die Benachrichtigungen
  * gebündelt; ein gemeinsamer Re-Fetch-Timeout reicht. */
 const CATALOG_REFRESH_DELAY_MS = 500;
-/**
- * Verzögerung des Stuck-Checks: Eine Session, die busy ist, aber keine
- * Frage-/Permission-Karte kennt, wartet vermutlich auf eine unsichtbare
- * Anfrage. Nach dieser Zeit fragt die Extension den Server aktiv nach
- * ausstehenden Requests und wiederholt das, solange nichts erscheint.
- */
+// Stuck-Check: eine busy-Session ohne Frage-/Permission-Karte wartet vermutlich
+// auf eine unsichtbare Anfrage; nach dieser Zeit aktiv beim Server nachfragen.
 const STUCK_CHECK_DELAY_MS = 15000;
 const SELECTED_MODEL_KEY = "opencodeChat.selectedModel";
 const ACTIVE_SESSION_KEY = "opencodeChat.activeSession";
@@ -329,7 +326,6 @@ export class ChatController {
    * verschieben nur die Webviews, die auf der alten Global-Session saßen.
    */
   private readonly webviewSessions = new Map<WebviewLike, string | null>();
-  /** Zähler für eindeutige IDs der Bild-Anhänge. */
   private imageSeq = 0;
   private readonly sessionStates = new Map<string, ChatSessionState>();
   private readonly lastEventAt = new Map<string, number>();
@@ -418,7 +414,6 @@ export class ChatController {
   /** Chat-Tabs im Panel-Webview (rechte Fläche); Invariante: mindestens 1. */
   private panelTabs: PanelTab[] = [];
   private activePanelTabId: string | null = null;
-  /** Sequenznummer für neue Tab-IDs (tab-N). */
   private panelTabSeq = 1;
   /** Aktuell registriertes Panel-Webview (null = Panel nicht offen). */
   private panelWebview: WebviewLike | null = null;
@@ -776,7 +771,6 @@ export class ChatController {
     }
   }
 
-  /** Liegt noch ein Webview auf einem leeren Chat (Bindung null)? */
   private hasEmptyWebview(): boolean {
     for (const bound of this.webviewSessions.values()) if (bound === null) return true;
     return false;
@@ -1368,13 +1362,10 @@ export class ChatController {
   // -------------------------------------------------------------------------
 
   /**
-   * Scheduling der Stuck-Rettung: Wenn eine Session busy ist, aber keine
-   * Frage-/Permission-Karte kennt, wartet sie vermutlich auf eine Anfrage,
-   * die die Extension nie erhalten hat (z. B. gestellt, bevor der
-   * (Neu-)SSE-Stream lief – diese Events werden nach einem Reconnect nicht
-   * erneut gesendet). `maybeScheduleStuckCheck` setzt einen Einweg-Timer,
-   * dessen Ablauf `syncPendingRequests` auslöst; bei Cards oder Idle wird
-   * ein laufender Timer storniert.
+   * Stuck-Rettung: eine busy-Session ohne Karte wartet vermutlich auf eine
+   * Anfrage, die die Extension nie erhalten hat (Events kommen nach einem
+   * Reconnect nicht erneut). Setzt einen Einweg-Timer, der `syncPendingRequests`
+   * auslöst; bei Cards oder Idle wird ein laufender Timer storniert.
    */
   private maybeScheduleStuckCheck(sessionID: string): void {
     const st = this.sessionStates.get(sessionID);
@@ -1723,7 +1714,6 @@ export class ChatController {
     void this.refreshSessions();
   }
 
-  /** Chat-Liste auf das Projekt beschränken oder alle Chats zeigen. */
   async setSessionScope(scope: SessionScope): Promise<void> {
     if (scope === this.sessionScope) return;
     this.sessionScope = scope;
@@ -1737,7 +1727,12 @@ export class ChatController {
   // Senden / Stoppen / Wiederholen
   // -------------------------------------------------------------------------
 
-  async send(text: string, chips: AttachmentRef[], target?: WebviewLike): Promise<void> {
+  async send(
+    text: string,
+    chips: AttachmentRef[],
+    target?: WebviewLike,
+    delivery?: SendDelivery
+  ): Promise<void> {
     const trimmed = text.trim();
     if (trimmed.length === 0 && chips.length === 0) return;
     if (this.status === "auth-error") {
@@ -1792,6 +1787,12 @@ export class ChatController {
       // Vorgemerktes Zurückspulen gilt mit der neuen Nachricht als bestätigt.
       await this.commitPendingRevert(sessionID);
       const input = toPromptInput(trimmed, this.collectSendAttachments(chips));
+      // „Stoppen und senden“: laufende Antwort erst unterbrechen.
+      if (delivery === "interrupt" && this.sessionStates.get(sessionID)?.busy) {
+        await s.interrupt(sessionID);
+      } else if (delivery === "steer" || delivery === "queue") {
+        input.delivery = delivery;
+      }
       await s.sendPrompt(sessionID, input);
       // Der Prompt ist angenommen: die Composer-Chips wandern jetzt in der
       // Nutzernachricht mit und werden verbraucht. Ohne Leeren klebt der Chip
@@ -2076,7 +2077,6 @@ export class ChatController {
     void this.state.update(DRAFTS_KEY, all);
   }
 
-  /** Zuletzt gesendete Prompts (neueste zuerst). */
   promptHistory(): string[] {
     const raw = this.state.get<unknown>(PROMPT_HISTORY_KEY);
     return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : [];
@@ -2112,7 +2112,6 @@ export class ChatController {
     return this.setupIssue;
   }
 
-  /** Setzt den Einrichtungs-Zustand und meldet ihn allen Webviews. */
   setSetupIssue(issue: SetupIssue | null): void {
     if (JSON.stringify(issue) === JSON.stringify(this.setupIssue)) return;
     this.setupIssue = issue;
@@ -2160,7 +2159,6 @@ export class ChatController {
     return ws ? { directory: ws.path } : undefined;
   }
 
-  /** Aktuell bekannte Skills (Stand des letzten refreshSkills). */
   getSkills(): SkillItem[] {
     return this.skills;
   }
@@ -2527,7 +2525,6 @@ export class ChatController {
     this.refreshAutoChips();
   }
 
-  /** Auswahl des aktiven Editors anhängen (Befehl und Webview). */
   attachSelection(): Promise<void> {
     return this.addAttachments("selection");
   }
@@ -2924,7 +2921,7 @@ export class ChatController {
         return;
       case "send":
         this.recordPrompt(msg.text);
-        await this.send(msg.text, msg.attachments, target);
+        await this.send(msg.text, msg.attachments, target, msg.delivery);
         return;
       case "runCommand":
         this.recordPrompt(`/${msg.name}${msg.text ? " " + msg.text : ""}`);

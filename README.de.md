@@ -109,8 +109,9 @@ und dasselbe Passwort über **OpenCode Chat: Server-Passwort setzen** eintragen.
 ## Befehle
 
 `Strg+Alt+C` Chat öffnen · `Strg+Alt+N` neuer Chat · `Strg+F` im Chat
-suchen · `↑`/`↓` (Cursor am Anfang/Ende der Eingabe) frühere Prompts · `Esc`
-Antwort stoppen. Nicht gesendeter Text bleibt pro Chat erhalten, auch über
+suchen · `↑`/`↓` (Cursor am Anfang/Ende der Eingabe) frühere Prompts · `Alt+Enter`
+Nachricht einreihen, während der Agent arbeitet (Rechtsklick auf Senden für
+alle Optionen) · `Esc` Antwort stoppen. Nicht gesendeter Text bleibt pro Chat erhalten, auch über
 Reloads hinweg.
 Alles Weitere steht in der Befehlspalette unter **OpenCode Chat:** – im Editor
 öffnen, Einrichtung prüfen, Server starten / neu starten / stoppen, Passwort setzen,

@@ -99,7 +99,7 @@ export type IconName =
   | "undo"
   | "diff"
   | "search"
-  | "bulb"
+  | "layers"
   | "chevron-up"
   | "chevron-down";
 
@@ -115,7 +115,8 @@ const ICON_PATHS: Record<IconName, string[]> = {
   ],
   type: ["M4 7V4h16v3", "M9 20h6", "M12 4v16"],
   // Box (Eingabefeld) mit Slash darin: öffnet das Befehlsmenü.
-  slash: ["M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z", "M14.5 8l-5 8"],
+  // Gleiche Höhe wie die übrigen Composer-Icons (quadratischer Rahmen)
+  slash: ["M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z", "M15 7l-6 10"],
   folder: ["M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"],
   send: ["M22 2L11 13", "M22 2l-7 20-4-9-9-4 20-7z"],
   stop: ["M6 6h12v12H6z"],
@@ -175,8 +176,8 @@ const ICON_PATHS: Record<IconName, string[]> = {
   ],
   search: ["M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16z", "M21 21l-4.35-4.35"],
   "chevron-up": ["M18 15l-6-6-6 6"],
-  // Glühbirne (Denken / Thinking)
-  bulb: ["M9 18h6", "M10 22h4", "M12 2a7 7 0 0 0-4 12.74V17h8v-2.26A7 7 0 0 0 12 2z"],
+  // Ebenen (Suche auch in Denken/Tools/Diffs)
+  layers: ["M12 2l10 5-10 5L2 7z", "M2 17l10 5 10-5", "M2 12l10 5 10-5"],
   "chevron-down": ["M6 9l6 6 6-6"]
 };
 

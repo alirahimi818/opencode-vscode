@@ -15,9 +15,8 @@ import { baseLanguage } from "./uiDirection";
 export type Locale = "en" | "de";
 
 /**
- * Leitet das Locale aus einem BCP-47-Tag (z. B. "de-CH", "en-gb", "fa-IR")
- * ab. Nur die Basis-Sprache "de" ergibt Deutsch, alles andere Englisch.
- * Ein leeres/fehlendes Tag ergibt den Default "en".
+ * Locale aus einem BCP-47-Tag (z. B. "de-CH", "en-gb", "fa-IR"): nur die
+ * Basis-Sprache "de" ergibt Deutsch, sonst "en" (Default, auch bei leer).
  */
 export function resolveLocale(vscodeLanguage?: string | null): Locale {
   return baseLanguage(vscodeLanguage) === "de" ? "de" : "en";
@@ -152,8 +151,18 @@ const EN = {
   searchNext: "Next (newer) match – Shift+Enter",
   searchClose: "Close search – Esc",
   searchNoResults: "No results",
-  searchThinkingOn: "Also searching the agent's thinking – click to exclude it",
-  searchThinkingOff: "Thinking is not searched – click to include it",
+  searchThinkingOn:
+    "Searching everything (thinking, tool output, diffs) – click to search only the conversation",
+  searchThinkingOff:
+    "Searching only the conversation – click to also search thinking, tool output and diffs",
+  sendSteer: "Send now",
+  sendSteerDesc: "Reaches the agent before its next step, even mid-work (Enter)",
+  sendQueue: "Queue",
+  sendQueueDesc: "Delivered after the current work is finished (Alt+Enter)",
+  sendInterrupt: "Stop and send",
+  sendInterruptDesc: "Stops the current answer, then sends this message",
+  sendMenuLabel: "Send options",
+  sendBusyTitle: "Send (Enter: now · Alt+Enter: queue · right-click: more)",
   searchCount: "{current} of {total}",
   toolDiffTruncated: "… (diff shortened)",
   subagentOpen: "Open",
@@ -421,7 +430,6 @@ const EN = {
   relativeDays: "{n} d ago"
 } as const;
 
-/** Deutsch muss exakt dieselben Keys abdecken. */
 const DE: Record<keyof typeof EN, string> = {
   filePart: "[Datei: {name}]",
   errOutputLength: "Antwort wurde wegen des Längenlimits abgebrochen.",
@@ -535,8 +543,19 @@ const DE: Record<keyof typeof EN, string> = {
   searchNext: "Nächster (neuerer) Treffer – Umschalt+Enter",
   searchClose: "Suche schließen – Esc",
   searchNoResults: "Keine Treffer",
-  searchThinkingOn: "Durchsucht auch das Denken des Agenten – klicken zum Ausschließen",
-  searchThinkingOff: "Denken wird nicht durchsucht – klicken zum Einbeziehen",
+  searchThinkingOn:
+    "Durchsucht alles (Denken, Tool-Ausgaben, Diffs) – klicken, um nur das Gespräch zu durchsuchen",
+  searchThinkingOff:
+    "Durchsucht nur das Gespräch – klicken, um auch Denken, Tool-Ausgaben und Diffs zu durchsuchen",
+  sendSteer: "Jetzt senden",
+  sendSteerDesc:
+    "Erreicht den Agenten vor seinem nächsten Schritt, auch mitten in der Arbeit (Enter)",
+  sendQueue: "Einreihen",
+  sendQueueDesc: "Wird zugestellt, wenn die laufende Arbeit fertig ist (Alt+Enter)",
+  sendInterrupt: "Stoppen und senden",
+  sendInterruptDesc: "Bricht die laufende Antwort ab und sendet dann diese Nachricht",
+  sendMenuLabel: "Sendeoptionen",
+  sendBusyTitle: "Senden (Enter: jetzt · Alt+Enter: einreihen · Rechtsklick: mehr)",
   searchCount: "{current} von {total}",
   toolDiffTruncated: "… (Diff gekürzt)",
   subagentOpen: "Öffnen",
