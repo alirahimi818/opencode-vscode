@@ -180,6 +180,12 @@ export class ChatApp {
   /** "/"-Button der Aktionszeile (zählt beim Outside-Klick zum Menü). */
   private slashBtn!: HTMLButtonElement;
   /**
+   * Vom Nutzer auf-/zugeklappte Tool-, Shell- und Denk-Zeilen (Part-ID →
+   * offen). Überlebt das Neuzeichnen; ohne Eintrag gilt die Grundregel
+   * „offen, solange es läuft“.
+   */
+  private readonly partOpen = new Map<string, boolean>();
+  /**
    * Ein gemeinsamer mousedown-Listener schließt "/"-Menü und Chat-Liste,
    * sobald außerhalb geklickt wird.
    */
@@ -3076,7 +3082,7 @@ export class ChatApp {
       }
       case "reasoning": {
         const det = el("details", "reasoning");
-        if (part.streaming) det.open = true;
+        this.applyOpenState(det, part.id, part.streaming === true);
         det.appendChild(el("summary", "reasoning-summary", t(this.locale, "thinkingLabel")));
         const md = el("div", "md reasoning-md");
         md.innerHTML = renderMarkdown(part.text ?? "");
@@ -3095,7 +3101,10 @@ export class ChatApp {
   private buildToolPart(part: ChatPart): HTMLElement {
     const status = part.toolStatus ?? "running";
     const det = el("details", "tool tool-" + status);
-    if (status === "running" || (part.toolDetail && part.toolDetail.length > 0)) det.open = true;
+    // Offen, solange das Tool läuft (bzw. bei Fehler); fertig = zugeklappt.
+    // Früher öffnete jede Zeile mit Detailtext – live trägt jede Zeile die
+    // Tool-Eingabe als Detail, damit blieben alle Zeilen offen.
+    this.applyOpenState(det, part.id, status === "running" || status === "failed");
     const summary = el("summary", "tool-summary");
     summary.appendChild(
       status === "running"
@@ -3175,6 +3184,21 @@ export class ChatApp {
     }
     box.appendChild(pre);
     return box;
+  /**
+   * Auf-/Zu-Zustand einer Zeile: die Wahl des Nutzers (Klick auf die
+   * Kopfzeile) hat Vorrang vor der Grundregel `defaultOpen`.
+   */
+  private applyOpenState(det: HTMLDetailsElement, partID: string, defaultOpen: boolean): void {
+    det.open = this.partOpen.get(partID) ?? defaultOpen;
+    det.addEventListener("click", (e) => {
+      // Nur Klicks auf die eigene Kopfzeile (nicht auf verschachtelte Zeilen).
+      const summary = (e.target as HTMLElement | null)?.closest("summary");
+      if (!summary || summary.parentElement !== det) return;
+      // Der Klick schaltet erst nach diesem Handler um → neuer Zustand = !open.
+      this.partOpen.set(partID, !det.open);
+    });
+  }
+
   }
 
   /** Ergebnis eines Subagenten zu einer Kind-Session (falls schon da). */
@@ -3331,7 +3355,8 @@ export class ChatApp {
   private buildShellPart(part: ChatPart): HTMLElement {
     const det = el("details", "tool shell");
     const running = part.streaming === true && !part.output;
-    if (!running) det.open = true;
+    // Offen, solange der Befehl läuft (Ausgabe live sichtbar); danach zu.
+    this.applyOpenState(det, part.id, part.streaming === true);
     const summary = el("summary", "tool-summary");
     summary.appendChild(icon("terminal", 13));
     if (running) summary.appendChild(el("span", "spin"));

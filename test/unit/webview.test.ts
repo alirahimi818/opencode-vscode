@@ -2258,3 +2258,84 @@ it("Senden/Stoppen in einem Button, Rechtsklick-Menü und Alt+Enter; Suche ohne 
   bar.querySelector<HTMLButtonElement>(".search-thinking")!.click();
   expect(bar.querySelector(".search-count")?.textContent).toBe("1 of 1");
 });
+
+it("Tool-/Shell-Zeilen: offen solange sie laufen, danach zu; eigene Wahl bleibt beim Neuzeichnen", async () => {
+  vi.resetModules();
+  installVsCodeApi();
+  document.body.innerHTML = '<div id="root"></div>';
+  document.documentElement.setAttribute("data-locale", "en");
+  await import("../../src/webview/webview");
+  const send = (data: unknown): void => {
+    window.dispatchEvent(new MessageEvent("message", { data }));
+  };
+  const wait = (ms = 40): Promise<void> => new Promise((r) => setTimeout(r, ms));
+  const tool = (over: Record<string, unknown>) => ({
+    id: "call_1",
+    kind: "tool",
+    toolName: "read",
+    ...over
+  });
+  const msg = (parts: unknown[]) => ({
+    id: "a1",
+    sessionID: "ses_o",
+    role: "assistant",
+    timestamp: 1,
+    parts
+  });
+  send({ type: "connection", status: "connected" });
+  send({
+    type: "chatState",
+    sessionID: "ses_o",
+    messages: [msg([tool({ toolStatus: "running", toolDetail: "{ path: a.ts }" })])],
+    busy: true,
+    attachments: [],
+    permissions: [],
+    questions: [],
+    model: null,
+    models: [],
+    permissionMode: "ask"
+  });
+  await wait();
+  const row = (): HTMLDetailsElement => document.querySelector<HTMLDetailsElement>("details.tool")!;
+  expect(row().open).toBe(true); // läuft
+
+  // Live fertig – die Eingabe bleibt als Detail erhalten, die Zeile klappt trotzdem zu.
+  const done = tool({ toolStatus: "success", toolSummary: "ok", toolDetail: "{ path: a.ts }" });
+  send({ type: "partUpdated", sessionID: "ses_o", messageID: "a1", part: done });
+  send({ type: "messageUpdated", sessionID: "ses_o", message: msg([done]) });
+  await wait();
+  expect(row().open).toBe(false);
+
+  // Nutzer klappt auf → bleibt auch nach erneutem Zeichnen offen.
+  row()
+    .querySelector("summary")!
+    .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  row().open = true; // jsdom schaltet details nicht selbst um
+  send({ type: "messageUpdated", sessionID: "ses_o", message: msg([done]) });
+  await wait();
+  expect(row().open).toBe(true);
+
+  // Shell: offen während er läuft, danach zu (früher umgekehrt).
+  const shell = (over: Record<string, unknown>) => ({
+    id: "sh_1",
+    kind: "shell",
+    command: "ls",
+    ...over
+  });
+  send({
+    type: "messageUpdated",
+    sessionID: "ses_o",
+    message: msg([done, shell({ streaming: true })])
+  });
+  await wait();
+  const shellRow = (): HTMLDetailsElement =>
+    document.querySelector<HTMLDetailsElement>("details.tool.shell")!;
+  expect(shellRow().open).toBe(true);
+  send({
+    type: "messageUpdated",
+    sessionID: "ses_o",
+    message: msg([done, shell({ streaming: false, output: "a.ts\nb.ts" })])
+  });
+  await wait();
+  expect(shellRow().open).toBe(false);
+});

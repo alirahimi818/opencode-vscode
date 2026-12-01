@@ -216,6 +216,11 @@ die Versionierung folgt [SemVer](https://semver.org/lang/de/).
 
 ### Behoben
 
+- **Tool-, Shell- und Denk-Zeilen** sind nur noch offen, solange sie laufen
+  (fehlgeschlagene Tools bleiben offen); fertige Zeilen klappen zu. Live
+  blieben bisher alle Tool-Zeilen offen (die gestreamte Eingabe galt als
+  Detailtext), Shell-Zeilen öffneten sich sogar erst nach dem Ende. Selbst
+  auf- oder zugeklappte Zeilen behalten ihren Zustand beim Neuzeichnen.
 - **WSL und Windows nativ gleichzeitig:** Das Server-Passwort liegt im
   SecretStorage jetzt pro Umgebung (`opencodeChat.serverPassword.<remote>-<plattform>`,
   z. B. `wsl-linux` / `local-win32`). Vorher teilten sich die lokale
