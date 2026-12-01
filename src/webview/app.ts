@@ -1993,7 +1993,9 @@ export class ChatApp {
     // jedes Streaming-Update die Leiste (Flackern, offene Liste geht zu).
     // „arbeitet…“ auch, wenn nur noch Subagenten laufen (Haupt-Agent fertig).
     const working = this.state.busy || running > 0;
-    const signature = JSON.stringify([working, running, showTodos ? todos : null]);
+    // Offene (nicht automatisch freigegebene) Anfragen – auch von Subagenten.
+    const waiting = this.state.permissions.filter((p) => !p.autoApproved).length;
+    const signature = JSON.stringify([working, running, waiting, showTodos ? todos : null]);
     if (signature === this.floatBarSignature) return;
     this.floatBarSignature = signature;
     if (!showTodos) this.setTodoPopOpen(false);
@@ -2003,6 +2005,17 @@ export class ChatApp {
       w.setAttribute("role", "status");
       w.append(el("span", "spin"), el("span", "working-text", t(L, "working")));
       bar.appendChild(w);
+    }
+    if (waiting > 0) {
+      const chip = el("button", "float-chip waiting-chip");
+      chip.type = "button";
+      chip.append(icon("alert", 13), el("span", "", t(L, "permWaitingChip", { count: waiting })));
+      // Zu den Karten springen (sie stehen über der Eingabe).
+      chip.addEventListener("click", () => {
+        this.cardsEl.scrollIntoView?.({ block: "nearest" });
+        this.cardsEl.querySelector<HTMLButtonElement>(".card-btn")?.focus();
+      });
+      bar.appendChild(chip);
     }
     if (running > 0) {
       const chip = el("button", "float-chip jobs-chip");
@@ -2172,8 +2185,14 @@ export class ChatApp {
     const nameEl = el("span", "jobs-name", name || j.id);
     nameEl.title = name;
     main.appendChild(nameEl);
-    const status =
-      j.status === "running"
+    const waiting =
+      j.status === "running" &&
+      j.kind === "subagent" &&
+      this.state.permissions.some((p) => !p.autoApproved && p.sessionID === j.childSessionID);
+    if (waiting) li.classList.add("waiting");
+    const status = waiting
+      ? t(L, "jobsStatusWaiting")
+      : j.status === "running"
         ? t(L, "jobsStatusRunning", { time: formatElapsed(Date.now() - (j.started ?? Date.now())) })
         : t(
             L,
@@ -2417,8 +2436,9 @@ export class ChatApp {
         this.state.messages = raw.messages;
         this.state.busy = raw.busy;
         this.state.attachments = raw.attachments;
-        this.state.permissions = raw.permissions;
-        this.state.questions = raw.questions;
+        // Kopien: Listen werden lokal verändert (push/filter) – nie die Nachricht selbst.
+        this.state.permissions = [...raw.permissions];
+        this.state.questions = [...raw.questions];
         this.state.model = raw.model;
         this.state.models = raw.models;
         this.state.permissionMode = raw.permissionMode;
@@ -3780,6 +3800,12 @@ export class ChatApp {
       head.appendChild(el("span", "card-auto-badge", t(this.locale, "autoApproved")));
     }
     box.appendChild(head);
+    if (card.subagent) {
+      // Weitergeleitet aus einer Kind-Session: sonst sähe man nicht, wer fragt.
+      box.appendChild(
+        el("div", "card-subagent", t(this.locale, "permFromSubagent", { name: card.subagent }))
+      );
+    }
     if (card.resources.length > 0) {
       const res = el("div", "card-resources");
       for (const r of card.resources) res.appendChild(el("pre", "resource", r));

@@ -303,7 +303,7 @@ describe("SessionService gegen Mock-Server", () => {
     expect(post?.body).toMatchObject({ model: { id: "other", providerID: "twos" } });
   });
 
-  it("replyPermission() sendet reply+message (204)", async () => {
+  it("replyPermission() sendet decision+message (Server 2.4.x, 204)", async () => {
     const svc = new SessionService(
       buildClient({ baseUrl: mock.baseUrl, password: PW }).v2,
       mock.baseUrl,
@@ -311,11 +311,28 @@ describe("SessionService gegen Mock-Server", () => {
       PW
     );
     const created = await svc.createSession();
-    await svc.replyPermission(created.id, "perm_1", "once", "Ja, bitte");
-    const post = mock.requests.find(
+    await svc.replyPermission(created.id, "perm_1", "always", "Ja, bitte");
+    const posts = mock.requests.filter(
       (r) => r.path === `/api/session/${created.id}/permission/perm_1/reply`
     );
-    expect(post?.body).toEqual({ reply: "once", message: "Ja, bitte" });
+    expect(posts.map((p) => p.body)).toEqual([{ decision: "always", message: "Ja, bitte" }]);
+  });
+
+  it("replyPermission() fällt bei Server 2.3.x auf reply zurück", async () => {
+    await mock.stop();
+    mock = await startMockOpencode({ password: PW, directory: DIR, legacyPermissionReply: true });
+    const svc = new SessionService(
+      buildClient({ baseUrl: mock.baseUrl, password: PW }).v2,
+      mock.baseUrl,
+      5000,
+      PW
+    );
+    const created = await svc.createSession();
+    await svc.replyPermission(created.id, "perm_1", "once");
+    const posts = mock.requests.filter(
+      (r) => r.path === `/api/session/${created.id}/permission/perm_1/reply`
+    );
+    expect(posts.map((p) => p.body)).toEqual([{ decision: "once" }, { reply: "once" }]);
   });
 
   it("answerQuestion() sendet questionV2Reply (204)", async () => {

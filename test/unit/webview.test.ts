@@ -2683,3 +2683,75 @@ it("Eine Zeile: „arbeitet…“ zuerst – auch wenn nur Subagenten laufen –
   await wait();
   expect(kinds()).toEqual(["float-working", "float-todo"]);
 });
+
+it("Anfrage eines Hintergrund-Agenten: Hinweis auf der Karte, Chip „wartet auf Freigabe“, Status in der Liste", async () => {
+  vi.resetModules();
+  installVsCodeApi();
+  posts.length = 0;
+  document.body.innerHTML = '<div id="root"></div>';
+  document.documentElement.setAttribute("data-locale", "en");
+  await import("../../src/webview/webview");
+  const send = (data: unknown): void => {
+    window.dispatchEvent(new MessageEvent("message", { data }));
+  };
+  const wait = (ms = 30): Promise<void> => new Promise((r) => setTimeout(r, ms));
+  send({ type: "connection", status: "connected" });
+  send({
+    type: "chatState",
+    sessionID: "ses_p",
+    messages: [],
+    busy: false,
+    attachments: [],
+    permissions: [],
+    questions: [],
+    model: null,
+    models: [],
+    permissionMode: "ask"
+  });
+  send({
+    type: "jobs",
+    jobs: [
+      {
+        id: "ses_k",
+        kind: "subagent",
+        sessionID: "ses_p",
+        childSessionID: "ses_k",
+        status: "running",
+        agent: "General",
+        description: "Recherche",
+        started: Date.now()
+      }
+    ]
+  });
+  send({
+    type: "permissionRequested",
+    sessionID: "ses_p",
+    permission: {
+      id: "per_k",
+      sessionID: "ses_k",
+      action: "websearch",
+      resources: ["LLM agents"],
+      subagent: "General · Recherche"
+    }
+  });
+  await wait();
+  const card = document.querySelector<HTMLElement>(".card.permission")!;
+  expect(card.querySelector(".card-subagent")?.textContent).toBe(
+    "Request from a background agent: General · Recherche"
+  );
+  // Antwort geht an die Kind-Session
+  card.querySelectorAll<HTMLButtonElement>(".card-btn")[1]!.click();
+  expect(posts).toContainEqual({
+    type: "approvePermission",
+    sessionID: "ses_k",
+    requestID: "per_k",
+    reply: "always"
+  });
+
+  const chip = document.querySelector<HTMLElement>(".waiting-chip")!;
+  expect(chip.textContent).toBe("1 waiting for approval");
+  document.querySelector<HTMLButtonElement>(".jobs-toggle")!.click();
+  expect(document.querySelector(".jobs-row.waiting .jobs-status")?.textContent).toBe(
+    "waiting for your approval"
+  );
+});

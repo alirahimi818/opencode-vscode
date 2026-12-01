@@ -3467,3 +3467,22 @@ mark.search-hit.current {
 .todo-chip {
   flex-shrink: 0;
 }
+
+/* Anfrage eines Hintergrund-Agenten (weitergeleitet in den Haupt-Chat) */
+.card-subagent {
+  margin: -2px 0 6px;
+  font-size: 11.5px;
+  color: var(--vscode-descriptionForeground);
+}
+
+.waiting-chip {
+  flex-shrink: 0;
+  color: var(--oc-warn);
+  border-color: color-mix(in srgb, var(--oc-warn) 55%, transparent);
+  background: color-mix(in srgb, var(--oc-warn) 12%, transparent);
+}
+
+.jobs-row.waiting .jobs-status {
+  color: var(--oc-warn);
+  font-weight: 600;
+}

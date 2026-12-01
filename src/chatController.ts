@@ -361,6 +361,8 @@ export class ChatController {
   private readonly subagentStatus = new Map<string, SubagentJobStatus>();
   /** Server-Funktionen aus der Konfiguration (undefined = unbekannt). */
   private todoEnabled: boolean | undefined;
+  /** Kind-Session (Subagent) → Eltern-Session; für Weiterleitung und Modus. */
+  private readonly childParent = new Map<string, string>();
   /** Hintergrund-Aufgaben (Job-ID → Job), laufend und zuletzt beendet. */
   private readonly jobs = new Map<string, JobView>();
   /** Webviews mit offener Suchleiste (Kontext-Schlüssel für Esc). */
@@ -857,7 +859,10 @@ export class ChatController {
       messages,
       busy: st?.busy ?? false,
       attachments: this.attachments.get(key) ?? [],
-      permissions: st ? [...st.pendingPermissions.values()] : [],
+      permissions: [
+        ...(st ? [...st.pendingPermissions.values()] : []),
+        ...(sessionID ? this.childPermissions(sessionID) : [])
+      ],
       questions: st ? [...st.pendingQuestions.values()] : [],
       model: this.effectiveModelRef(),
       models: this.models,
@@ -1259,9 +1264,64 @@ export class ChatController {
     this.sessionStates.set(sessionID, state);
     this.evictStates();
     this.maybeScheduleStuckCheck(sessionID);
+    if (ev.kind === "toolSuccess" && ev.childSessionID) {
+      this.childParent.set(ev.childSessionID, sessionID);
+    }
     const finalEmitted = this.maybeAutoApproveEmit(sessionID, emitted);
     this.broadcastMany(finalEmitted);
+    this.forwardToRoot(sessionID, finalEmitted);
     if (finalEmitted.some((m) => m.type === "busyChanged")) this.emitStatus();
+  }
+
+  /** Oberste Session eines Subagenten-Baums (die Session selbst, wenn keine Kind-Session). */
+  private rootOf(sessionID: string): string {
+    let id = sessionID;
+    for (let i = 0; i < 20; i++) {
+      const parent = this.childParent.get(id);
+      if (!parent) break;
+      id = parent;
+    }
+    return id;
+  }
+
+  /** Anzeigename eines Subagenten (Agent · Aufgabe) für weitergeleitete Karten. */
+  private subagentLabel(childID: string): string {
+    const job = this.jobs.get(childID);
+    return [job?.agent, job?.description ?? job?.title].filter(Boolean).join(" · ") || childID;
+  }
+
+  /**
+   * Berechtigungs-Anfragen eines Subagenten erscheinen auch im Haupt-Chat:
+   * Kind-Sessions sind an kein Webview gebunden, ohne Weiterleitung warteten
+   * sie unbemerkt (live beobachtet). Die Karte behält die Kind-Session (die
+   * Antwort geht dorthin) und trägt den Subagenten als Hinweis.
+   */
+  private forwardToRoot(sessionID: string, emitted: ExtensionToWebview[]): void {
+    const root = this.rootOf(sessionID);
+    if (root === sessionID) return;
+    for (const m of emitted) {
+      if (m.type === "permissionRequested") {
+        this.broadcast({
+          type: "permissionRequested",
+          sessionID: root,
+          permission: { ...m.permission, subagent: this.subagentLabel(sessionID) }
+        });
+      } else if (m.type === "permissionResolved") {
+        this.broadcast({ ...m, sessionID: root });
+      }
+    }
+  }
+
+  /** Offene Anfragen der Subagenten eines Chats (für den Snapshot). */
+  private childPermissions(rootID: string): PermissionCard[] {
+    const out: PermissionCard[] = [];
+    for (const [id, st] of this.sessionStates) {
+      if (id === rootID || this.rootOf(id) !== rootID) continue;
+      for (const card of st.pendingPermissions.values()) {
+        out.push({ ...card, subagent: this.subagentLabel(id) });
+      }
+    }
+    return out;
   }
 
   /**
@@ -1302,7 +1362,9 @@ export class ChatController {
   private markAutoApproved(sessionID: string, cards: PermissionCard[]): string[] {
     const st = this.sessionStates.get(sessionID);
     if (!st) return [];
-    const auto = cards.filter((c) => shouldAutoApprove(this.modeFor(sessionID), c.action));
+    // Subagenten folgen dem Modus ihres Haupt-Chats.
+    const mode = this.modeFor(this.rootOf(sessionID));
+    const auto = cards.filter((c) => shouldAutoApprove(mode, c.action));
     if (auto.length === 0) return [];
     const ps = new Map(st.pendingPermissions);
     for (const card of auto) ps.set(card.id, { ...card, autoApproved: true });
@@ -2389,7 +2451,10 @@ export class ChatController {
    */
   private upsertJobs(jobs: JobView[]): void {
     if (jobs.length === 0) return;
-    for (const job of jobs) this.jobs.set(job.id, { ...this.jobs.get(job.id), ...job });
+    for (const job of jobs) {
+      this.jobs.set(job.id, { ...this.jobs.get(job.id), ...job });
+      if (job.childSessionID) this.childParent.set(job.childSessionID, job.sessionID);
+    }
     const finished = [...this.jobs.values()].filter((j) => j.status !== "running");
     for (const old of finished.slice(0, Math.max(0, finished.length - MAX_FINISHED_JOBS))) {
       this.jobs.delete(old.id);
@@ -2426,6 +2491,23 @@ export class ChatController {
     for (const j of stale) this.jobs.delete(j.id);
     if (running.length > 0) this.upsertJobs(running);
     else if (stale.length > 0) this.broadcast(this.jobsMessage());
+    // Offene Anfragen laufender Subagenten nachladen (Events nach Reload weg).
+    for (const job of running) {
+      const child = job.kind === "subagent" ? job.childSessionID : undefined;
+      if (!child) continue;
+      const cards = await s.listPendingPermissions(child).catch(() => [] as PermissionCard[]);
+      const known = this.sessionStates.get(child)?.pendingPermissions;
+      for (const card of cards) {
+        if (known?.has(card.id)) continue;
+        this.applyEvent(child, {
+          kind: "permissionAsked",
+          sessionID: child,
+          requestID: card.id,
+          action: card.action,
+          resources: card.resources
+        });
+      }
+    }
   }
 
   /** Hintergrund-Aufgabe abbrechen. */

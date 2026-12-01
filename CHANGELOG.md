@@ -8,6 +8,15 @@ die Versionierung folgt [SemVer](https://semver.org/lang/de/).
 
 ### Hinzugefügt
 
+- **Berechtigungs-Anfragen von Subagenten im Haupt-Chat:** Anfragen aus
+  Kind-Sessions (z. B. `websearch`, `edit` eines Hintergrund-Agenten)
+  erscheinen jetzt als Karte im Haupt-Chat mit dem Hinweis, welcher Agent
+  fragt; die Antwort geht an die Kind-Session. Vorher warteten solche Agenten
+  unbemerkt, bis man ihren Chat öffnete. Der Permission-Modus des Haupt-Chats
+  (Auto/Bypass) gilt auch für seine Subagenten; offene Anfragen laufender
+  Subagenten werden nach einem Reload nachgeladen. In der Zeile über der
+  Eingabe zeigt ein Chip „N warten auf Freigabe“, in der Hintergrund-Liste
+  steht der Agent auf „wartet auf deine Freigabe“.
 - **Hintergrund-Aufgaben sichtbar:** Neues Kopfzeilen-Symbol mit grünem
   Punkt, solange im Chat oder einer seiner Unter-Sessions etwas läuft
   (Subagenten, auch verschachtelt, und Shell-Jobs – Jobs-API mit
@@ -230,6 +239,11 @@ die Versionierung folgt [SemVer](https://semver.org/lang/de/).
 
 ### Behoben
 
+- **Berechtigungen beantworten mit Server 2.4.x:** Jede Antwort (auch die
+  automatische Freigabe im Modus Auto/Bypass) scheiterte mit
+  `Missing key at ["decision"]` – der Server erwartet jetzt `{ decision }`
+  statt `{ reply }` (live verifiziert). Die Extension sendet `decision` und
+  fällt bei älteren Servern (2.3.x) auf `reply` zurück.
 - **Subagent-Ergebnisse von Server 2.4.x** zeigten die Hülle
   `<background-result …>` als Text; sie wird jetzt wie `<subagent …>` entfernt.
   Nach „Weiter“ gilt das neueste Ergebnis.

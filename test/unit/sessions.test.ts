@@ -743,19 +743,19 @@ describe("SessionService", () => {
 
   it("replyPermission und answerQuestion nutzen die korrekten Payloads", async () => {
     const { api, session } = makeApi();
-    session.permission.reply.mockResolvedValue({ error: undefined, response: { status: 204 } });
     session.question.reply.mockResolvedValue({ error: undefined, response: { status: 204 } });
     const s = svc(api);
+    // Server 2.4.x: `decision` (live verifiziert), direkter POST statt SDK.
+    const fetchFn = mockFetch(200, {});
     await s.replyPermission("s1", "p1", "always", "bitte");
-    expect(session.permission.reply).toHaveBeenCalledWith(
-      { sessionID: "s1", requestID: "p1", reply: "always", message: "bitte" },
-      expect.objectContaining({ signal: expect.any(AbortSignal) })
+    expect(String(fetchFn.mock.calls[0]?.[0])).toBe(
+      "http://127.0.0.1:4096/api/session/s1/permission/p1/reply"
     );
-    await s.replyPermission("s1", "p1", "once");
-    expect(session.permission.reply).toHaveBeenLastCalledWith(
-      { sessionID: "s1", requestID: "p1", reply: "once" },
-      expect.objectContaining({ signal: expect.any(AbortSignal) })
-    );
+    expect(JSON.parse(String(fetchFn.mock.calls[0]?.[1]?.body))).toEqual({
+      decision: "always",
+      message: "bitte"
+    });
+    expect(session.permission.reply).not.toHaveBeenCalled();
     await s.answerQuestion("s1", "q1", [["Rot"], ["M", "L"]]);
     expect(session.question.reply).toHaveBeenCalledWith(
       { sessionID: "s1", requestID: "q1", questionV2Reply: { answers: [["Rot"], ["M", "L"]] } },

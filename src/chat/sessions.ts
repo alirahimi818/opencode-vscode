@@ -675,14 +675,23 @@ export class SessionService {
     reply: PermissionReply,
     message?: string
   ): Promise<void> {
-    const params: {
-      sessionID: string;
-      requestID: string;
-      reply: PermissionReply;
-      message?: string;
-    } = { sessionID, requestID, reply };
-    if (message) params.message = message;
-    const res = await this.call((signal) => this.api.session.permission.reply(params, { signal }));
+    // Server 2.4.x erwartet `{ decision }` (live verifiziert: `{ reply }` →
+    // 400 „Missing key at ["decision"]“), 2.3.x noch `{ reply }` wie das SDK
+    // 1.19.6. Erst die neue Form, bei einem Body-Fehler die alte.
+    const path =
+      `/api/session/${encodeURIComponent(sessionID)}/permission/` +
+      `${encodeURIComponent(requestID)}/reply`;
+    const body = (key: "decision" | "reply"): Record<string, string> => ({
+      [key]: reply,
+      ...(message ? { message } : {})
+    });
+    const res = await this.call((signal) => this.request("POST", path, body("decision"), signal));
+    const error = (res as { error?: unknown }).error;
+    if (error !== undefined && /\b(decision|reply)\b/.test(JSON.stringify(error))) {
+      const old = await this.call((signal) => this.request("POST", path, body("reply"), signal));
+      this.ensureNoError(old);
+      return;
+    }
     this.ensureNoError(res);
   }
 

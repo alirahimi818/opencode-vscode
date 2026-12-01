@@ -396,6 +396,11 @@ export interface PermissionCard {
    * gerendert, bis der Request aufgelöst ist.
    */
   autoApproved?: boolean;
+  /**
+   * Anfrage eines Subagenten (Kind-Session), im Haupt-Chat angezeigt:
+   * Anzeigename des Subagenten. `sessionID` bleibt die Kind-Session.
+   */
+  subagent?: string;
 }
 
 export interface QuestionOption {

@@ -322,6 +322,27 @@ function makeHarness(options: { includeWorkspace?: boolean } = {}): Harness {
     const url = String(input);
     const method = String(init?.method ?? "GET").toUpperCase();
     if (/\/api\/experimental\/job/.test(url)) return jobFetch(url, init);
+    // Permission-Antwort (Server 2.4.x: direkter POST mit `decision`) → auf
+    // den bisherigen Spy abbilden, damit die Erwartungen gleich bleiben.
+    const perm = /\/api\/session\/([^/]+)\/permission\/([^/]+)\/reply$/.exec(url);
+    if (perm) {
+      const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, string>;
+      const params: Record<string, string> = {
+        sessionID: decodeURIComponent(perm[1]!),
+        requestID: decodeURIComponent(perm[2]!),
+        reply: body.decision ?? body.reply ?? ""
+      };
+      if (body.message) params.message = body.message;
+      try {
+        await permissionReply(params, {});
+        return new Response(null, { status: 204 });
+      } catch (err) {
+        return new Response(JSON.stringify({ _tag: "Error", message: String(err) }), {
+          status: 500,
+          headers: { "Content-Type": "application/json" }
+        });
+      }
+    }
     if (/\/revert(\/|$)/.test(url)) return revertFetch(url, init);
     if ((method === "PATCH" || method === "DELETE") && /\/api\/session\/ses/.test(url)) {
       return sessionMutate(url, init);
@@ -3055,6 +3076,96 @@ describe("ChatController: Hintergrund-Aufgaben und „Weiter“", () => {
     );
     await settle();
     expect(wv.last("subagentStatus")).toMatchObject({ statuses: { ses_kind: "completed" } });
+  });
+});
+
+describe("ChatController: Anfragen von Subagenten im Haupt-Chat", () => {
+  const childJob = (status = "running") =>
+    ev("experimental.job.updated", {
+      info: {
+        kind: "subagent",
+        id: "ses_kind",
+        sessionID: "ses_new",
+        childSessionID: "ses_kind",
+        agent: "General",
+        description: "Recherche",
+        status,
+        time: { started: 1 }
+      }
+    });
+
+  it("leitet die Anfrage an den Haupt-Chat weiter; Antwort geht an die Kind-Session", async () => {
+    const h = makeHarness();
+    const c = makeController(h);
+    const wv = await sendInConnected(c);
+    h.queue.push(childJob());
+    h.queue.push(
+      ev("permission.v2.asked", {
+        id: "per_k",
+        sessionID: "ses_kind",
+        action: "websearch",
+        resources: ["LLM agents"]
+      })
+    );
+    await settle();
+    expect(wv.received).toContainEqual({
+      type: "permissionRequested",
+      sessionID: "ses_new",
+      permission: {
+        id: "per_k",
+        sessionID: "ses_kind",
+        action: "websearch",
+        resources: ["LLM agents"],
+        subagent: "General · Recherche"
+      }
+    });
+    // Snapshot (z. B. nach Neuladen des Webviews) enthält die Karte ebenfalls.
+    wv.send({ type: "ready" });
+    await settle();
+    const st = wv.last("chatState");
+    expect(st && st.type === "chatState" ? st.permissions.map((p) => p.id) : []).toContain("per_k");
+
+    wv.send({
+      type: "approvePermission",
+      sessionID: "ses_kind",
+      requestID: "per_k",
+      reply: "always"
+    });
+    await settle();
+    expect(argOf(h.permissionReply)).toMatchObject({
+      sessionID: "ses_kind",
+      requestID: "per_k",
+      reply: "always"
+    });
+    expect(wv.received).toContainEqual(
+      expect.objectContaining({
+        type: "permissionResolved",
+        sessionID: "ses_new",
+        requestID: "per_k"
+      })
+    );
+  });
+
+  it("der Modus des Haupt-Chats gilt für Subagenten (bypass gibt frei)", async () => {
+    const h = makeHarness();
+    const c = makeController(h);
+    const wv = await sendInConnected(c);
+    wv.send({ type: "setPermissionMode", mode: "bypass" });
+    await settle();
+    h.queue.push(childJob());
+    h.queue.push(
+      ev("permission.v2.asked", {
+        id: "per_b",
+        sessionID: "ses_kind",
+        action: "websearch",
+        resources: ["x"]
+      })
+    );
+    await settle();
+    expect(h.permissionReply).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionID: "ses_kind", requestID: "per_b", reply: "once" }),
+      expect.anything()
+    );
   });
 });
 

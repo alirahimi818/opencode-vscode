@@ -42,6 +42,8 @@ export interface MockOptions {
   agents?: AgentV2Info[];
   /** Verzeichnis, das in Envelope-Locations zurueckgegeben wird. */
   directory?: string;
+  /** Server 2.3.x: Permission-Antwort mit `reply` statt `decision`. */
+  legacyPermissionReply?: boolean;
   /** Verzoeffert passende Routen (Timeout-Tests). */
   slow?: { match: (method: string, path: string) => boolean; ms: number };
 }
@@ -71,6 +73,7 @@ export class MockOpencode {
   private readonly models: ModelV2Info[];
   private readonly agents: AgentV2Info[];
   private readonly slow?: { match: (method: string, path: string) => boolean; ms: number };
+  private readonly legacyPermissionReply: boolean;
 
   private readonly sessions = new Map<string, SessionV2Info>();
   private readonly messages = new Map<string, SessionMessage[]>();
@@ -91,6 +94,7 @@ export class MockOpencode {
     this.models = opts.models ?? [];
     this.agents = opts.agents ?? [];
     this.slow = opts.slow;
+    this.legacyPermissionReply = opts.legacyPermissionReply === true;
   }
 
   // ---- Test-Aufriss -------------------------------------------------------
@@ -415,6 +419,18 @@ export class MockOpencode {
             _tag: "SessionNotFoundError",
             message: "session not found"
           });
+        }
+        // Permission-Antwort: Server 2.4.x verlangt `decision`, 2.3.x `reply`
+        // (live verifiziert: falscher Schlüssel → 400 „Missing key“).
+        if (seg[3] === "permission") {
+          const key = this.legacyPermissionReply ? "reply" : "decision";
+          if (!isRecord(body) || typeof body[key] !== "string") {
+            return this.json(res, 400, {
+              _tag: "InvalidRequestError",
+              message: `Missing key\n  at ["${key}"]`,
+              kind: "Payload"
+            });
+          }
         }
         return this.noContent(res);
       }
