@@ -79,6 +79,19 @@ function userMessage(id: string, text: string): SessionMessage {
   return { id, time: { created: 1000 }, text, type: "user" };
 }
 
+/**
+ * Wartet, bis der Stream „open“ meldet UND der Mock-Server die
+ * SSE-Verbindung tatsächlich registriert hat. Ohne Letzteres sind die Tests
+ * unter CPU-Last flaky (reproduziert: Events gingen an null Verbindungen).
+ */
+async function waitForSse(
+  es: { state: string },
+  mock: { sseConnectionCount: number },
+  timeoutMs = 5000
+): Promise<void> {
+  await waitFor(() => es.state === "open" && mock.sseConnectionCount === 1, timeoutMs);
+}
+
 async function waitFor(cond: () => boolean, timeoutMs = 5000, stepMs = 10): Promise<void> {
   const end = Date.now() + timeoutMs;
   while (Date.now() < end) {
@@ -566,7 +579,11 @@ describe("EventStreamService + SDK gegen Mock-Server", () => {
     const collect = { events: [] as ChatEvent[], states: [] as EventStreamState[] };
     const es = makeStream(client, collect);
     es.start();
-    await waitFor(() => es.state === "open");
+    // „open“ meldet der Stream, sobald subscribe() zurückkehrt – das SDK
+    // liefert den Stream aber lazy, die HTTP-Verbindung entsteht erst beim
+    // Lesen. Deshalb zusätzlich auf die Verbindung am Server warten (sonst
+    // gingen Events unter Last verloren).
+    await waitForSse(es, mock);
     expect(mock.sseConnectionCount).toBe(1);
 
     const sid = "ses_stream";
@@ -643,14 +660,18 @@ describe("EventStreamService + SDK gegen Mock-Server", () => {
     const collect = { events: [] as ChatEvent[], states: [] as EventStreamState[] };
     const es = makeStream(client, collect);
     es.start();
-    await waitFor(() => es.state === "open");
+    // „open“ meldet der Stream, sobald subscribe() zurückkehrt – das SDK
+    // liefert den Stream aber lazy, die HTTP-Verbindung entsteht erst beim
+    // Lesen. Deshalb zusätzlich auf die Verbindung am Server warten (sonst
+    // gingen Events unter Last verloren).
+    await waitForSse(es, mock);
 
     const id = mock.sendEvent("session.status", { sessionID: "s", status: { type: "busy" } });
     await waitFor(() => collect.events.length === 1);
     mock.dropSse();
 
     // SDK-interne Wiederholung: neue Verbindung mit Last-Event-ID.
-    await waitFor(() => mock.lastEventIds.length >= 2, 5000);
+    await waitFor(() => mock.lastEventIds.length >= 2 && mock.sseConnectionCount === 1, 5000);
     expect(mock.lastEventIds[1]).toBe(id);
     expect(es.state).toBe("open");
 
@@ -666,13 +687,19 @@ describe("EventStreamService + SDK gegen Mock-Server", () => {
     const collect = { events: [] as ChatEvent[], states: [] as EventStreamState[] };
     const es = makeStream(client, collect);
     es.start();
-    await waitFor(() => es.state === "open");
+    // „open“ meldet der Stream, sobald subscribe() zurückkehrt – das SDK
+    // liefert den Stream aber lazy, die HTTP-Verbindung entsteht erst beim
+    // Lesen. Deshalb zusätzlich auf die Verbindung am Server warten (sonst
+    // gingen Events unter Last verloren).
+    await waitForSse(es, mock);
 
     mock.sendEvent("session.idle", { sessionID: "s" });
     await waitFor(() => collect.events.length === 1);
     mock.endSse(); // sauberes Beenden der SSE-Antwort
 
     await waitFor(() => es.state === "open" && collect.states.includes("reconnecting"), 5000);
+    // Die neue Verbindung muss am Server angekommen sein (siehe waitForSse).
+    await waitFor(() => mock.lastEventIds.length >= 2 && mock.sseConnectionCount === 1, 5000);
     expect(mock.lastEventIds).toHaveLength(2);
     // Aeußeres Reconnect erzeugt einen frischen subscribe: kein Last-Event-ID.
     expect(mock.lastEventIds[1]).toBeUndefined();
@@ -707,7 +734,11 @@ describe("EventStreamService + SDK gegen Mock-Server", () => {
     const collect = { events: [] as ChatEvent[], states: [] as EventStreamState[] };
     const es = makeStream(client, collect);
     es.start();
-    await waitFor(() => es.state === "open");
+    // „open“ meldet der Stream, sobald subscribe() zurückkehrt – das SDK
+    // liefert den Stream aber lazy, die HTTP-Verbindung entsteht erst beim
+    // Lesen. Deshalb zusätzlich auf die Verbindung am Server warten (sonst
+    // gingen Events unter Last verloren).
+    await waitForSse(es, mock);
 
     mock.sendEvent("unknown.event", { whatever: 1 });
     mock.sendEvent("session.idle", { notAString: true });
@@ -726,7 +757,11 @@ describe("EventStreamService + SDK gegen Mock-Server", () => {
     const collect = { events: [] as ChatEvent[], states: [] as EventStreamState[] };
     const es = makeStream(client, collect);
     es.start();
-    await waitFor(() => es.state === "open");
+    // „open“ meldet der Stream, sobald subscribe() zurückkehrt – das SDK
+    // liefert den Stream aber lazy, die HTTP-Verbindung entsteht erst beim
+    // Lesen. Deshalb zusätzlich auf die Verbindung am Server warten (sonst
+    // gingen Events unter Last verloren).
+    await waitForSse(es, mock);
 
     // Der Live-Server registriert die Workspace-Agenten lazy und pusht
     // danach `agent.updated` mit leerem `data` (nur das Location) –
