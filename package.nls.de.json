@@ -7,6 +7,7 @@
   "cmdReconnect": "OpenCode Chat: Verbindung neu aufbauen",
   "cmdDiagnose": "OpenCode Chat: Diagnose ausgeben",
   "cmdSetServerPassword": "OpenCode Chat: Server-Passwort setzen",
+  "cmdSetServerUrl": "OpenCode Chat: Server-Adresse setzen",
   "cmdStartServer": "OpenCode Chat: Lokalen Server starten",
   "cmdRestartServer": "OpenCode Chat: Lokalen Server neu starten",
   "cmdStopServer": "OpenCode Chat: Lokalen Server stoppen",
@@ -14,14 +15,15 @@
   "cmdCopyMessage": "OpenCode Chat: Nachricht kopieren",
   "cmdInsertAtCursor": "OpenCode Chat: Code an Cursor einfügen",
   "cmdOpenCodeFile": "OpenCode Chat: Code in neuer Datei öffnen",
-  "cfgServerUrl": "Base-URL des lokalen OpenCode-Servers (opencode serve).",
+  "cfgServerUrl": "Base-URL des OpenCode-Servers. Nicht explizit gesetzt (oder leer) = automatisch: ein laufender OpenCode-Hintergrund-Dienst (z. B. der Desktop-App) wird erkannt; läuft keiner, startet die Extension ihn selbst (`opencode service start`). Ein explizit gesetzter Wert hat immer Vorrang.",
   "cfgPassword": "Server-Passwort des lokalen OpenCode-Servers. Ein nicht-leerer Wert hat Vorrang vor dem im SecretStorage gespeicherten Passwort (Befehl 'OpenCode Chat: Server-Passwort setzen'). Leer (Standard) = gespeichertes Passwort nutzen; ohne gespeichertes Passwort generiert der Server eines.",
   "cfgDefaultModel": "Standard-Modell im Format providerID/modelID (z. B. twos/qwen3.8-27b). Leer = Server-Default. Die pro Workspace gewählte Auswahl hat Vorrang.",
   "cfgRequestTimeout": "Timeout in ms für nicht-streamende Server-Aufrufe.",
   "cfgIncludeWorkspace": "Aktiven Workspace-Ordner-Namen und -Pfad als Kontext zum Prompt hinzufügen. Deaktiviert (Standard), da der Server ohnehin im Workspace laeuft – der Praeambul-Text waere nur Rauschen im Prompt.",
-  "cfgAutoStartServer": "Lokalen OpenCode-Server automatisch starten, wenn er (auf localhost) nicht erreichbar ist. Ohne gespeichertes Passwort übernimmt die Extension das vom Server generierte Passwort selbst. Der Server bindet immer nur 127.0.0.1.",
-  "cfgServerCommand": "Befehl zum Starten des OpenCode-Servers: Name aus dem PATH (Standard), absoluter Pfad oder eine Befehlszeile wie `wsl.exe -e /home/du/.opencode/bin/opencode` (Windows-Ordner, OpenCode in WSL). Nötig, wenn opencode im PATH des Extension Hosts nicht auffindbar ist.",
+  "cfgAutoStartServer": "OpenCode automatisch starten, wenn es nicht erreichbar ist: ohne explizite Server-Adresse den offiziellen Hintergrund-Dienst (`opencode service start`, von allen Fenstern geteilt), sonst einen lokalen Server auf dem konfigurierten localhost-Port. Der Server bindet immer nur 127.0.0.1.",
+  "cfgServerCommand": "OpenCode-Programm: `opencode` (Standard) = automatisch gefunden (PATH und die üblichen Installationsorte), ein absoluter Pfad oder eine Befehlszeile wie `wsl.exe -e /home/du/.opencode/bin/opencode` (Windows-Ordner, OpenCode in WSL). Meist nicht nötig – fehlt OpenCode, bietet der Chat Installation oder Auswahl an.",
   "cfgDirection": "Textlaufrichtung der Chat-Oberfläche. \"auto\" (Standard) folgt der VS-Code-UI-Sprache (persisches/arabisches/hebräisches VS Code → RTL); die Browsersprache des Systems bleibt unberücksichtigt. \"ltr\" bzw. \"rtl\" erzwingen die Richtung. Das Eingabefeld richtet sich beim Tippen immer selbst an die eingegebene Sprache aus (Persisch → rechtsbündig).",
   "cmdManageSkills": "OpenCode Chat: Skills verwalten",
-  "cmdManageMcp": "OpenCode Chat: MCP-Server verwalten"
+  "cmdManageMcp": "OpenCode Chat: MCP-Server verwalten",
+  "cmdCheckSetup": "OpenCode Chat: Einrichtung prüfen (OpenCode installieren/starten)"
 }

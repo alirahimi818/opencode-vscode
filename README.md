@@ -9,21 +9,33 @@ streaming answers, sessions, skills, MCP tools, subagents and rewind.
 
 ## Install
 
-1. **Install OpenCode** (once) and sign in to a provider. On Linux, macOS
-   and WSL:
-   ```bash
-   curl -fsSL https://opencode.ai/install | bash
-   opencode auth login
-   ```
-   On Windows, follow the [OpenCode install guide](https://opencode.ai/docs).
-   `opencode --version` must show **2.x** (the npm package `opencode-ai` is
-   still 1.x).
-2. **Install the extension:** search for **OpenCode Local Chat** in the
+1. **Install the extension:** search for **OpenCode Local Chat** in the
    Extensions view, or run `ext install twos.vscode-opencode-chat`.
+2. **Open the chat** with the icon in the editor title bar or `Ctrl+Alt+C`
+   (`Cmd+Alt+C`).
 
-That's it. Open the chat with the icon in the editor title bar or
-`Ctrl+Alt+C` (`Cmd+Alt+C`). The extension starts `opencode serve` for you
-(bound to `127.0.0.1`) and handles the server password automatically.
+That's it – the extension sets itself up in the environment it runs in
+(Windows, Linux, macOS or WSL):
+
+- **OpenCode found** (also outside the PATH, e.g. `~/.opencode/bin` or the
+  desktop app): the extension starts the official OpenCode background service
+  (`opencode service start`) and connects. An already running service (e.g.
+  from the desktop app) is used directly. The service is shared by all VS Code
+  windows and survives window reloads – no stray server processes, no password
+  to manage.
+- **OpenCode missing:** the chat shows **Install OpenCode** (runs the official
+  installer in a terminal and connects as soon as it is done), **Choose
+  program…** and the download page.
+- **OpenCode 1.x:** **Update OpenCode**. **No AI model available:** **Connect
+  provider** (runs `opencode auth login` in a terminal).
+
+Prefer to install OpenCode yourself? Linux, macOS, WSL:
+`curl -fsSL https://opencode.ai/v2/install | bash` · Windows:
+`npm install -g @opencode/cli` or the [desktop app](https://opencode.ai/download)
+(the **Install OpenCode** button on Windows needs neither npm nor Node – it
+downloads `opencode.exe` to `%USERPROFILE%\.opencode\bin`).
+`opencode --version` must show **2.x** – `opencode.ai/install` and the npm
+package `opencode-ai` still install 1.x.
 
 > Works on **Windows, Linux and WSL**. With WSL, open your folder via the
 > WSL extension – the chat then runs where OpenCode is installed. Windows
@@ -65,16 +77,16 @@ That's it. Open the chat with the icon in the editor title bar or
 
 Most people need none of these.
 
-| Setting                         | Default                 | What it does                                                                            |
-| ------------------------------- | ----------------------- | --------------------------------------------------------------------------------------- |
-| `opencodeChat.serverUrl`        | `http://127.0.0.1:4096` | Address of the OpenCode server                                                          |
-| `opencodeChat.autoStartServer`  | `true`                  | Start a local server automatically when none is running                                 |
-| `opencodeChat.serverCommand`    | `opencode`              | Command used to start it – name, absolute path or a command line such as `wsl.exe -e …` |
-| `opencodeChat.defaultModel`     | _(empty)_               | Default model as `providerID/modelID`; empty = server default                           |
-| `opencodeChat.requestTimeout`   | `30000`                 | Timeout (ms) for non-streaming requests                                                 |
-| `opencodeChat.includeWorkspace` | `false`                 | Also send the workspace folder name and path                                            |
-| `opencodeChat.direction`        | `auto`                  | Text direction: `auto`, `ltr` or `rtl`                                                  |
-| `opencodeChat.password`         | _(empty)_               | Fixed server password – prefer the **Set server password** command (stored encrypted)   |
+| Setting                         | Default    | What it does                                                                                                                                   |
+| ------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `opencodeChat.serverUrl`        | _(unset)_  | Address of the OpenCode server. Unset = automatic (detect or start the OpenCode background service); an explicitly set value always wins       |
+| `opencodeChat.autoStartServer`  | `true`     | Start OpenCode automatically when it is not reachable (background service, or a local server for an explicit localhost address)                |
+| `opencodeChat.serverCommand`    | `opencode` | OpenCode program – found automatically; or an absolute path or a command line such as `wsl.exe -e …`                                           |
+| `opencodeChat.defaultModel`     | _(empty)_  | Default model as `providerID/modelID`; empty = server default                                                                                  |
+| `opencodeChat.requestTimeout`   | `30000`    | Timeout (ms) for non-streaming requests                                                                                                        |
+| `opencodeChat.includeWorkspace` | `false`    | Also send the workspace folder name and path                                                                                                   |
+| `opencodeChat.direction`        | `auto`     | Text direction: `auto`, `ltr` or `rtl`                                                                                                         |
+| `opencodeChat.password`         | _(empty)_  | Fixed server password (beats the detected service password and the stored one) – prefer the **Set server password** command (stored encrypted) |
 
 **Own server?** Start it yourself with `OPENCODE_SERVER_PASSWORD=… opencode serve --port 4096`
 and enter the same password via **OpenCode Chat: Set server password**.
@@ -83,18 +95,18 @@ and enter the same password via **OpenCode Chat: Set server password**.
 
 `Ctrl+Alt+C` open chat · `Ctrl+Alt+N` new chat · `Esc` stop the answer.
 Everything else is in the Command Palette under **OpenCode Chat:** – open in
-editor, start / restart / stop server, set password, rebuild connection,
-print diagnostics, manage skills, manage MCP servers.
+editor, check setup, start / restart / stop server, set password, set server address,
+rebuild connection, print diagnostics, manage skills, manage MCP servers.
 
 ## Troubleshooting
 
-| Problem                                  | Fix                                                                                                             |
-| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| "Server not reachable"                   | Run **Start local server**; check `opencodeChat.serverUrl`.                                                     |
-| "Could not start the OpenCode server"    | `opencode` is not on the PATH of VS Code – set `opencodeChat.serverCommand` to e.g. `~/.opencode/bin/opencode`. |
-| "Wrong server password"                  | Use **Set server password** (the local server restarts by itself).                                              |
-| Changed `opencode.json`, nothing happens | **Restart local server** (gear menu in the chat).                                                               |
-| Anything else                            | **Print diagnostics** and check the _OpenCode Chat_ output channel.                                             |
+| Problem                                  | Fix                                                                                                                                                                                                |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "Server not reachable"                   | Run **Check setup** – it finds OpenCode, starts the background service or tells you what is missing (with a button to fix it). Remote server? **Set server address** (also in the offline banner). |
+| "OpenCode is not installed"              | **Install OpenCode** in the banner, or **Choose program…** if it lives somewhere unusual.                                                                                                          |
+| "Wrong server password"                  | Use **Set server password** (the local server restarts by itself).                                                                                                                                 |
+| Changed `opencode.json`, nothing happens | **Restart local server** (gear menu in the chat).                                                                                                                                                  |
+| Anything else                            | **Print diagnostics** and check the _OpenCode Chat_ output channel.                                                                                                                                |
 
 Deleting and renaming sessions need OpenCode server 2.3.2 or newer.
 

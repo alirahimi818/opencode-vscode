@@ -101,6 +101,14 @@
         "title": "%cmdSetServerPassword%"
       },
       {
+        "command": "opencodeChat.setServerUrl",
+        "title": "%cmdSetServerUrl%"
+      },
+      {
+        "command": "opencodeChat.checkSetup",
+        "title": "%cmdCheckSetup%"
+      },
+      {
         "command": "opencodeChat.startServer",
         "title": "%cmdStartServer%"
       },

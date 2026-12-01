@@ -7,16 +7,18 @@
 import * as vscode from "vscode";
 import { randomBytes } from "node:crypto";
 import * as fs from "node:fs/promises";
-import { rmSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { ConfigService } from "./config";
+import { ConfigService, explicitServerUrl, type ServerConfig } from "./config";
+import { isCommandLine } from "./opencodeCli";
+import { SetupFlow } from "./setup";
 import { normalizeWorkspacePath } from "./chat/paths";
 import { LocalTitleStore } from "./chat/sessions";
 import { resolveLocale, t, type Locale } from "./i18n";
 import { ChatController, type ChatControllerActions, type WebviewLike } from "./chatController";
 import { runCatalogAction, sendCatalog, type CatalogDeps } from "./catalogUi";
-import type { CatalogAction, CatalogTab } from "./protocol";
+import type { CatalogAction, CatalogTab, SetupAction, SetupIssue } from "./protocol";
 import { DiagnosticLog } from "./diagnostics";
 import { buildAuthHeader, buildClient } from "./server/client";
 import {
@@ -78,11 +80,13 @@ export function activate(context: vscode.ExtensionContext): void {
     () => void restartServerCommand(),
     locale,
     () => void setServerPasswordCommand(),
+    () => void setServerUrlCommand(),
     context.globalState,
     {
       open: (what, target) => sendCatalog(catalogDeps(), what, target),
       action: (a, t) => runCatalogAction(catalogDeps(), a, t)
-    }
+    },
+    (a) => setup.runAction(a)
   );
 
   /** Abhängigkeiten des Verwaltungs-Modals (Skills / MCP, src/catalogUi.ts). */
@@ -90,7 +94,11 @@ export function activate(context: vscode.ExtensionContext): void {
     return {
       controller,
       locale,
-      serverCommand: async () => (await config.get()).serverCommand
+      // Gefundene CLI (auch außerhalb des PATH), sonst die Einstellung.
+      serverCommand: async () => {
+        const cli = await setup.cliCommand();
+        return cli && !/\s/.test(cli) ? cli : (await config.get()).serverCommand;
+      }
     };
   }
 
@@ -167,7 +175,46 @@ export function activate(context: vscode.ExtensionContext): void {
   // Auto-Start-Zustand: pro "Episode" (Übergang in unreachable) maximal ein
   // automatischer Start-Versuch; nach manuellem Stop kein sofortiger Neustart.
   let lastStatus: ConnectionStatus | undefined;
+  let lastDetail: string | undefined;
+  let lastBusy = false;
   let autoStartTried = false;
+
+  const refreshStatusBar = (): void => {
+    if (lastStatus === undefined) return;
+    updateStatusBar(
+      statusItem,
+      lastStatus,
+      lastDetail,
+      lastBusy,
+      server.isRunning(),
+      locale,
+      controller.getSetupIssue()
+    );
+  };
+
+  // Ersteinrichtung / Hintergrund-Dienst (src/setup.ts). Die Closures greifen
+  // erst nach der Initialisierung des Controllers auf ihn zu.
+  const setup = new SetupFlow({
+    locale,
+    log: (line) => serverLog.appendLine(line),
+    showLog: () => serverLog.show(true),
+    configuredCommand: async () => (await config.get()).serverCommand,
+    getIssue: () => controller.getSetupIssue(),
+    setIssue: (issue) => {
+      controller.setSetupIssue(issue);
+      refreshStatusBar();
+    },
+    reconnect: () => controller.reconnect()
+  });
+  context.subscriptions.push(setup);
+
+  /**
+   * Dienst-Modus: keine explizite Server-Adresse und kein Befehl für eine
+   * andere Umgebung (`wsl.exe -e …`) → der offizielle Hintergrund-Dienst
+   * (`opencode service`) statt eines eigenen Server-Prozesses pro Fenster.
+   */
+  const serviceMode = (cfg: ServerConfig): boolean =>
+    explicitServerUrl() === null && !isCommandLine(cfg.serverCommand, existsSync);
 
   const controller = new ChatController({
     config,
@@ -181,15 +228,26 @@ export function activate(context: vscode.ExtensionContext): void {
       return folder ? { name: folder.name, path: normalizeWorkspacePath(folder.uri.fsPath) } : null;
     },
     onStatus: (status, detail, busy) => {
-      updateStatusBar(statusItem, status, detail, busy, server.isRunning(), locale);
+      const previous = lastStatus;
+      lastStatus = status;
+      lastDetail = detail;
+      lastBusy = busy;
       if (status === "connected") {
         autoStartTried = false;
-      } else if (status === "unreachable" && lastStatus !== "unreachable") {
+        // Verbunden: Einrichtungs-Hinweise (außer "kein Modell") sind erledigt.
+        const issue = controller.getSetupIssue();
+        if (issue && issue.kind !== "no-models") controller.setSetupIssue(null);
+      } else if (status === "unreachable" && previous !== "unreachable") {
         diag.log(`Server nicht erreichbar (Detail: ${detail ?? "n/a"}) – Fetch-Selbstprobe…`);
         void runFetchProbe("unreachable");
-        if (!autoStartTried) void tryAutoStart();
+        if (!autoStartTried) void tryAutoStart(false);
+      } else if (status === "auth-error" && previous !== "auth-error" && !autoStartTried) {
+        // Dienst-Modus: Ein fremder/verwaister Server auf dem Default-Port
+        // (falsches Passwort) wird nicht repariert, sondern umgangen – der
+        // Hintergrund-Dienst übernimmt.
+        void tryAutoStart(true);
       }
-      lastStatus = status;
+      refreshStatusBar();
     },
     onSessionsChanged: (sessions) => {
       for (const s of sessions) sessionTitles.set(s.id, s.localTitle ?? s.title);
@@ -225,15 +283,22 @@ export function activate(context: vscode.ExtensionContext): void {
       void (async () => {
         const cfg = await config.get();
         warnIfInsecure(cfg.baseUrl, cfg.password);
+        const target = parseServerTarget(cfg.baseUrl);
         // Läuft ein von der Extension gestarteter Server mit einem anderen
         // Passwort als dem aktuellen? OpenCode lässt sich nicht zur
         // Laufzeit umauthentifizieren – der Server wird neu gestartet.
-        // managedPassword darf hier auch undefined sein (z. B. wenn das
-        // generierte Passwort der Server-Zeile nicht lesbar war):
-        // undefiniert ≠ neues Passwort ist ebenfalls ein Wechsel.
-        if (server.isRunning() && cfg.password !== managedPassword) {
-          const target = parseServerTarget(cfg.baseUrl);
-          if (!target) return;
+        // Nur, wenn das konfigurierte Ziel genau dieser (verwaltete) Server
+        // ist – ein anderes Ziel (z. B. ein erkannter externer Service)
+        // wird nicht durch Neustart "repariert". managedPassword darf hier
+        // auch undefined sein (z. B. wenn das generierte Passwort der
+        // Server-Zeile nicht lesbar war): undefiniert ≠ neues Passwort ist
+        // ebenfalls ein Wechsel.
+        if (
+          server.isRunning() &&
+          target !== null &&
+          target.port === managedPort &&
+          cfg.password !== managedPassword
+        ) {
           serverLog.appendLine(
             "[Passwort] Gespeichertes Passwort weicht vom laufenden Server ab – Neustart…"
           );
@@ -256,6 +321,9 @@ export function activate(context: vscode.ExtensionContext): void {
   // Passwort, das der laufende Erweiterungs-Server tatsächlich nutzt
   // (entweder das gespeicherte oder vom Server generierte und übernommene).
   let managedPassword: string | undefined;
+  // Port des verwalteten Servers (nur gesetzt, solange er läuft); für die
+  // Passwort-Neustart-Prüfung im Config-Change-Handler.
+  let managedPort: number | undefined;
   // Neustart nach Passwortwechsel, solange der alte Prozess noch läuft:
   // null = ohne Passwort (Server generiert ein neues), undefined = nichts anstehend.
   let pendingRestart: string | null | undefined;
@@ -278,6 +346,7 @@ export function activate(context: vscode.ExtensionContext): void {
     const reasonLabel =
       reason === "auto" ? "Auto-Start" : reason === "manual" ? "Manueller Start" : "Neustart";
     managedPassword = password;
+    managedPort = target.port;
     let capturedGenerated = false;
     const result = server.start({
       port: target.port,
@@ -306,6 +375,7 @@ export function activate(context: vscode.ExtensionContext): void {
       },
       onError: (message) => {
         managedPassword = undefined;
+        managedPort = undefined;
         const hint = /ENOENT/i.test(message) ? `\n${t(locale, "serverEnoentHint")}` : "";
         void vscode.window.showErrorMessage(t(locale, "serverStartError", { message }) + hint);
       },
@@ -314,6 +384,7 @@ export function activate(context: vscode.ExtensionContext): void {
           `[Server beendet: code=${code ?? "null"}, signal=${signal ?? "null"}]`
         );
         managedPassword = undefined;
+        managedPort = undefined;
         const restartPassword = pendingRestart;
         pendingRestart = undefined;
         if (restartPassword !== undefined) {
@@ -364,10 +435,19 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   };
 
-  const tryAutoStart = async (): Promise<void> => {
+  const tryAutoStart = async (authError: boolean): Promise<void> => {
     try {
       const cfg = await config.get();
       if (!cfg.autoStartServer) return;
+      // Erkannter externer Service (z. B. OpenCode-Desktop-App): dessen Port
+      // ist zufällig und gehört der App – keinen zweiten Server starten.
+      if (cfg.discoveredService) return;
+      if (serviceMode(cfg)) {
+        autoStartTried = true;
+        await setup.ensureService("auto");
+        return;
+      }
+      if (authError) return;
       const target = parseServerTarget(cfg.baseUrl);
       if (!target || !LOCAL_HOSTS.has(target.host)) return;
       launchServer(cfg, target, cfg.password, "auto");
@@ -383,6 +463,10 @@ export function activate(context: vscode.ExtensionContext): void {
    */
   const startServerCommand = async (): Promise<void> => {
     const cfg = await config.get();
+    if (serviceMode(cfg) && !server.isRunning()) {
+      await setup.ensureService("manual");
+      return;
+    }
     const target = parseServerTarget(cfg.baseUrl);
     if (!target) {
       void vscode.window.showErrorMessage(t(locale, "serverUrlInvalid", { url: cfg.baseUrl }));
@@ -415,6 +499,12 @@ export function activate(context: vscode.ExtensionContext): void {
    */
   const restartServerCommand = async (): Promise<void> => {
     const cfg = await config.get();
+    if (serviceMode(cfg) && !server.isRunning()) {
+      // Hintergrund-Dienst: `opencode service restart` (lädt die Konfiguration neu).
+      if (cfg.discoveredService) await setup.service("restart");
+      else await setup.ensureService("manual");
+      return;
+    }
     const target = parseServerTarget(cfg.baseUrl);
     if (!target) {
       void vscode.window.showErrorMessage(t(locale, "serverUrlInvalid", { url: cfg.baseUrl }));
@@ -462,6 +552,55 @@ export function activate(context: vscode.ExtensionContext): void {
     const setting = vscode.workspace.getConfiguration("opencodeChat").get<string>("password", "");
     if (setting !== "" && setting !== pw) {
       void vscode.window.showWarningMessage(t(locale, "passwordSettingShadows"));
+    }
+  };
+
+  /**
+   * Server-Adresse manuell setzen (Befehl und Webview-Aktion "setServerUrl").
+   * Ein leerer Input entfernt die Einstellung – die automatische
+   * Service-Erkennung (Desktop-App) greift wieder. Die Config-Änderung löst
+   * den Reconnect automatisch aus.
+   */
+  const setServerUrlCommand = async (): Promise<void> => {
+    const current = await config
+      .get()
+      .then((c) => c.baseUrl)
+      .catch(() => "");
+    const cfg = vscode.workspace.getConfiguration("opencodeChat");
+    const input = await vscode.window.showInputBox({
+      prompt: t(locale, "serverUrlInputPrompt"),
+      placeHolder: "http://127.0.0.1:28894",
+      value: explicitServerUrl() ?? current,
+      validateInput: (v) => {
+        const value = v.trim();
+        if (value === "") return null; // leer = zurück zur Erkennung
+        try {
+          const u = new URL(value);
+          return u.protocol === "http:" || u.protocol === "https:"
+            ? null
+            : t(locale, "serverUrlHttpOnly");
+        } catch {
+          return t(locale, "serverUrlInputInvalid");
+        }
+      }
+    });
+    if (input === undefined) return;
+    const value = input.trim();
+    // Im selben Scope aktualisieren, in dem der Benutzer den Wert gesetzt
+    // hat (Workspace-Wert hätte sonst Vorrang vor dem Global-Schreiben).
+    const inspect = cfg.inspect<string>("serverUrl");
+    const target =
+      inspect?.workspaceFolderValue !== undefined
+        ? vscode.ConfigurationTarget.WorkspaceFolder
+        : inspect?.workspaceValue !== undefined
+          ? vscode.ConfigurationTarget.Workspace
+          : vscode.ConfigurationTarget.Global;
+    if (value === "") {
+      await cfg.update("serverUrl", undefined, target);
+      void vscode.window.showInformationMessage(t(locale, "serverUrlCleared"));
+    } else {
+      await cfg.update("serverUrl", value, target);
+      void vscode.window.showInformationMessage(t(locale, "serverUrlSaved"));
     }
   };
 
@@ -538,18 +677,35 @@ export function activate(context: vscode.ExtensionContext): void {
       "opencodeChat.setServerPassword",
       () => void setServerPasswordCommand()
     ),
+    vscode.commands.registerCommand("opencodeChat.setServerUrl", () => void setServerUrlCommand()),
+    vscode.commands.registerCommand("opencodeChat.checkSetup", async () => {
+      await vscode.commands.executeCommand("workbench.view.extension.opencodeChat");
+      const cfg = await config.get();
+      if (cfg.discoveredService || !serviceMode(cfg)) {
+        await controller.reconnect();
+        return;
+      }
+      await setup.ensureService("manual");
+    }),
     vscode.commands.registerCommand("opencodeChat.startServer", () => startServerCommand()),
     vscode.commands.registerCommand(
       "opencodeChat.restartServer",
       () => void restartServerCommand()
     ),
-    vscode.commands.registerCommand("opencodeChat.stopServer", () => {
+    vscode.commands.registerCommand("opencodeChat.stopServer", async () => {
       if (!server.isRunning()) {
+        const cfg = await config.get();
+        if (serviceMode(cfg) && cfg.discoveredService) {
+          autoStartTried = true; // nicht sofort wieder automatisch starten
+          await setup.service("stop");
+          return;
+        }
         void vscode.window.showInformationMessage(t(locale, "noManagedServer"));
         return;
       }
       autoStartTried = true; // direkt nach manuellem Stop nicht auto-neu starten
       managedPassword = undefined;
+      managedPort = undefined;
       pendingRestart = undefined;
       serverLog.appendLine("[Manueller Stop] Server wird beendet.");
       server.stop();
@@ -649,7 +805,9 @@ export function activate(context: vscode.ExtensionContext): void {
     try {
       const cfg = await config.get();
       diag.log(
-        `Ziel: ${cfg.baseUrl} (Timeout ${cfg.timeoutMs} ms, ` +
+        `Ziel: ${cfg.baseUrl}` +
+          (cfg.discoveredService ? " (erkannter Service)" : "") +
+          ` (Timeout ${cfg.timeoutMs} ms, ` +
           `Passwort: ${cfg.password ? "vorhanden" : "keins"}, ` +
           `Auto-Start: ${cfg.autoStartServer ? "an" : "aus"}, ` +
           `serverCommand: ${cfg.serverCommand})`
@@ -710,7 +868,8 @@ function updateStatusBar(
   detail: string | undefined,
   busy: boolean,
   managedServer: boolean,
-  locale: Locale
+  locale: Locale,
+  setupIssue: SetupIssue | null = null
 ): void {
   let text: string;
   let tooltip: string | undefined;
@@ -741,6 +900,19 @@ function updateStatusBar(
         (detail ?? t(locale, "statusDisconnectedDetail")) + "\n" + t(locale, "statusOfflineClick");
       command = "opencodeChat.reconnect";
       break;
+  }
+  // Einrichtung nötig (CLI fehlt/zu alt, Dienst-Start gescheitert): das ist
+  // die eigentliche Ursache – Klick zeigt Banner und Aktionen im Chat.
+  if (
+    status !== "connected" &&
+    setupIssue !== null &&
+    (setupIssue.kind === "cli-missing" ||
+      setupIssue.kind === "cli-outdated" ||
+      setupIssue.kind === "start-failed")
+  ) {
+    text = t(locale, "statusSetupText");
+    tooltip = t(locale, "statusSetupTooltip");
+    command = "opencodeChat.checkSetup";
   }
   if (managedServer) tooltip = (tooltip ? tooltip + "\n" : "") + t(locale, "statusManagedTooltip");
   item.text = text;
@@ -988,11 +1160,13 @@ function createActions(
   restartServer: () => void | Promise<void>,
   locale: Locale,
   requestPasswordChange?: () => void | Promise<void>,
+  requestServerUrlChange?: () => void | Promise<void>,
   globalState?: vscode.Memento,
   catalog?: {
     open: (what: CatalogTab, target?: WebviewLike) => Promise<void>;
     action: (action: CatalogAction, target?: WebviewLike) => Promise<void>;
-  }
+  },
+  setupAction?: (action: SetupAction) => void | Promise<void>
 ): ChatControllerActions {
   return {
     copyText: async (text) => {
@@ -1015,9 +1189,11 @@ function createActions(
     openNewChatTab,
     restartServer,
     requestPasswordChange,
+    setServerUrl: requestServerUrlChange,
     confirmBypassMode: () => confirmBypassMode(locale, globalState),
     openCatalog: catalog?.open,
-    catalogAction: catalog?.action
+    catalogAction: catalog?.action,
+    setupAction
   };
 }
 

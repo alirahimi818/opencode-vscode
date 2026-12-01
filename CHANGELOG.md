@@ -8,6 +8,42 @@ die Versionierung folgt [SemVer](https://semver.org/lang/de/).
 
 ### Hinzugefügt
 
+- **Ersteinrichtung ohne Handarbeit:** Ohne explizite Server-Adresse
+  startet die Extension den offiziellen OpenCode-Hintergrund-Dienst
+  (`opencode service start`) und verbindet sich über die Service-Discovery.
+  Die CLI wird auch außerhalb des PATH gefunden (`~/.opencode/bin`,
+  `~/.local/bin`, npm-/scoop-/choco-Shims, `%LOCALAPPDATA%\Programs\opencode-cli`,
+  Sidecar der Desktop-App); eine Linux-Pfad-Einstellung, die per
+  Settings-Sync unter Windows landet, wird übergangen. Fehlt etwas, zeigt
+  der Chat ein Banner mit Aktion: **OpenCode installieren** (offizieller
+  v2-Installer im Terminal – `curl -fsSL https://opencode.ai/v2/install | bash`
+  bzw. unter Windows dieselben Schritte als PowerShell-Skript ohne npm/Node
+  – `opencode.exe` nach `%USERPROFILE%\.opencode\bin`, Benutzer-PATH ergänzt;
+  danach verbindet sich
+  der Chat von selbst), **Programm wählen…**, Download-Seite,
+  **OpenCode aktualisieren** (1.x), **Provider verbinden**
+  (`opencode auth login`, wenn kein Modell verfügbar ist), **Log
+  anzeigen** bei Startfehlern. Statusleiste und der neue Befehl
+  „OpenCode Chat: Einrichtung prüfen“ führen zum selben Ablauf.
+- **Automatische Erkennung des OpenCode-Hintergrund-Dienstes:** Läuft die
+  OpenCode-Desktop-App (bzw. `opencode serve --service`), verbindet sich
+  die Extension jetzt direkt mit ihrem Server – ohne feste Adresse und
+  ohne einen eigenen Server zu starten. Der Dienst schreibt seine
+  Live-Daten (Port, Passwort, PID) in eine State-Datei
+  (Linux/WSL: `~/.local/state/opencode/service.json`, Windows:
+  `%USERPROFILE%\.local\state\opencode\service.json`); die Extension
+  liest sie und bestätigt den Dienst per Health-Check (401 = veralteter
+  Eintrag nach einem Crash → Fallback auf das bisherige Verhalten).
+- **Manuelle Server-Adresse:** Wenn die automatische Erkennung nicht
+  reicht (z. B. Server auf einem anderen Rechner), lässt sich die
+  Adresse jetzt direkt setzen – per Befehl „OpenCode Chat: Server-Adresse
+  setzen“, über den Menüpunkt „Server-Adresse“ im Webview-Einstellungsmenü
+  (Zahnrad) oder über den Button „Server-Adresse…“ im Offline-Banner.
+  Eingabe leer lassen = zurück zur automatischen Erkennung.
+  Eine explizit gesetzte `opencodeChat.serverUrl` hat gegenüber der
+  Erkennung immer Vorrang.
+- **Diagnose & Log:** Die Diagnose und die Verbindungszeilen melden jetzt,
+  ob das Ziel ein erkannter Service ist („Ziel: … (erkannter Service)“).
 - **Skills im Chat:** Das `/`-Menü listet neben den Befehlen alle Skills
   des Servers (Projekt, persönlich – inkl. `~/.claude/skills` – und
   eingebaut) mit „Skill“-Badge. Die Auswahl hängt einen Skill-Chip an,
@@ -80,6 +116,25 @@ die Versionierung folgt [SemVer](https://semver.org/lang/de/).
 
 ### Geändert
 
+- **Keine verwaisten Server-Prozesse mehr:** Im Automatik-Modus startet
+  die Extension keinen eigenen `opencode serve` pro Fenster mehr, sondern
+  nutzt den Hintergrund-Dienst (eine Instanz pro Benutzer und Umgebung,
+  von allen Fenstern geteilt, übersteht Reloads). „Server neu starten/
+  stoppen“ wirken dann als `opencode service restart/stop`. Ein fremder
+  Server mit falschem Passwort auf Port 4096 wird umgangen statt
+  angemeckert. Der eigene Server-Prozess bleibt für eine explizite
+  localhost-Adresse und für Befehlszeilen wie `wsl.exe -e …`.
+- **Passwort-Priorität:** explizite `opencodeChat.password`-Einstellung >
+  Passwort des erkannten Dienstes > SecretStorage.
+- **Auto-Start:** wird nicht für einen erkannten externen Service
+  ausgeführt (kein zweiter Server); stirbt der Dienst, greift der
+  bisherige Auto-Start auf `http://127.0.0.1:4096` als Fallback.
+- **Passwort-Neustart des eigenen Servers:** greift im
+  Config-Change-Handler nur noch, wenn das konfigurierte Ziel exakt der
+  Port des verwalteten Servers ist – ein Wechsel auf einen externen
+  Service löst keinen Server-Neustart mehr aus.
+- `opencodeChat.serverUrl`: nicht explizit gesetzt (oder leer) bedeutet
+  jetzt „automatische Erkennung“, nicht mehr „fix 4096“.
 - **Chat-Liste pro Projekt:** Die Liste zeigt standardmäßig nur die Chats
   des geöffneten Projekts (erster Workspace-Ordner – derselbe Pfad, mit
   dem neue Chats angelegt werden); bisher erschienen die Chats aller
@@ -102,6 +157,15 @@ die Versionierung folgt [SemVer](https://semver.org/lang/de/).
 
 ### Behoben
 
+- **WSL und Windows nativ gleichzeitig:** Das Server-Passwort liegt im
+  SecretStorage jetzt pro Umgebung (`opencodeChat.serverPassword.<remote>-<plattform>`,
+  z. B. `wsl-linux` / `local-win32`). Vorher teilten sich die lokale
+  Windows-Instanz und die WSL-Instanz denselben Eintrag (VS Code speichert
+  Remote-Secrets auf dem Windows-Client) – das Passwort der einen Seite
+  überschrieb das der anderen, die Folge war „Authentication required“
+  (401) mal unter Windows, mal unter WSL. Der alte gemeinsame Eintrag
+  wird nicht mehr verwendet; ein bereits laufender Server mit altem
+  Passwort muss einmal neu gestartet werden.
 - **„Zum neuesten Beitrag“-Button** saß wegen `translateX(50%)` rechts
   neben der Mitte; jetzt ein kleiner runder ↓-Button, zentriert, mit Punkt
   für neue Inhalte, während man weiter oben liest.

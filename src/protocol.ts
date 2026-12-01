@@ -156,6 +156,59 @@ export type ConnectionStatus =
   "connected" | "connecting" | "disconnected" | "auth-error" | "unreachable";
 
 /**
+ * Einrichtungs-Zustand (Ersteinrichtung / Selbstheilung, src/setup.ts):
+ * was fehlt bzw. gerade passiert. null = alles in Ordnung.
+ */
+export type SetupIssue =
+  /** Keine OpenCode-CLI gefunden; installCommand = offizieller Installer (falls verfügbar). */
+  | { kind: "cli-missing"; env: string; installCommand?: string }
+  /** CLI zu alt (OpenCode 1) – die Extension braucht OpenCode 2. */
+  | { kind: "cli-outdated"; version: string }
+  /** Installation/Update läuft im Terminal; die Extension wartet auf die CLI. */
+  | { kind: "installing" }
+  /** Hintergrund-Dienst wird gestartet. */
+  | { kind: "starting" }
+  /** Start fehlgeschlagen (Meldung der CLI). */
+  | { kind: "start-failed"; message: string }
+  /** Verbunden, aber kein Modell verfügbar (kein Provider angemeldet). */
+  | { kind: "no-models" };
+
+/** Aktionen aus dem Einrichtungs-Banner. */
+export type SetupAction =
+  "install" | "upgrade" | "locateCli" | "download" | "login" | "retry" | "showLog";
+
+const SETUP_ACTIONS: ReadonlySet<string> = new Set<SetupAction>([
+  "install",
+  "upgrade",
+  "locateCli",
+  "download",
+  "login",
+  "retry",
+  "showLog"
+]);
+
+function isSetupIssue(x: unknown): x is SetupIssue {
+  if (!isRecord(x)) return false;
+  switch (x.kind) {
+    case "cli-missing":
+      return (
+        typeof x.env === "string" &&
+        (x.installCommand === undefined || typeof x.installCommand === "string")
+      );
+    case "cli-outdated":
+      return typeof x.version === "string";
+    case "start-failed":
+      return typeof x.message === "string";
+    case "installing":
+    case "starting":
+    case "no-models":
+      return true;
+    default:
+      return false;
+  }
+}
+
+/**
  * Umfang der Chat-Liste: nur Chats des geöffneten Projekts (erster
  * Workspace-Ordner) oder alle Chats des Servers.
  */
@@ -397,6 +450,13 @@ export type WebviewToExtension =
   | { type: "reconnect" }
   | { type: "restartServer" }
   | { type: "setPassword" }
+  /**
+   * Server-Adresse manuell setzen (Eingabefeld der Extension; leer =
+   * zurück zur automatischen Service-Erkennung).
+   */
+  | { type: "setServerUrl" }
+  /** Aktion aus dem Einrichtungs-Banner (Installieren, CLI wählen, …). */
+  | { type: "setupAction"; action: SetupAction }
   | { type: "copyText"; text: string }
   | { type: "insertAtCursor"; text: string; language?: string }
   | { type: "openCodeFile"; code: string; language: string };
@@ -414,6 +474,8 @@ export interface PanelTabInfo {
 
 export type ExtensionToWebview =
   | { type: "connection"; status: ConnectionStatus; detail?: string }
+  /** Einrichtungs-Zustand (null = in Ordnung). */
+  | { type: "setupIssue"; issue: SetupIssue | null }
   | {
       type: "sessionList";
       sessions: SessionSummary[];
@@ -521,7 +583,10 @@ export function isWebviewMessage(x: unknown): x is WebviewToExtension {
     case "reconnect":
     case "restartServer":
     case "setPassword":
+    case "setServerUrl":
       return Object.keys(x).length <= 1;
+    case "setupAction":
+      return typeof x.action === "string" && SETUP_ACTIONS.has(x.action);
     case "openInEditor":
       return x.sessionID === undefined || isNonEmptyString(x.sessionID);
     case "attachImages":
@@ -786,6 +851,8 @@ export function isExtensionMessage(x: unknown): x is ExtensionToWebview {
         x.status === "auth-error" ||
         x.status === "unreachable"
       );
+    case "setupIssue":
+      return x.issue === null || isSetupIssue(x.issue);
     case "sessionList":
       return (
         Array.isArray(x.sessions) &&

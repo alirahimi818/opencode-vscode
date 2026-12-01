@@ -202,7 +202,7 @@ it("Einstellungen-Menü: Zahnrad öffnet, Eintrag schickt die Nachricht", async 
   const before = posts.length;
   const items = Array.from(menu.querySelectorAll<HTMLElement>(".settings-item"));
   // Skills, Agenten, MCP-Server, dann die Server-Einträge.
-  expect(items.length).toBe(6);
+  expect(items.length).toBe(7);
   items[3]!.click();
   expect(menu.hidden).toBe(true);
   expect(posts.slice(before).some((p) => (p as { type?: string })?.type === "restartServer")).toBe(
@@ -1574,4 +1574,47 @@ it("Frage-Karte: nur eine Frage → ohne Tab-Leiste, eigene Antwort zählt", asy
     .map((p) => p as { type?: string; answers?: string[][] })
     .find((p) => p.type === "answerQuestion");
   expect(post?.answers).toEqual([["Mein Chat"]]);
+});
+
+it("Einrichtungs-Banner: fehlende CLI mit Aktionen, Klick schickt setupAction", async () => {
+  vi.resetModules();
+  installVsCodeApi();
+  posts.length = 0;
+  document.body.innerHTML = '<div id="root"></div>';
+  document.documentElement.setAttribute("data-locale", "en");
+  await import("../../src/webview/webview");
+  const send = (data: unknown): void => {
+    window.dispatchEvent(new MessageEvent("message", { data }));
+  };
+  send({ type: "connection", status: "unreachable", detail: "ECONNREFUSED" });
+  send({
+    type: "setupIssue",
+    issue: {
+      kind: "cli-missing",
+      env: "WSL",
+      installCommand: "curl -fsSL https://opencode.ai/v2/install | bash"
+    }
+  });
+  await new Promise((r) => setTimeout(r, 10));
+
+  const banner = document.querySelector(".banner:not([hidden])");
+  expect(banner?.textContent).toContain("OpenCode is not installed in this environment (WSL).");
+  const buttons = [...(banner?.querySelectorAll("button") ?? [])].map((b) => b.textContent);
+  expect(buttons).toEqual([
+    "Install OpenCode",
+    "Choose program…",
+    "Download page",
+    "Server address…"
+  ]);
+  (banner?.querySelector("button") as HTMLButtonElement).click();
+  expect(posts).toContainEqual({ type: "setupAction", action: "install" });
+
+  // Verbunden ohne Modelle → Provider-Hinweis statt Verbindungsbanner.
+  send({ type: "connection", status: "connected" });
+  send({ type: "setupIssue", issue: { kind: "no-models" } });
+  await new Promise((r) => setTimeout(r, 10));
+  const b2 = document.querySelector(".banner:not([hidden])");
+  expect(b2?.textContent).toContain("No AI model available");
+  (b2?.querySelector("button") as HTMLButtonElement).click();
+  expect(posts).toContainEqual({ type: "setupAction", action: "login" });
 });

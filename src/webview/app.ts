@@ -20,6 +20,8 @@ import type {
   SessionSummary,
   SkillItem,
   RevertView,
+  SetupAction,
+  SetupIssue,
   SubagentResult,
   TodoItem,
   WebviewToExtension
@@ -98,6 +100,8 @@ interface WebviewState {
   permissions: PermissionCard[];
   questions: QuestionCard[];
   errorBanner: ChatErrorView | null;
+  /** Einrichtungs-Zustand (CLI fehlt, Dienst startet, kein Modell, …). */
+  setupIssue: SetupIssue | null;
   toasts: Toast[];
   /** Chat-Tabs des Panels (nur im Panel-Webview gefüllt). */
   tabs: PanelTabInfo[];
@@ -160,6 +164,7 @@ export class ChatApp {
     permissions: [],
     questions: [],
     errorBanner: null,
+    setupIssue: null,
     toasts: [],
     tabs: [],
     activeTabId: null
@@ -656,6 +661,12 @@ export class ChatApp {
         t(this.locale, "settingsReconnectTitle"),
         t(this.locale, "settingsReconnectDesc"),
         () => this.post({ type: "reconnect" })
+      ),
+      item(
+        "terminal",
+        t(this.locale, "settingsServerUrlTitle"),
+        t(this.locale, "settingsServerUrlDesc"),
+        () => this.post({ type: "setServerUrl" })
       ),
       item(
         "lock",
@@ -1423,6 +1434,10 @@ export class ChatApp {
         this.renderBanner();
         this.renderUsage();
         this.renderInput();
+        break;
+      case "setupIssue":
+        this.state.setupIssue = raw.issue;
+        this.renderBanner();
         break;
       case "sessionList":
         this.state.sessions = raw.sessions;
@@ -2880,23 +2895,91 @@ export class ChatApp {
     b.replaceChildren();
     b.className = "banner";
     b.hidden = true;
-    const show = (
-      warn: boolean,
-      text: string,
-      btn?: { label: string; onClick: () => void }
-    ): void => {
+    type BannerButton = { label: string; onClick: () => void };
+    const show = (warn: boolean, text: string, ...buttons: (BannerButton | undefined)[]): void => {
       b.className = "banner " + (warn ? "banner-warn" : "banner-err");
       b.appendChild(icon("alert", 15));
       b.appendChild(el("span", "banner-text", text));
-      if (btn) {
-        const button = el("button", "banner-btn", btn.label);
-        button.type = "button";
-        button.addEventListener("click", btn.onClick);
-        b.appendChild(button);
+      const defs = buttons.filter((x): x is BannerButton => x !== undefined);
+      if (defs.length > 0) {
+        const actions = el("span", "banner-actions");
+        defs.forEach((buttonDef, i) => {
+          // Erste Aktion primär, weitere sekundär.
+          const button = el(
+            "button",
+            i === 0 ? "banner-btn" : "banner-btn banner-btn-secondary",
+            buttonDef.label
+          );
+          button.type = "button";
+          button.addEventListener("click", buttonDef.onClick);
+          actions.appendChild(button);
+        });
+        b.appendChild(actions);
       }
       b.hidden = false;
     };
+    const setup = (labelKey: Parameters<typeof t>[1], action: SetupAction): BannerButton => ({
+      label: t(this.locale, labelKey),
+      onClick: () => this.post({ type: "setupAction", action })
+    });
+    // Zweite Option im Offline-Banner: Server-Adresse manuell setzen (z. B.
+    // wenn die automatische Service-Erkennung keinen Dienst gefunden hat).
+    const serverUrlBtn = {
+      label: t(this.locale, "bannerServerUrlAction"),
+      onClick: () => this.post({ type: "setServerUrl" })
+    };
     const s = this.state.status;
+    // Einrichtungs-Hinweise haben Vorrang vor den Verbindungs-Bannern: Sie
+    // nennen die eigentliche Ursache und bieten die passende Aktion an.
+    const issue = this.state.setupIssue;
+    if (issue && s !== "connected" && issue.kind !== "no-models") {
+      switch (issue.kind) {
+        case "cli-missing":
+          show(
+            false,
+            t(this.locale, "setupCliMissing", { env: issue.env }),
+            issue.installCommand
+              ? setup("setupInstallAction", "install")
+              : setup("setupDownloadAction", "download"),
+            setup("setupLocateAction", "locateCli"),
+            issue.installCommand ? setup("setupDownloadAction", "download") : undefined,
+            serverUrlBtn
+          );
+          return;
+        case "cli-outdated":
+          show(
+            false,
+            t(this.locale, "setupCliOutdated", { version: issue.version }),
+            setup("setupUpgradeAction", "upgrade"),
+            setup("setupLocateAction", "locateCli")
+          );
+          return;
+        case "installing":
+          show(true, t(this.locale, "setupInstalling"), setup("setupCheckAgainAction", "retry"));
+          return;
+        case "starting":
+          show(true, t(this.locale, "setupStarting"));
+          return;
+        case "start-failed":
+          show(
+            false,
+            t(this.locale, "setupStartFailed", { message: issue.message }),
+            setup("setupRetryAction", "retry"),
+            setup("setupShowLogAction", "showLog"),
+            serverUrlBtn
+          );
+          return;
+      }
+    }
+    if (issue?.kind === "no-models" && s === "connected") {
+      show(
+        true,
+        t(this.locale, "setupNoModels"),
+        setup("setupLoginAction", "login"),
+        setup("setupCheckAgainAction", "retry")
+      );
+      return;
+    }
     if (s === "auth-error") {
       show(false, t(this.locale, "bannerAuthText"), {
         label: t(this.locale, "bannerAuthAction"),
@@ -2912,15 +2995,21 @@ export class ChatApp {
         {
           label: t(this.locale, "bannerOfflineAction"),
           onClick: () => this.post({ type: "reconnect" })
-        }
+        },
+        serverUrlBtn
       );
       return;
     }
     if (s === "disconnected") {
-      show(true, t(this.locale, "bannerDisconnectedText"), {
-        label: t(this.locale, "bannerOfflineAction"),
-        onClick: () => this.post({ type: "reconnect" })
-      });
+      show(
+        true,
+        t(this.locale, "bannerDisconnectedText"),
+        {
+          label: t(this.locale, "bannerOfflineAction"),
+          onClick: () => this.post({ type: "reconnect" })
+        },
+        serverUrlBtn
+      );
       return;
     }
     if (s === "connecting") {

@@ -762,6 +762,30 @@ html[dir="rtl"] .settings-wrap {
   background: var(--vscode-button-hoverBackground);
 }
 
+/* Mehrere Aktionen (Einrichtungs-Banner): umbrechen statt quetschen. */
+.banner {
+  flex-wrap: wrap;
+}
+
+.banner-text {
+  flex: 1 1 160px;
+}
+
+.banner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.banner-btn-secondary {
+  color: var(--vscode-button-secondaryForeground);
+  background: var(--vscode-button-secondaryBackground);
+}
+
+.banner-btn-secondary:hover:not(:disabled) {
+  background: var(--vscode-button-secondaryHoverBackground);
+}
+
 /* ---------- Session-Nutzung (oben) ---------- */
 
 /* Gesamte Token- und Kostenbilanz des aktuellen Chats; bei Hover

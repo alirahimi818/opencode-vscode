@@ -514,6 +514,43 @@ async function sendInConnected(c: ControllerSetup, text = "Hallo Welt"): Promise
 
 // ---------------------------------------------------------------------------
 
+describe("ChatController: Einrichtung", () => {
+  it("meldet no-models, wenn der Server keine Modelle liefert, und hebt es wieder auf", async () => {
+    const h = makeHarness();
+    h.modelList.mockResolvedValue(ok({ location: { directory: "/w/proj" }, data: [] }));
+    const c = makeController(h);
+    const wv = makeWebview();
+    c.controller.registerWebview(wv.wv);
+    await connect(c);
+    expect(c.controller.getSetupIssue()).toEqual({ kind: "no-models" });
+    expect(wv.last("setupIssue")).toEqual({ type: "setupIssue", issue: { kind: "no-models" } });
+
+    h.modelList.mockResolvedValue(ok({ location: { directory: "/w/proj" }, data: [MODEL_INFO] }));
+    await connect(c);
+    expect(c.controller.getSetupIssue()).toBeNull();
+    expect(wv.last("setupIssue")).toEqual({ type: "setupIssue", issue: null });
+  });
+
+  it("schickt den Einrichtungs-Zustand im Snapshot und leitet Aktionen weiter", async () => {
+    const h = makeHarness();
+    const setupAction = vi.fn();
+    h.actions.setupAction = setupAction;
+    const c = makeController(h);
+    c.controller.setSetupIssue({ kind: "cli-missing", env: "WSL" });
+    const wv = makeWebview();
+    c.controller.registerWebview(wv.wv);
+    wv.send({ type: "ready" });
+    await settle();
+    expect(wv.last("setupIssue")).toEqual({
+      type: "setupIssue",
+      issue: { kind: "cli-missing", env: "WSL" }
+    });
+    wv.send({ type: "setupAction", action: "install" });
+    await settle();
+    expect(setupAction).toHaveBeenCalledWith("install");
+  });
+});
+
 describe("ChatController: Verbindung", () => {
   it("Ping ok -> verbunden, Stream offen, Modelle und Sessions geladen", async () => {
     const h = makeHarness();

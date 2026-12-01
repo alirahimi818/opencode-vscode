@@ -1,6 +1,29 @@
 import * as vscode from "vscode";
+import { discoverService } from "./serviceDiscovery";
 
-export const PASSWORD_SECRET_KEY = "opencodeChat.serverPassword";
+/**
+ * Früherer, umgebungsübergreifender SecretStorage-Schlüssel. Wird weder
+ * gelesen noch geschrieben – siehe passwordSecretKey().
+ */
+export const LEGACY_PASSWORD_SECRET_KEY = "opencodeChat.serverPassword";
+
+/**
+ * SecretStorage-Schlüssel für das Server-Passwort, getrennt pro Umgebung.
+ *
+ * Hintergrund: VS Code legt die Secrets einer Remote-Extension (WSL, SSH,
+ * Container) auf dem lokalen Client ab – mit demselben Schlüssel wie die
+ * lokale Instanz derselben Extension. Ein gemeinsamer Schlüssel bedeutet:
+ * Das Passwort des WSL-Servers und das des Windows-Servers überschreiben
+ * sich gegenseitig, und die jeweils andere Seite bekommt 401. Deshalb
+ * enthält der Schlüssel die Remote-Art (`vscode.env.remoteName`, lokal
+ * "local") und die Plattform des Extension Hosts.
+ */
+export function passwordSecretKey(
+  remoteName: string | undefined,
+  platform: string = process.platform
+): string {
+  return `${LEGACY_PASSWORD_SECRET_KEY}.${remoteName || "local"}-${platform}`;
+}
 
 export interface ServerConfig {
   baseUrl: string;
@@ -11,6 +34,12 @@ export interface ServerConfig {
   autoStartServer: boolean;
   /** Kommando für "opencode" – Name aus dem PATH oder absoluter Pfad. */
   serverCommand: string;
+  /**
+   * true: Das Ziel kam aus der Service-Discovery (OpenCode-Desktop-App,
+   * `opencode serve --service`). Die Extension darf für dieses Ziel
+   * keinen eigenen Server starten.
+   */
+  discoveredService?: boolean;
 }
 
 /**
@@ -22,6 +51,18 @@ export function resolvePassword(
   secret: string | undefined
 ): string | undefined {
   return typeof settingsValue === "string" && settingsValue !== "" ? settingsValue : secret;
+}
+
+/**
+ * Gibt die von der Benutzerin explizit gesetzte opencodeChat.serverUrl
+ * zurück (oder null). Der in package.json deklarierte Default zählt NICHT
+ * als explizit – get() liefert ihn immer, deshalb inspect() (die
+ * global/workspace-Werte sind nur gesetzt, wenn der Benutzer es getan hat).
+ */
+export function explicitServerUrl(): string | null {
+  const inspect = vscode.workspace.getConfiguration("opencodeChat").inspect<string>("serverUrl");
+  const value = inspect?.workspaceFolderValue ?? inspect?.workspaceValue ?? inspect?.globalValue;
+  return typeof value === "string" && value !== "" ? value.replace(/\/+$/, "") : null;
 }
 
 function readConfig(): ServerConfig {
@@ -56,20 +97,44 @@ export class ConfigService {
   private configListener?: vscode.Disposable;
   private changeListeners = new Set<() => void>();
 
-  constructor(private readonly context: vscode.ExtensionContext) {}
+  /** Umgebungsspezifischer Secret-Schlüssel (WSL ≠ Windows nativ). */
+  readonly secretKey: string;
+
+  constructor(private readonly context: vscode.ExtensionContext) {
+    this.secretKey = passwordSecretKey(vscode.env.remoteName);
+  }
 
   async get(): Promise<ServerConfig> {
     const cfg = readConfig();
-    const secret = (await this.context.secrets.get(PASSWORD_SECRET_KEY)) || undefined;
-    cfg.password = resolvePassword(cfg.password, secret);
+    const settingPassword = cfg.password; // roher Einstellungswert
+    const secret = (await this.context.secrets.get(this.secretKey)) || undefined;
+    cfg.password = resolvePassword(settingPassword, secret);
+
+    // Service-Discovery: nur, wenn serverUrl nicht explizit gesetzt ist.
+    // Priorität: explizite serverUrl > erkannter Dienst > Default 4096.
+    // Ein erkanter Dienst ersetzt Basis-URL und Passwort (außer die
+    // Einstellung opencodeChat.password überschreibt es ebenfalls);
+    // bei Fehlern bleibt das bisherige Verhalten bestehen.
+    if (explicitServerUrl() === null) {
+      try {
+        const service = await discoverService();
+        if (service) {
+          cfg.baseUrl = service.baseUrl;
+          cfg.discoveredService = true;
+          if (!settingPassword) cfg.password = service.password;
+        }
+      } catch {
+        // Discovery-Fehler (z. B. fetch nicht verfügbar) → Default-Ziel.
+      }
+    }
     return cfg;
   }
 
   async setPassword(password: string): Promise<void> {
     if (password.length === 0) {
-      await this.context.secrets.delete(PASSWORD_SECRET_KEY);
+      await this.context.secrets.delete(this.secretKey);
     } else {
-      await this.context.secrets.store(PASSWORD_SECRET_KEY, password);
+      await this.context.secrets.store(this.secretKey, password);
     }
     this.notify();
   }
@@ -91,7 +156,11 @@ export class ConfigService {
       });
     }
     if (this.secretListener === undefined) {
-      this.secretListener = this.context.secrets.onDidChange(() => this.notify());
+      // Nur der eigene Schlüssel – Änderungen der anderen Umgebung (z. B.
+      // Windows-Instanz neben WSL) betreffen diesen Server nicht.
+      this.secretListener = this.context.secrets.onDidChange((e) => {
+        if (e.key === this.secretKey) this.notify();
+      });
     }
   }
 

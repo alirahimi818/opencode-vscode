@@ -18,6 +18,8 @@ import type {
   CommandItem,
   SkillItem,
   ConnectionStatus,
+  SetupAction,
+  SetupIssue,
   ExtensionToWebview,
   FilePayload,
   ModelChoice,
@@ -110,6 +112,10 @@ export interface ChatControllerActions {
   openPatch?(file: string, patch: string): void | Promise<void>;
   /** Optional: eine Aktion aus dem Verwaltungs-Modal ausführen. */
   catalogAction?(action: CatalogAction, target?: WebviewLike): void | Promise<void>;
+  /** Optional: Server-Adresse manuell setzen (Eingabefeld der Extension). */
+  setServerUrl?: () => void | Promise<void>;
+  /** Optional: Aktion aus dem Einrichtungs-Banner (src/setup.ts). */
+  setupAction?: (action: SetupAction) => void | Promise<void>;
 }
 
 /** Strukturiertes Minimum der ConfigService (Settings + SecretStorage). */
@@ -321,6 +327,8 @@ export class ChatController {
   private catalogTimer: ReturnType<typeof setTimeout> | null = null;
   private catalogPending = new Set<"models" | "commands" | "skills">();
   private models: ModelChoice[] = [];
+  /** Einrichtungs-Zustand (Ersteinrichtung, Dienst-Start, Provider). */
+  private setupIssue: SetupIssue | null = null;
   private selectedModel: ModelRef | null = null;
   /**
    * Permission-Modus pro Session (Default "ask"). Extension-seitig,
@@ -496,7 +504,9 @@ export class ChatController {
     this.cfg = cfg;
     if (generation !== this.connectGeneration) return;
     this.logLine(
-      `Verbindungsversuch: ${cfg.baseUrl} (Timeout ${cfg.timeoutMs} ms, ` +
+      `Verbindungsversuch: ${cfg.baseUrl}` +
+        (cfg.discoveredService ? " [erkannter Service]" : "") +
+        ` (Timeout ${cfg.timeoutMs} ms, ` +
         `Passwort: ${cfg.password ? "vorhanden" : "keins"})`
     );
     this.setStatus("connecting");
@@ -762,6 +772,7 @@ export class ChatController {
   private sendSnapshot(target: WebviewLike): void {
     const sessionID = this.sessionOf(target);
     this.postTo(target, { type: "connection", status: this.status, detail: this.statusDetail });
+    this.postTo(target, { type: "setupIssue", issue: this.setupIssue });
     this.postTo(target, this.sessionListMessage(sessionID));
     this.postTo(target, {
       type: "modelChanged",
@@ -1964,6 +1975,21 @@ export class ChatController {
     }
     this.models = models;
     this.broadcast({ type: "modelChanged", model: this.effectiveModelRef(), models });
+    // Kein einziges Modell = kein Provider angemeldet → Hinweis mit Aktion.
+    if (models.length === 0) this.setSetupIssue({ kind: "no-models" });
+    else if (this.setupIssue?.kind === "no-models") this.setSetupIssue(null);
+  }
+
+  /** Aktueller Einrichtungs-Zustand (null = in Ordnung). */
+  getSetupIssue(): SetupIssue | null {
+    return this.setupIssue;
+  }
+
+  /** Setzt den Einrichtungs-Zustand und meldet ihn allen Webviews. */
+  setSetupIssue(issue: SetupIssue | null): void {
+    if (JSON.stringify(issue) === JSON.stringify(this.setupIssue)) return;
+    this.setupIssue = issue;
+    this.broadcast({ type: "setupIssue", issue });
   }
 
   /**
@@ -2700,6 +2726,12 @@ export class ChatController {
         return;
       case "setPassword":
         this.safeRun(() => this.actions.requestPasswordChange?.());
+        return;
+      case "setServerUrl":
+        this.safeRun(() => this.actions.setServerUrl?.());
+        return;
+      case "setupAction":
+        this.safeRun(() => this.actions.setupAction?.(msg.action));
         return;
       case "copyText":
         this.safeRun(() => this.actions.copyText(msg.text));
