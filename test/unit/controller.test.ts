@@ -3169,6 +3169,61 @@ describe("ChatController: Anfragen von Subagenten im Haupt-Chat", () => {
   });
 });
 
+describe("ChatController: unterbrochen vs. selbst gestoppt", () => {
+  it("cancelJob markiert byUser; „Weiter“ + neues Ergebnis ziehen den Job-Status mit", async () => {
+    const h = makeHarness();
+    const c = makeController(h);
+    const wv = await sendInConnected(c);
+    const jobEv = (status: string) =>
+      ev("experimental.job.updated", {
+        info: {
+          kind: "subagent",
+          id: "ses_kind",
+          sessionID: "ses_new",
+          childSessionID: "ses_kind",
+          status,
+          time: { started: 1 }
+        }
+      });
+    h.queue.push(jobEv("running"));
+    await settle();
+    wv.send({ type: "cancelJob", id: "ses_kind" });
+    await settle();
+    h.queue.push(jobEv("cancelled"));
+    await settle();
+    const jobsOf = () => {
+      const m = wv.last("jobs");
+      return m && m.type === "jobs" ? m.jobs : [];
+    };
+    expect(jobsOf()[0]).toMatchObject({ status: "cancelled", byUser: true });
+
+    // „Weiter“ → läuft wieder (nicht mehr byUser), neues Ergebnis → fertig
+    wv.send({ type: "continueSession", sessionID: "ses_kind" });
+    await settle();
+    expect(jobsOf()[0]).toMatchObject({ status: "running", byUser: false });
+    h.queue.push(
+      ev("session.inbox.enqueued", {
+        sessionID: "ses_new",
+        inboxID: "msg_r",
+        item: {
+          type: "synthetic",
+          payload: {
+            text: "ok",
+            metadata: {
+              source: "subagent",
+              childID: "ses_kind",
+              agent: "General",
+              state: "completed"
+            }
+          }
+        }
+      })
+    );
+    await settle();
+    expect(jobsOf()[0]).toMatchObject({ status: "completed" });
+  });
+});
+
 describe("ChatController: Agenten", () => {
   it("useAgent wechselt den Agenten der Session (optimistisch, switchAgent)", async () => {
     const h = makeHarness();

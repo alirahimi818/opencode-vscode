@@ -365,6 +365,8 @@ export class ChatController {
   private readonly appliedRules = new Map<string, PermissionMode>();
   /** Kind-Session (Subagent) → Eltern-Session; für Weiterleitung und Modus. */
   private readonly childParent = new Map<string, string>();
+  /** Vom Nutzer gestoppte Jobs (zählen nicht als „unterbrochen“). */
+  private readonly userStopped = new Set<string>();
   /** Hintergrund-Aufgaben (Job-ID → Job), laufend und zuletzt beendet. */
   private readonly jobs = new Map<string, JobView>();
   /** Webviews mit offener Suchleiste (Kontext-Schlüssel für Esc). */
@@ -2201,6 +2203,12 @@ export class ChatController {
     this.broadcast({ type: "promptHistory", items });
   }
 
+  /** Öffnet die Liste der Hintergrund-Aufgaben (Default: Seitenleiste). */
+  openJobs(target?: WebviewLike): void {
+    const wv = target ?? this.panelWebview;
+    if (wv) this.postTo(wv, { type: "openJobs" });
+  }
+
   /** Öffnet die Suche im angegebenen Webview (Default: Seitenleiste). */
   openSearch(target?: WebviewLike): void {
     const wv = target ?? this.panelWebview;
@@ -2452,6 +2460,7 @@ export class ChatController {
   async stopSubagent(sessionID: string): Promise<void> {
     const s = this.sessions;
     if (!s) return;
+    this.userStopped.add(sessionID);
     try {
       await s.cancelJob(sessionID);
       this.logLine(`Subagent ${sessionID} abgebrochen (Job)`);
@@ -2475,7 +2484,8 @@ export class ChatController {
   private upsertJobs(jobs: JobView[]): void {
     if (jobs.length === 0) return;
     for (const job of jobs) {
-      this.jobs.set(job.id, { ...this.jobs.get(job.id), ...job });
+      const byUser = job.status === "cancelled" && this.userStopped.has(job.id);
+      this.jobs.set(job.id, { ...this.jobs.get(job.id), ...job, ...(byUser ? { byUser } : {}) });
       if (job.childSessionID) {
         this.childParent.set(job.childSessionID, job.sessionID);
         // Neuer Subagent: Regeln des Haupt-Chats übernehmen.
@@ -2541,6 +2551,7 @@ export class ChatController {
   async cancelJob(id: string): Promise<void> {
     const s = this.sessions;
     if (!s) return;
+    this.userStopped.add(id);
     try {
       await s.cancelJob(id);
       this.logLine(`Job ${id} abgebrochen`);
@@ -2573,12 +2584,26 @@ export class ChatController {
   /** Übernimmt Subagent-Status und meldet die Änderungen allen Webviews. */
   private setSubagentStatus(entries: Iterable<[string, SubagentJobStatus]>): void {
     let changed = false;
+    let jobsChanged = false;
     for (const [id, status] of entries) {
       if (this.subagentStatus.get(id) === status) continue;
       this.subagentStatus.set(id, status);
       changed = true;
+      // Job-Eintrag mitziehen (z. B. nach „Weiter“ wieder „läuft“, nach dem
+      // neuen Ergebnis „fertig“) – sonst zählte er weiter als unterbrochen.
+      const job = this.jobs.get(id);
+      if (job && job.status !== status) {
+        if (status === "running") this.userStopped.delete(id);
+        this.jobs.set(id, {
+          ...job,
+          status,
+          byUser: status === "cancelled" && this.userStopped.has(id)
+        });
+        jobsChanged = true;
+      }
     }
     if (changed) this.broadcast(this.subagentStatusMessage());
+    if (jobsChanged) this.broadcast(this.jobsMessage());
   }
 
   private subagentStatusMessage(): ExtensionToWebview {

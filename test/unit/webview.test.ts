@@ -2422,8 +2422,8 @@ it("Hintergrund: grüner Punkt, schwebende Leiste, Modal mit Stoppen/Weiter; Auf
     ]
   });
   await wait();
-  const toggle = document.querySelector<HTMLButtonElement>(".jobs-toggle")!;
-  expect(toggle.querySelector<HTMLElement>(".jobs-dot")!.hidden).toBe(false);
+  // Kein Kopfzeilen-Symbol mehr – alles steht in der Zeile über der Eingabe.
+  expect(document.querySelector(".jobs-toggle")).toBeNull();
   const bar = document.querySelector<HTMLElement>(".float-bar")!;
   expect(bar.hidden).toBe(false);
   expect(bar.querySelector(".jobs-chip")?.textContent).toBe("1 running");
@@ -2470,7 +2470,6 @@ it("Hintergrund: grüner Punkt, schwebende Leiste, Modal mit Stoppen/Weiter; Auf
     ]
   });
   await wait();
-  expect(toggle.querySelector<HTMLElement>(".jobs-dot")!.hidden).toBe(true);
   expect(bar.querySelector(".jobs-chip")).toBeNull();
   expect(bar.querySelector(".todo-chip")).not.toBeNull();
 });
@@ -2588,7 +2587,7 @@ it("Hintergrund-Liste wächst nicht mit jedem Befehl: Befehle unter ihrem Subage
     ]
   });
   await new Promise((r) => setTimeout(r, 20));
-  document.querySelector<HTMLButtonElement>(".jobs-toggle")!.click();
+  window.dispatchEvent(new MessageEvent("message", { data: { type: "openJobs" } }));
   const modal = document.querySelector<HTMLElement>(".jobs-modal")!;
   const rowNames = (): string[] =>
     Array.from(modal.querySelectorAll(".jobs-row .jobs-name")).map((n) => n.textContent ?? "");
@@ -2750,7 +2749,7 @@ it("Anfrage eines Hintergrund-Agenten: Hinweis auf der Karte, Chip „wartet auf
 
   const chip = document.querySelector<HTMLElement>(".waiting-chip")!;
   expect(chip.textContent).toBe("1 waiting for approval");
-  document.querySelector<HTMLButtonElement>(".jobs-toggle")!.click();
+  window.dispatchEvent(new MessageEvent("message", { data: { type: "openJobs" } }));
   expect(document.querySelector(".jobs-row.waiting .jobs-status")?.textContent).toBe(
     "waiting for your approval"
   );
@@ -2767,4 +2766,60 @@ it("Modus-Pill steht direkt vor dem Senden-Button", async () => {
   const send = children.findIndex((c) => c.classList.contains("send-btn"));
   expect(children[send - 1]?.classList.contains("mode-pill")).toBe(true);
   expect(children.findIndex((c) => c.classList.contains("composer-spacer"))).toBeLessThan(send - 1);
+});
+
+it("„N unterbrochen“: nur nicht selbst gestoppte/fehlgeschlagene Subagenten; Klick zeigt Beendetes", async () => {
+  vi.resetModules();
+  installVsCodeApi();
+  posts.length = 0;
+  document.body.innerHTML = '<div id="root"></div>';
+  document.documentElement.setAttribute("data-locale", "en");
+  await import("../../src/webview/webview");
+  const send = (data: unknown): void => {
+    window.dispatchEvent(new MessageEvent("message", { data }));
+  };
+  const wait = (ms = 30): Promise<void> => new Promise((r) => setTimeout(r, ms));
+  send({ type: "connection", status: "connected" });
+  send({
+    type: "chatState",
+    sessionID: "ses_s",
+    messages: [],
+    busy: false,
+    attachments: [],
+    permissions: [],
+    questions: [],
+    model: null,
+    models: [],
+    permissionMode: "ask"
+  });
+  const job = (id: string, status: string, byUser?: boolean) => ({
+    id,
+    kind: "subagent",
+    sessionID: "ses_s",
+    childSessionID: id,
+    status,
+    agent: "General",
+    description: id,
+    ...(byUser ? { byUser } : {})
+  });
+  send({
+    type: "jobs",
+    jobs: [
+      job("ses_a", "cancelled"),
+      job("ses_b", "failed"),
+      job("ses_c", "cancelled", true),
+      job("ses_d", "completed")
+    ]
+  });
+  await wait();
+  const chip = document.querySelector<HTMLButtonElement>(".stopped-chip")!;
+  expect(chip.textContent).toBe("2 stopped");
+  chip.click();
+  const modal = document.querySelector<HTMLElement>(".jobs-modal")!;
+  // Beendetes direkt aufgeklappt
+  expect(modal.querySelectorAll(".jobs-row").length).toBe(4);
+  // Selbst gestoppt + fertig → kein Chip mehr
+  send({ type: "jobs", jobs: [job("ses_c", "cancelled", true), job("ses_d", "completed")] });
+  await wait();
+  expect(document.querySelector(".stopped-chip")).toBeNull();
 });

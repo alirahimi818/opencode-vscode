@@ -721,6 +721,11 @@ export function activate(context: vscode.ExtensionContext): void {
       controller.createPanelTab(null);
       controller.focusPanelInput();
     }),
+    vscode.commands.registerCommand("opencodeChat.backgroundTasks", async () => {
+      const active = [...editorPanels.values()].find((p) => p.active);
+      if (!active) await vscode.commands.executeCommand("workbench.view.extension.opencodeChat");
+      controller.openJobs(active?.webview);
+    }),
     vscode.commands.registerCommand("opencodeChat.findInChat", () => {
       // Aktiver Chat-Tab im Editor, sonst die Seitenleiste.
       const active = [...editorPanels.values()].find((p) => p.active);

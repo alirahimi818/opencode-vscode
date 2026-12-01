@@ -3199,10 +3199,6 @@ mark.search-hit.current {
 
 /* ---------- Hintergrund-Aufgaben: Kopfzeilen-Punkt, schwebende Leiste, Modal ---------- */
 
-.jobs-toggle {
-  position: relative;
-}
-
 .jobs-dot {
   display: inline-block;
   flex: none;
@@ -3212,14 +3208,6 @@ mark.search-hit.current {
   background: var(--oc-ok);
   box-shadow: 0 0 0 0 color-mix(in srgb, var(--oc-ok) 60%, transparent);
   animation: jobs-pulse 1.6s ease-out infinite;
-}
-
-.jobs-toggle .jobs-dot {
-  position: absolute;
-  top: 1px;
-  inset-inline-end: 1px;
-  /* Ring in Hintergrundfarbe: Punkt löst sich sauber vom Roboter-Symbol. */
-  outline: 2px solid var(--vscode-sideBar-background);
 }
 
 .jobs-dot[hidden] {
@@ -3440,7 +3428,6 @@ mark.search-hit.current {
 /* „arbeitet…“ als erstes Element der Leiste; alles in einer Zeile. */
 .float-working {
   display: inline-flex;
-  flex: none;
   align-items: center;
   gap: 6px;
   padding-inline: 4px 2px;
@@ -3448,9 +3435,27 @@ mark.search-hit.current {
   color: var(--vscode-descriptionForeground);
 }
 
+/* Chips sind kurz und behalten ihre Breite; bei Platzmangel schrumpft nur
+   „arbeitet…“ (bis auf den Spinner). */
 .float-chip {
+  flex-shrink: 0;
+}
+
+.float-working {
+  flex: 0 1 auto;
+  min-width: 16px;
+  overflow: hidden;
+}
+
+.float-working .spin {
+  flex: none;
+}
+
+.float-working .working-text {
   min-width: 0;
-  flex-shrink: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .float-chip > span:last-child {
@@ -3461,7 +3466,7 @@ mark.search-hit.current {
 
 .float-todo {
   display: flex;
-  min-width: 0;
+  flex-shrink: 0;
 }
 
 /* Aufgaben-Chip ist kurz – nie stauchen (die Zahl muss sichtbar bleiben). */
@@ -3486,4 +3491,21 @@ mark.search-hit.current {
 .jobs-row.waiting .jobs-status {
   color: var(--oc-warn);
   font-weight: 600;
+}
+
+/* Unterbrochene Hintergrund-Agenten: braucht eine Entscheidung */
+.stopped-chip {
+  flex-shrink: 0;
+  color: var(--vscode-descriptionForeground);
+}
+
+/* Sehr schmale Seitenleiste: Chips nur mit Symbol + Zahl (Text im Tooltip). */
+.input-area {
+  container-type: inline-size;
+}
+
+@container (max-width: 330px) {
+  .float-chip .chip-word {
+    display: none;
+  }
 }

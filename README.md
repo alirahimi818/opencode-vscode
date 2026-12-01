@@ -58,10 +58,11 @@ package `opencode-ai` still install 1.x.
   shows its own coloured diff too.
 - **Rewind** – roll files back to any earlier message and continue from
   there. Undo or confirm with one click.
-- **Background work** – an icon with a green dot shows when subagents or
-  shell jobs are still running (also nested ones, also after the main answer
-  ended); a floating bar above the input shows them and the task progress.
-  Stop or continue interrupted agents from there.
+- **Background work** – the line above the input shows what is still
+  running in the background (subagents, also nested, and shell jobs – also
+  after the main answer ended), interrupted agents, requests waiting for your
+  approval and the task progress. Click to open the list; stop or continue
+  agents from there (also via **OpenCode Chat: Background Tasks**).
 - **Subagents & tasks** – live cards for subagents with their real status
   (running, finished, failed, stopped – also after a reload); open or stop
   them. The agent's to-do list shows as a checklist; turn it on or off in the

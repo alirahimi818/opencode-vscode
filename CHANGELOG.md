@@ -17,15 +17,18 @@ die Versionierung folgt [SemVer](https://semver.org/lang/de/).
   Subagenten werden nach einem Reload nachgeladen. In der Zeile über der
   Eingabe zeigt ein Chip „N warten auf Freigabe“, in der Hintergrund-Liste
   steht der Agent auf „wartet auf deine Freigabe“.
-- **Hintergrund-Aufgaben sichtbar:** Neues Kopfzeilen-Symbol mit grünem
-  Punkt, solange im Chat oder einer seiner Unter-Sessions etwas läuft
-  (Subagenten, auch verschachtelt, und Shell-Jobs – Jobs-API mit
-  `descendants=true` und `experimental.job.updated`). Klick öffnet eine Liste
-  mit Laufzeit, Status und den Aktionen Öffnen, Stoppen und Weiter. Über dem
-  Eingabefeld steht alles in einer Zeile: „arbeitet…“ (auch wenn nur noch
-  Subagenten laufen), „N laufen“ (Tooltip: im Hintergrund) und der
-  Fortschritt der Aufgabenliste (Klick zeigt sie, Klick daneben schließt). Die Liste gruppiert Shell-Befehle unter ihrem Subagenten (beendete nur gezählt, aufklappbar) und klappt Beendetes zu, damit sie nicht mit jedem Befehl wächst – auch wenn der
-  Haupt-Agent schon fertig ist.
+- **Hintergrund-Aufgaben sichtbar:** Über dem Eingabefeld steht alles in
+  einer Zeile: „arbeitet…“ (auch wenn nur noch Subagenten laufen – der
+  Haupt-Agent ist dann schon fertig), „N laufen“, „N unterbrochen“ (Subagenten,
+  die abgebrochen oder fehlgeschlagen sind, ohne dass man sie selbst gestoppt
+  hat), „N warten auf Freigabe“ und der Fortschritt der Aufgabenliste (Klick
+  zeigt sie, Klick daneben schließt). Erfasst werden Subagenten (auch
+  verschachtelt) und Shell-Jobs (Jobs-API mit `descendants=true` und
+  `experimental.job.updated`). Ein Klick auf „laufen“/„unterbrochen“ öffnet
+  die Liste mit Laufzeit, Status und Öffnen/Stoppen/Weiter; sie gruppiert
+  Shell-Befehle unter ihrem Subagenten (beendete nur gezählt, aufklappbar)
+  und klappt Beendetes zu. Jederzeit auch per Befehl „OpenCode Chat:
+  Hintergrund-Aufgaben“.
 - **Weiter nach Unterbrechung:** Abgebrochene oder fehlgeschlagene
   Subagenten lassen sich fortsetzen (Prompt an die Kind-Session; die
   Eltern-Session erhält danach automatisch das neue Ergebnis und arbeitet

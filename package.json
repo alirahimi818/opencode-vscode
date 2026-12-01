@@ -113,6 +113,10 @@
         "title": "%cmdFindInChat%"
       },
       {
+        "command": "opencodeChat.backgroundTasks",
+        "title": "%cmdBackgroundTasks%"
+      },
+      {
         "command": "opencodeChat.startServer",
         "title": "%cmdStartServer%"
       },

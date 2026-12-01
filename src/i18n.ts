@@ -156,7 +156,6 @@ const EN = {
   searchThinkingOff:
     "Searching only the conversation – click to also search thinking, tool output and diffs",
   sendSteer: "Send now",
-  jobsToggle: "Background tasks",
   jobsTitle: "Background tasks",
   jobsEmpty: "Nothing is running in the background of this chat.",
   jobsNoneRunning: "Nothing is running right now.",
@@ -165,7 +164,10 @@ const EN = {
   jobsCommandsOne: "1 command finished",
   jobsRunningChip: "{count} running in the background",
   jobsRunningOne: "1 running in the background",
-  jobsRunningShort: "{count} running",
+  jobsRunningWord: "running",
+  jobsStoppedWord: "stopped",
+  jobsStoppedTitle:
+    "{count} background agent(s) interrupted or failed – click to continue or open them",
   permFromSubagent: "Request from a background agent: {name}",
   permWaitingChip: "{count} waiting for approval",
   jobsStatusWaiting: "waiting for your approval",
@@ -571,7 +573,6 @@ const DE: Record<keyof typeof EN, string> = {
   searchThinkingOff:
     "Durchsucht nur das Gespräch – klicken, um auch Denken, Tool-Ausgaben und Diffs zu durchsuchen",
   sendSteer: "Jetzt senden",
-  jobsToggle: "Hintergrund-Aufgaben",
   jobsTitle: "Hintergrund-Aufgaben",
   jobsEmpty: "Im Hintergrund dieses Chats läuft nichts.",
   jobsNoneRunning: "Gerade läuft nichts.",
@@ -580,7 +581,10 @@ const DE: Record<keyof typeof EN, string> = {
   jobsCommandsOne: "1 Befehl beendet",
   jobsRunningChip: "{count} laufen im Hintergrund",
   jobsRunningOne: "1 läuft im Hintergrund",
-  jobsRunningShort: "{count} laufen",
+  jobsRunningWord: "laufen",
+  jobsStoppedWord: "unterbrochen",
+  jobsStoppedTitle:
+    "{count} Hintergrund-Agent(en) unterbrochen oder fehlgeschlagen – klicken zum Fortsetzen oder Öffnen",
   permFromSubagent: "Anfrage eines Hintergrund-Agenten: {name}",
   permWaitingChip: "{count} warten auf Freigabe",
   jobsStatusWaiting: "wartet auf deine Freigabe",

@@ -187,8 +187,6 @@ export class ChatApp {
   private readonly partOpen = new Map<string, boolean>();
   /** Hintergrund-Aufgaben (Jobs) aus der Extension. */
   private jobs: JobView[] = [];
-  private jobsToggle!: HTMLElement;
-  private jobsDot!: HTMLElement;
   private jobsModal: HTMLElement | null = null;
   private jobsTimer: ReturnType<typeof setInterval> | null = null;
   /** Abschnitt „Beendet“ aufgeklappt; Subagenten mit aufgeklappten Befehlen. */
@@ -398,22 +396,12 @@ export class ChatApp {
       this.searchBar.hidden ? this.openSearch() : this.closeSearch()
     );
     this.searchToggle.setAttribute("aria-expanded", "false");
-    // Hintergrund-Aufgaben: grüner Punkt, solange im Chat (oder seinen
-    // Unter-Sessions) etwas läuft; Klick öffnet die Liste.
-    this.jobsToggle = iconButton("agents", t(this.locale, "jobsToggle"), () =>
-      this.openJobsModal()
-    );
-    this.jobsToggle.classList.add("jobs-toggle");
-    this.jobsDot = el("span", "jobs-dot");
-    this.jobsDot.hidden = true;
-    this.jobsToggle.appendChild(this.jobsDot);
     this.buildSettingsMenu();
     header.append(
       this.sessionsToggle,
       this.headerStatus,
       this.headerTitle,
       this.searchToggle,
-      this.jobsToggle,
       this.changesToggle,
       newBtn,
       editorBtn,
@@ -1830,9 +1818,6 @@ export class ChatApp {
 
   /** Punkt am Kopfzeilen-Symbol, schwebende Leiste und offenes Modal aktualisieren. */
   private renderJobs(): void {
-    const running = this.chatJobs().filter((j) => j.status === "running").length;
-    this.jobsDot.hidden = running === 0;
-    this.jobsToggle.classList.toggle("active", running > 0);
     this.renderFloatBar();
     if (this.jobsModal) this.fillJobsModal();
   }
@@ -1868,9 +1853,21 @@ export class ChatApp {
     // jedes Streaming-Update die Leiste (Flackern, offene Liste geht zu).
     // „arbeitet…“ auch, wenn nur noch Subagenten laufen (Haupt-Agent fertig).
     const working = this.state.busy || running > 0;
+    // Unterbrochene/fehlgeschlagene Subagenten (nicht selbst gestoppt) –
+    // brauchen eine Entscheidung (Weiter/Öffnen).
+    const stopped = this.chatJobs().filter(
+      (j) =>
+        j.kind === "subagent" && (j.status === "failed" || (j.status === "cancelled" && !j.byUser))
+    ).length;
     // Offene (nicht automatisch freigegebene) Anfragen – auch von Subagenten.
     const waiting = this.state.permissions.filter((p) => !p.autoApproved).length;
-    const signature = JSON.stringify([working, running, waiting, showTodos ? todos : null]);
+    const signature = JSON.stringify([
+      working,
+      running,
+      stopped,
+      waiting,
+      showTodos ? todos : null
+    ]);
     if (signature === this.floatBarSignature) return;
     this.floatBarSignature = signature;
     if (!showTodos) this.setTodoPopOpen(false);
@@ -1900,11 +1897,22 @@ export class ChatApp {
         running === 1 ? t(L, "jobsRunningOne") : t(L, "jobsRunningChip", { count: running });
       chip.title = long;
       chip.setAttribute("aria-label", long);
-      chip.append(
-        el("span", "jobs-dot"),
-        el("span", "", t(L, "jobsRunningShort", { count: running }))
-      );
+      chip.append(el("span", "jobs-dot"), ...chipCount(running, t(L, "jobsRunningWord")));
       chip.addEventListener("click", () => this.openJobsModal());
+      bar.appendChild(chip);
+    }
+    if (stopped > 0) {
+      const chip = el("button", "float-chip stopped-chip");
+      chip.type = "button";
+      const title = t(L, "jobsStoppedTitle", { count: stopped });
+      chip.title = title;
+      chip.setAttribute("aria-label", title);
+      chip.append(icon("stop", 12), ...chipCount(stopped, t(L, "jobsStoppedWord")));
+      chip.addEventListener("click", () => {
+        // Direkt den Abschnitt mit den beendeten Aufgaben zeigen.
+        this.jobsShowFinished = true;
+        this.openJobsModal();
+      });
       bar.appendChild(chip);
     }
     if (todos && showTodos) {
@@ -1976,7 +1984,7 @@ export class ChatApp {
     this.jobsTimer = null;
     this.jobsModal?.remove();
     this.jobsModal = null;
-    this.jobsToggle.focus();
+    this.input.focus();
   }
 
   /**
@@ -2259,6 +2267,9 @@ export class ChatApp {
         break;
       case "openSearch":
         this.openSearch();
+        break;
+      case "openJobs":
+        this.openJobsModal();
         break;
       case "jobs":
         this.jobs = raw.jobs;
@@ -4328,3 +4339,11 @@ function formatElapsed(ms: number): string {
 
 /** Höchstzahl beendeter Zeilen je Abschnitt in der Hintergrund-Liste. */
 const MAX_FINISHED_ROWS = 20;
+
+/**
+ * Zahl + Wort eines Chips getrennt: In sehr schmalen Seitenleisten blendet
+ * CSS das Wort aus (nur Symbol + Zahl), der volle Text steht im Tooltip.
+ */
+function chipCount(count: number, word: string): HTMLElement[] {
+  return [el("span", "chip-num", String(count)), el("span", "chip-word", " " + word)];
+}

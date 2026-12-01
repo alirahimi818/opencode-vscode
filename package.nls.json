@@ -26,5 +26,6 @@
   "cmdManageSkills": "OpenCode Chat: Manage Skills",
   "cmdManageMcp": "OpenCode Chat: Manage MCP Servers",
   "cmdCheckSetup": "OpenCode Chat: Check Setup (install/start OpenCode)",
-  "cmdFindInChat": "OpenCode Chat: Find in Chat"
+  "cmdFindInChat": "OpenCode Chat: Find in Chat",
+  "cmdBackgroundTasks": "OpenCode Chat: Background Tasks"
 }

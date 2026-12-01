@@ -188,6 +188,8 @@ export interface JobView {
   command?: string;
   started?: number;
   completed?: number;
+  /** Vom Nutzer gestoppt (zählt nicht als „unterbrochen“). */
+  byUser?: boolean;
 }
 
 function isJobView(x: unknown): x is JobView {
@@ -568,6 +570,8 @@ export type ExtensionToWebview =
   | { type: "connection"; status: ConnectionStatus; detail?: string }
   /** Einrichtungs-Zustand (null = in Ordnung). */
   | { type: "setupIssue"; issue: SetupIssue | null }
+  /** Liste der Hintergrund-Aufgaben öffnen (Befehl). */
+  | { type: "openJobs" }
   /** Bekannte Hintergrund-Aufgaben (laufend + zuletzt beendet). */
   | { type: "jobs"; jobs: JobView[] }
   /** Suche im Chat öffnen (Strg+F / Befehl). */
@@ -993,6 +997,7 @@ export function isExtensionMessage(x: unknown): x is ExtensionToWebview {
     case "features":
       return typeof x.todo === "boolean";
     case "openSearch":
+    case "openJobs":
       return Object.keys(x).length === 1;
     case "jobs":
       return Array.isArray(x.jobs) && x.jobs.every(isJobView);
