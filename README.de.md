@@ -60,7 +60,8 @@ npm-Paket `opencode-ai` installieren noch 1.x.
   zurücksetzen und von dort weitermachen; mit einem Klick rückgängig oder
   bestätigt.
 - **Änderungen** – alle Dateien, die ein Chat geändert hat, mit +/−; ein
-  Klick öffnet den Diff-Editor von VS Code (vor diesem Chat ↔ jetzt).
+  Klick öffnet den Diff-Editor von VS Code (vor diesem Chat ↔ jetzt). Jede
+  Änderung im Chat zeigt zusätzlich ihren eigenen farbigen Diff.
 - **Subagenten & Aufgaben** – Live-Karten für Subagenten mit echtem Status
   (läuft, fertig, fehlgeschlagen, abgebrochen – auch nach einem Reload);
   öffnen oder stoppen. Die Aufgabenliste des Agenten erscheint als
@@ -103,7 +104,10 @@ und dasselbe Passwort über **OpenCode Chat: Server-Passwort setzen** eintragen.
 
 ## Befehle
 
-`Strg+Alt+C` Chat öffnen · `Strg+Alt+N` neuer Chat · `Esc` Antwort stoppen.
+`Strg+Alt+C` Chat öffnen · `Strg+Alt+N` neuer Chat · `Strg+F` im Chat
+suchen · `↑`/`↓` (Cursor am Anfang/Ende der Eingabe) frühere Prompts · `Esc`
+Antwort stoppen. Nicht gesendeter Text bleibt pro Chat erhalten, auch über
+Reloads hinweg.
 Alles Weitere steht in der Befehlspalette unter **OpenCode Chat:** – im Editor
 öffnen, Einrichtung prüfen, Server starten / neu starten / stoppen, Passwort setzen,
 Server-Adresse setzen, Verbindung neu aufbauen, Diagnose ausgeben, Skills

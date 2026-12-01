@@ -24,6 +24,7 @@ import type {
   SetupAction,
   SetupIssue,
   SubagentStatus,
+  ToolFileDiff,
   SubagentResult,
   TodoItem,
   WebviewToExtension
@@ -207,6 +208,17 @@ export class ChatApp {
   /** Re-Positionierung des Modus-Menüs beim Resize (z. B. Sidebar-Ziehen). */
   private modeMenuResize: (() => void) | null = null;
   private sessionPanel!: HTMLElement;
+  /** Suche im Chat (Strg+F): Leiste, Treffer (mark-Elemente), aktueller Index. */
+  private searchToggle!: HTMLElement;
+  private searchBar!: HTMLElement;
+  private searchInput!: HTMLInputElement;
+  private searchCount!: HTMLElement;
+  private searchHits: HTMLElement[] = [];
+  private searchIndex = -1;
+  private findTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Auch im Denken (reasoning) suchen? Gemerkt im Webview (localStorage). */
+  private searchThinking = loadSearchThinking();
+  private searchThinkingBtn!: HTMLElement;
   /** Änderungs-Panel (Dateien, die dieser Chat geändert hat). */
   private changesPanel!: HTMLElement;
   /** Menüpunkt „Aufgabenliste“ (experimental.todo); undefined-Zustand = verborgen. */
@@ -232,6 +244,19 @@ export class ChatApp {
   /** Composer-Box (position:relative, Anker der Pick-Menüs). */
   private composer!: HTMLDivElement;
   private input!: HTMLTextAreaElement;
+  /**
+   * Entwurf pro Chat: Schlüssel des Chats, dessen Entwurf gerade im
+   * Eingabefeld steht ("" = neuer Chat, undefined = noch keiner geladen).
+   */
+  private draftKey: string | undefined;
+  private draftTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Prompt-Verlauf des Projekts (neueste zuerst) aus der Extension. */
+  private projectHistory: string[] = [];
+  /** ↑/↓-Verlauf: Position (-1 = eigener Entwurf), Liste und gemerkter Entwurf. */
+  private historyIndex = -1;
+  private historyList: string[] = [];
+  private historyStash = "";
+  private historyNavigating = false;
   private fileInput!: HTMLInputElement;
   private sendBtn!: HTMLButtonElement;
   private stopBtn!: HTMLElement;
@@ -263,6 +288,14 @@ export class ChatApp {
   private lightboxEl: HTMLDivElement | null = null;
 
   private readonly messageEls = new Map<string, HTMLElement>();
+  /**
+   * Lange Chats: nur die letzten `renderLimit` Nachrichten liegen im DOM
+   * (Markdown/Hervorhebung kosten pro Nachricht); „Frühere Nachrichten“
+   * lädt blockweise nach. Zurückgesetzt bei jedem Chat-Wechsel.
+   */
+  private renderLimit = INITIAL_RENDER_LIMIT;
+  /** Nachrichten, die zuletzt mit „letzte Nachricht“-Aktionen gerendert wurden. */
+  private readonly lastFlagged = new Set<string>();
   private readonly dirty = new Set<string>();
   private rafQueued = false;
   private autoScroll = true;
@@ -368,11 +401,16 @@ export class ChatApp {
       this.toggleChanges()
     );
     this.changesToggle.setAttribute("aria-expanded", "false");
+    this.searchToggle = iconButton("search", t(this.locale, "searchToggle"), () =>
+      this.searchBar.hidden ? this.openSearch() : this.closeSearch()
+    );
+    this.searchToggle.setAttribute("aria-expanded", "false");
     this.buildSettingsMenu();
     header.append(
       this.sessionsToggle,
       this.headerStatus,
       this.headerTitle,
+      this.searchToggle,
       this.changesToggle,
       newBtn,
       editorBtn,
@@ -455,7 +493,15 @@ export class ChatApp {
       this.autoScroll = true;
       this.scrollBottom(true);
     });
-    region.append(this.usageRow, this.bannerEl, this.messagesEl, this.cardsEl, this.jumpBtn);
+    this.buildSearchBar();
+    region.append(
+      this.usageRow,
+      this.searchBar,
+      this.bannerEl,
+      this.messagesEl,
+      this.cardsEl,
+      this.jumpBtn
+    );
 
     // Eingabe (Claude-artig: ein Feld mit Chips, Eingabe und Aktionszeile)
     const footer = el("footer", "input-area");
@@ -537,6 +583,14 @@ export class ChatApp {
       this.slashIndex = 0;
       this.updateSlashMenu();
       this.updateComposerDirection();
+      // Eigene Eingabe beendet das Blättern im Verlauf und wird Entwurf.
+      if (!this.historyNavigating) this.historyIndex = -1;
+      this.scheduleDraftSave();
+    });
+    // Beim Ausblenden/Schließen den Entwurf sofort sichern (Reload, Tab zu).
+    window.addEventListener("pagehide", () => this.flushDraft());
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") this.flushDraft();
     });
     this.input.addEventListener("paste", (e) => this.onPaste(e));
 
@@ -788,10 +842,102 @@ export class ChatApp {
         this.slashMenu.hidden = true;
       }
     }
+    if (
+      (e.key === "ArrowUp" || e.key === "ArrowDown") &&
+      !e.shiftKey &&
+      !e.altKey &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.isComposing &&
+      this.navigateHistory(e.key === "ArrowUp" ? 1 : -1)
+    ) {
+      e.preventDefault();
+      return;
+    }
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
       this.send();
     }
+  }
+
+  // -------------------------------------------------------------------------
+  // Entwürfe und Prompt-Verlauf
+  // -------------------------------------------------------------------------
+
+  /** Entwurf entprellt an die Extension (workspaceState) schicken. */
+  private scheduleDraftSave(): void {
+    if (this.draftTimer) clearTimeout(this.draftTimer);
+    this.draftTimer = setTimeout(() => this.flushDraft(), 400);
+  }
+
+  private flushDraft(): void {
+    if (this.draftTimer) {
+      clearTimeout(this.draftTimer);
+      this.draftTimer = null;
+    }
+    if (this.draftKey === undefined) return;
+    // Beim Blättern im Verlauf bleibt der eigene Entwurf der gespeicherte.
+    const text = this.historyIndex >= 0 ? this.historyStash : this.input.value;
+    this.post({ type: "saveDraft", sessionID: this.draftKey, text });
+  }
+
+  /** Eingabefeld auf den Entwurf eines (anderen) Chats umstellen. */
+  private loadDraft(key: string, draft: string | undefined): void {
+    if (this.draftKey === key) return;
+    this.flushDraft();
+    this.draftKey = key;
+    this.historyIndex = -1;
+    this.input.value = draft ?? "";
+    this.autogrow();
+    this.updateComposerDirection();
+    this.renderInput();
+  }
+
+  /**
+   * Verlauf: ↑ am Anfang des Eingabefelds (bzw. leer) holt den vorigen
+   * Prompt, ↓ am Ende den nächsten; hinter dem neuesten kommt der eigene
+   * Entwurf zurück. Reihenfolge: Prompts dieses Chats (neueste zuerst),
+   * dann die übrigen des Projekts. false = Taste nicht verbraucht (normale
+   * Cursor-Bewegung im mehrzeiligen Text).
+   */
+  private navigateHistory(dir: 1 | -1): boolean {
+    if (this.editResendMode) return false;
+    const box = this.input;
+    const caretAtStart = box.selectionStart === 0 && box.selectionEnd === 0;
+    const caretAtEnd =
+      box.selectionStart === box.value.length && box.selectionEnd === box.value.length;
+    if (dir === 1 && !caretAtStart) return false;
+    if (dir === -1 && (!caretAtEnd || this.historyIndex < 0)) return false;
+    if (this.historyIndex < 0) {
+      this.historyList = this.buildHistory();
+      if (this.historyList.length === 0) return false;
+      this.historyStash = box.value;
+    }
+    const next = this.historyIndex + dir;
+    if (next >= this.historyList.length) return true; // ältester erreicht
+    this.historyIndex = next;
+    this.historyNavigating = true;
+    box.value = next < 0 ? this.historyStash : (this.historyList[next] ?? "");
+    box.dispatchEvent(new Event("input"));
+    this.historyNavigating = false;
+    const pos = dir === 1 ? 0 : box.value.length;
+    box.setSelectionRange(pos, pos);
+    return true;
+  }
+
+  private buildHistory(): string[] {
+    const own = this.state.messages
+      .filter((m) => m.role === "user" && (m.text ?? "").trim() !== "")
+      .map((m) => m.text ?? "")
+      .reverse();
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const text of [...own, ...this.projectHistory]) {
+      if (seen.has(text) || text === this.input.value) continue;
+      seen.add(text);
+      out.push(text);
+    }
+    return out;
   }
 
   /**
@@ -817,6 +963,9 @@ export class ChatApp {
       this.state.attachments = [];
     }
     this.input.value = "";
+    this.historyIndex = -1;
+    // Gesendet → Entwurf dieses Chats löschen.
+    this.flushDraft();
     this.autogrow();
     this.updateComposerDirection();
     this.closeSlashMenu();
@@ -1464,6 +1613,200 @@ export class ChatApp {
     if (d) d.textContent = desc;
   }
 
+  // -------------------------------------------------------------------------
+  // Suche im Chat
+  // -------------------------------------------------------------------------
+
+  private buildSearchBar(): void {
+    const L = this.locale;
+    this.searchBar = el("div", "search-bar");
+    this.searchBar.hidden = true;
+    this.searchBar.setAttribute("role", "search");
+    this.searchBar.appendChild(icon("search", 13));
+    this.searchInput = document.createElement("input");
+    this.searchInput.type = "text";
+    this.searchInput.className = "search-input";
+    this.searchInput.placeholder = t(L, "searchPlaceholder2");
+    this.searchInput.setAttribute("aria-label", t(L, "searchPlaceholder2"));
+    this.searchInput.addEventListener("input", () => this.scheduleSearch(true));
+    this.searchInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        this.stepSearch(e.shiftKey ? 1 : -1);
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        this.closeSearch();
+      }
+    });
+    this.searchCount = el("span", "search-count");
+    this.searchCount.setAttribute("aria-live", "polite");
+    this.searchThinkingBtn = iconButton(
+      "bulb",
+      "",
+      () => {
+        this.searchThinking = !this.searchThinking;
+        saveSearchThinking(this.searchThinking);
+        this.renderSearchThinking();
+        this.runSearch(true);
+        this.searchInput.focus();
+      },
+      "search-btn search-thinking"
+    );
+    this.renderSearchThinking();
+    this.searchBar.append(
+      this.searchInput,
+      this.searchCount,
+      this.searchThinkingBtn,
+      iconButton("chevron-up", t(L, "searchPrev"), () => this.stepSearch(-1), "search-btn"),
+      iconButton("chevron-down", t(L, "searchNext"), () => this.stepSearch(1), "search-btn"),
+      iconButton("x", t(L, "searchClose"), () => this.closeSearch(), "search-btn")
+    );
+    // Strg+F / Cmd+F im Webview (zusätzlich zum VS-Code-Tastenkürzel).
+    window.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        this.openSearch();
+      }
+    });
+  }
+
+  /** Umschalter „Denken durchsuchen“: Zustand, Beschriftung, Hervorhebung. */
+  private renderSearchThinking(): void {
+    const b = this.searchThinkingBtn;
+    const label = t(this.locale, this.searchThinking ? "searchThinkingOn" : "searchThinkingOff");
+    b.setAttribute("aria-pressed", String(this.searchThinking));
+    b.setAttribute("aria-label", label);
+    b.title = label;
+    b.classList.toggle("active", this.searchThinking);
+  }
+
+  private searchActive(): boolean {
+    return !this.searchBar.hidden && this.searchInput.value.trim() !== "";
+  }
+
+  private openSearch(): void {
+    const wasHidden = this.searchBar.hidden;
+    this.searchBar.hidden = false;
+    this.searchToggle.setAttribute("aria-expanded", "true");
+    this.searchInput.focus();
+    this.searchInput.select();
+    if (wasHidden) {
+      this.post({ type: "searchState", open: true });
+      if (this.searchInput.value.trim() !== "") this.runSearch(true);
+    }
+  }
+
+  private closeSearch(): void {
+    if (this.searchBar.hidden) return;
+    this.searchBar.hidden = true;
+    this.searchToggle.setAttribute("aria-expanded", "false");
+    if (this.findTimer) clearTimeout(this.findTimer);
+    this.clearSearchHighlights();
+    this.searchHits = [];
+    this.searchIndex = -1;
+    this.post({ type: "searchState", open: false });
+    this.input.focus();
+  }
+
+  /** Entprellt suchen; `jump` = zum (neuesten) Treffer springen. */
+  private scheduleSearch(jump: boolean): void {
+    if (this.findTimer) clearTimeout(this.findTimer);
+    this.findTimer = setTimeout(() => {
+      this.findTimer = null;
+      this.runSearch(jump);
+    }, 150);
+  }
+
+  /**
+   * Sucht im gesamten Chat: Liegt ein Treffer in einer (noch) nicht
+   * gerenderten älteren Nachricht, wird das Render-Fenster bis dorthin
+   * erweitert – gezählt und markiert wird dann im DOM (sichtbarer Text).
+   */
+  private runSearch(jump: boolean): void {
+    const q = this.searchInput.value.trim().toLowerCase();
+    if (q === "") {
+      this.clearSearchHighlights();
+      this.searchHits = [];
+      this.searchIndex = -1;
+      this.searchCount.textContent = "";
+      return;
+    }
+    const msgs = this.state.messages;
+    const first = msgs.findIndex((m) => searchableText(m, this.searchThinking).includes(q));
+    if (first >= 0 && first < msgs.length - this.renderLimit) {
+      this.renderLimit = msgs.length - first;
+      this.renderMessages(); // setzt die Markierungen selbst
+      if (jump) this.focusSearchHit(this.searchHits.length - 1);
+      return;
+    }
+    this.applySearchHighlights(jump);
+  }
+
+  /** Markierungen im Nachrichtenbereich neu setzen; `jump` = neuesten Treffer zeigen. */
+  private applySearchHighlights(jump: boolean): void {
+    const q = this.searchInput.value.trim().toLowerCase();
+    const previous = this.searchIndex;
+    this.clearSearchHighlights();
+    this.searchHits = q === "" ? [] : highlightMatches(this.messagesEl, q, this.searchThinking);
+    if (this.searchHits.length === 0) {
+      this.searchIndex = -1;
+      this.searchCount.textContent = q === "" ? "" : t(this.locale, "searchNoResults");
+      this.searchBar.classList.toggle("no-results", q !== "");
+      return;
+    }
+    this.searchBar.classList.remove("no-results");
+    if (jump || previous < 0) {
+      this.focusSearchHit(this.searchHits.length - 1);
+    } else {
+      // Beim Nachzeichnen (Streaming) den aktuellen Treffer halten, ohne zu scrollen.
+      this.searchIndex = Math.min(previous, this.searchHits.length - 1);
+      this.searchHits[this.searchIndex]!.classList.add("current");
+      this.renderSearchCount();
+    }
+  }
+
+  private clearSearchHighlights(): void {
+    for (const mark of Array.from(this.messagesEl.querySelectorAll("mark.search-hit"))) {
+      const parent = mark.parentNode;
+      if (!parent) continue;
+      parent.replaceChild(document.createTextNode(mark.textContent ?? ""), mark);
+      parent.normalize();
+    }
+  }
+
+  /** Vor (+1, neuer) / zurück (−1, älter), mit Umlauf. */
+  private stepSearch(delta: number): void {
+    if (this.searchHits.length === 0) {
+      this.runSearch(true);
+      return;
+    }
+    const n = this.searchHits.length;
+    this.focusSearchHit((this.searchIndex + delta + n) % n);
+  }
+
+  private focusSearchHit(index: number): void {
+    const hit = this.searchHits[index];
+    if (!hit) return;
+    this.searchHits[this.searchIndex]?.classList.remove("current");
+    this.searchIndex = index;
+    hit.classList.add("current");
+    // Treffer in zugeklappten Tool-Zeilen sichtbar machen.
+    for (let n: HTMLElement | null = hit.parentElement; n; n = n.parentElement) {
+      if (n instanceof HTMLDetailsElement) n.open = true;
+    }
+    this.autoScroll = false;
+    hit.scrollIntoView?.({ block: "center" });
+    this.renderSearchCount();
+  }
+
+  private renderSearchCount(): void {
+    this.searchCount.textContent = t(this.locale, "searchCount", {
+      current: this.searchIndex + 1,
+      total: this.searchHits.length
+    });
+  }
+
   /** Änderungs-Panel auf-/zuklappen; beim Öffnen frisch laden. */
   private toggleChanges(): void {
     if (this.changesPanel.hidden) {
@@ -1582,6 +1925,12 @@ export class ChatApp {
         this.state.setupIssue = raw.issue;
         this.renderBanner();
         break;
+      case "promptHistory":
+        this.projectHistory = raw.items;
+        break;
+      case "openSearch":
+        this.openSearch();
+        break;
       case "features":
         this.todoEnabled = raw.todo;
         this.renderTodoItem();
@@ -1618,10 +1967,13 @@ export class ChatApp {
       case "chatState":
         if ((raw.sessionID || null) !== this.state.activeSessionID) {
           this.changes = null;
+          this.renderLimit = INITIAL_RENDER_LIMIT;
           this.state.activeSessionID = raw.sessionID === "" ? null : raw.sessionID;
           this.requestChanges();
         }
         this.state.activeSessionID = raw.sessionID === "" ? null : raw.sessionID;
+        // Jeder Chat hat seinen eigenen Entwurf (auch nach Reload/Neustart).
+        this.loadDraft(raw.sessionID, raw.draft);
         this.state.messages = raw.messages;
         this.state.busy = raw.busy;
         this.state.attachments = raw.attachments;
@@ -1670,7 +2022,9 @@ export class ChatApp {
         this.catalog?.open(raw.what);
         break;
       case "setInput":
+        this.historyIndex = -1;
         this.input.value = raw.text;
+        this.scheduleDraftSave();
         this.autogrow();
         this.updateComposerDirection();
         this.input.focus();
@@ -1727,7 +2081,10 @@ export class ChatApp {
         // Runde beendet → offenes Änderungs-Panel aktualisieren.
         if (this.state.busy && !raw.busy) this.requestChanges();
         this.state.busy = raw.busy;
-        this.renderAll();
+        // Kein Neuaufbau der Nachrichtenliste (teuer in langen Chats): nur
+        // Rahmen + die Nachrichten, deren Aktionen vom Busy-Zustand abhängen.
+        this.renderChrome();
+        this.refreshLastMessages();
         this.afterContentChange();
         break;
       case "permissionRequested":
@@ -1887,13 +2244,18 @@ export class ChatApp {
   }
 
   private renderAll(): void {
+    this.renderSessionList();
+    this.renderMessages();
+    this.renderChrome();
+  }
+
+  /** Alles außer Nachrichtenliste und Chat-Liste (günstig, z. B. bei busy). */
+  private renderChrome(): void {
     this.renderHeaderStatus();
     this.renderHeaderTitle();
     this.renderTabs();
     this.renderModelControls();
     this.renderModeControls();
-    this.renderSessionList();
-    this.renderMessages();
     this.renderCards();
     this.renderBanner();
     this.renderChips();
@@ -2409,14 +2771,50 @@ export class ChatApp {
     const cut = this.state.revert
       ? this.state.messages.findIndex((m) => m.id === this.state.revert?.messageID)
       : -1;
-    this.state.messages.forEach((msg, i) => {
+    const total = this.state.messages.length;
+    const start = Math.max(0, total - this.renderLimit);
+    if (start > 0) container.appendChild(this.buildEarlierButton(start));
+    this.lastFlagged.clear();
+    for (let i = start; i < total; i++) {
+      const msg = this.state.messages[i]!;
       const node = el("div", "msg " + msg.role);
       if (cut >= 0 && i >= cut) node.classList.add("reverted");
       this.fillMessageEl(node, msg, msg.id === lastUser?.id, msg.id === lastAssistant?.id);
       this.messageEls.set(msg.id, node);
       container.appendChild(node);
-    });
+    }
     this.updateJumpButton();
+    // Neu aufgebaute Nachrichten verlieren die Markierungen → neu setzen.
+    if (this.searchActive()) this.applySearchHighlights(false);
+  }
+
+  /** „Frühere Nachrichten anzeigen (N)“ – lädt den nächsten Block, Position bleibt. */
+  private buildEarlierButton(hidden: number): HTMLElement {
+    const b = el("button", "earlier-btn", t(this.locale, "earlierMessages", { count: hidden }));
+    b.type = "button";
+    b.addEventListener("click", () => {
+      const box = this.messagesEl;
+      const fromBottom = box.scrollHeight - box.scrollTop;
+      this.renderLimit += RENDER_LIMIT_STEP;
+      this.renderMessages();
+      // Ansicht an derselben Nachricht halten (nicht nach oben springen).
+      box.scrollTop = box.scrollHeight - fromBottom;
+    });
+    return b;
+  }
+
+  /**
+   * Nach einem Busy-Wechsel: Aktionen „Bearbeiten“/„Neu erzeugen“ hängen am
+   * Busy-Zustand und an der jeweils letzten Nachricht – genau diese (und
+   * die zuvor so gerenderten) neu füllen.
+   */
+  private refreshLastMessages(): void {
+    const ids = new Set(this.lastFlagged);
+    const lastUser = this.lastMessageOfRole("user");
+    const lastAssistant = this.lastMessageOfRole("assistant");
+    if (lastUser) ids.add(lastUser.id);
+    if (lastAssistant) ids.add(lastAssistant.id);
+    for (const id of ids) this.scheduleMessageRender(id);
   }
 
   private buildMessageEl(
@@ -2449,6 +2847,8 @@ export class ChatApp {
     wrap.classList.remove("user", "assistant", "system");
     wrap.classList.add(msg.role);
     wrap.dataset.id = msg.id;
+    if (isLastUser || isLastAssistant) this.lastFlagged.add(msg.id);
+    else this.lastFlagged.delete(msg.id);
 
     const meta = el("div", "msg-meta");
     meta.appendChild(
@@ -2619,8 +3019,15 @@ export class ChatApp {
       if (longSummary) sum.classList.add("clamped");
       summary.appendChild(sum);
     }
+    if (part.fileDiffs) {
+      // Geänderte Zeilen direkt in der Kopfzeile; aufgeklappt folgt der Diff.
+      const add = part.fileDiffs.reduce((n, f) => n + f.additions, 0);
+      const del = part.fileDiffs.reduce((n, f) => n + f.deletions, 0);
+      summary.append(el("span", "revert-add", "+" + add), el("span", "revert-del", "−" + del));
+    }
     det.appendChild(summary);
     const detail = el("div", "tool-detail");
+    for (const f of part.fileDiffs ?? []) detail.appendChild(this.buildToolDiff(f));
     if (longSummary && part.toolSummary) {
       detail.appendChild(el("pre", "tool-detail-pre", part.toolSummary));
     }
@@ -2628,6 +3035,49 @@ export class ChatApp {
     if (part.toolDetail) detail.appendChild(el("pre", "tool-detail-pre", part.toolDetail));
     if (detail.children.length > 0) det.appendChild(detail);
     return det;
+  }
+
+  /**
+   * Farbiger Diff einer Tool-Änderung (edit/patch): Datei, +/−, „Diff
+   * öffnen“ und die Hunks. Sehr lange Diffs werden nach MAX_DIFF_LINES
+   * Zeilen abgeschnitten (der Editor zeigt alles).
+   */
+  private buildToolDiff(f: ToolFileDiff): HTMLElement {
+    const L = this.locale;
+    const box = el("div", "tool-diff");
+    const head = el("div", "tool-diff-head");
+    head.append(
+      el("span", "changes-name", f.file),
+      el("span", "revert-add", "+" + f.additions),
+      el("span", "revert-del", "−" + f.deletions)
+    );
+    const open = el("button", "cm-btn ghost tool-diff-open", t(L, "toolDiffOpen"));
+    open.type = "button";
+    open.addEventListener("click", () =>
+      this.post({ type: "openToolDiff", file: f.file, patch: f.patch })
+    );
+    head.appendChild(open);
+    box.appendChild(head);
+    const pre = el("pre", "tool-diff-pre");
+    const lines = f.patch
+      .split("\n")
+      .filter((l) => !/^(Index: |={3,}|--- |\+\+\+ |diff --git |index )/.test(l) && l !== "");
+    const MAX_DIFF_LINES = 400;
+    for (const line of lines.slice(0, MAX_DIFF_LINES)) {
+      const cls = line.startsWith("@@")
+        ? "d-hunk"
+        : line.startsWith("+")
+          ? "d-add"
+          : line.startsWith("-")
+            ? "d-del"
+            : "d-ctx";
+      pre.appendChild(el("span", cls, line + "\n"));
+    }
+    if (lines.length > MAX_DIFF_LINES || f.truncated) {
+      pre.appendChild(el("span", "d-hunk", t(L, "toolDiffTruncated")));
+    }
+    box.appendChild(pre);
+    return box;
   }
 
   /** Ergebnis eines Subagenten zu einer Kind-Session (falls schon da). */
@@ -3360,6 +3810,8 @@ export class ChatApp {
         if (!node || !msg) continue;
         this.fillMessageEl(node, msg, msg.id === lastUser?.id, msg.id === lastAssistant?.id);
       }
+      // Streaming ersetzt den Inhalt der Nachricht → Treffer neu zählen.
+      if (this.searchActive()) this.scheduleSearch(false);
       this.afterContentChange();
     });
   }
@@ -3441,4 +3893,94 @@ function subagentCardState(
   if (status === "completed") return "done";
   if (status === "cancelled") return "cancelled";
   return "failed";
+}
+
+/** Lange Chats: so viele Nachrichten rendert die Ansicht zunächst … */
+const INITIAL_RENDER_LIMIT = 80;
+/** … und so viele kommen pro Klick auf „Frühere Nachrichten“ dazu. */
+const RENDER_LIMIT_STEP = 100;
+
+/** Durchsuchbarer Text einer Nachricht (Vorfilter, klein geschrieben). */
+function searchableText(m: ChatMessageView, thinking: boolean): string {
+  const parts = (m.parts ?? [])
+    .filter((p) => thinking || p.kind !== "reasoning")
+    .map((p) =>
+      [
+        p.text,
+        p.toolName,
+        p.toolSummary,
+        p.toolDetail,
+        p.toolError,
+        p.command,
+        p.output,
+        p.subagent?.description,
+        ...(p.todos ?? []).map((x) => x.content),
+        ...(p.fileDiffs ?? []).map((d) => d.file + "\n" + d.patch)
+      ]
+        .filter(Boolean)
+        .join("\n")
+    );
+  return [m.text ?? "", ...parts].join("\n").toLowerCase();
+}
+
+/**
+ * Markiert alle Vorkommen von `q` (klein geschrieben) in den Textknoten
+ * unter `root` mit `<mark class="search-hit">`; liefert sie in
+ * Dokument-Reihenfolge. Eingabefelder und Buttons bleiben unberührt.
+ */
+function highlightMatches(root: HTMLElement, q: string, thinking: boolean): HTMLElement[] {
+  // Ohne „Denken durchsuchen“ bleiben Denk-Blöcke (details.reasoning) außen vor.
+  const skip =
+    "button, textarea, input, .earlier-btn, .msg-meta" + (thinking ? "" : ", .reasoning");
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode: (node) => {
+      const parent = node.parentElement;
+      if (!parent || parent.closest(skip)) {
+        return NodeFilter.FILTER_REJECT;
+      }
+      return (node.nodeValue ?? "").toLowerCase().includes(q)
+        ? NodeFilter.FILTER_ACCEPT
+        : NodeFilter.FILTER_REJECT;
+    }
+  });
+  const nodes: Text[] = [];
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) nodes.push(n as Text);
+  const hits: HTMLElement[] = [];
+  for (const node of nodes) {
+    const text = node.nodeValue ?? "";
+    const lower = text.toLowerCase();
+    const frag = document.createDocumentFragment();
+    let pos = 0;
+    for (let i = lower.indexOf(q); i >= 0; i = lower.indexOf(q, i + q.length)) {
+      if (i > pos) frag.appendChild(document.createTextNode(text.slice(pos, i)));
+      const mark = document.createElement("mark");
+      mark.className = "search-hit";
+      mark.textContent = text.slice(i, i + q.length);
+      frag.appendChild(mark);
+      hits.push(mark);
+      pos = i + q.length;
+    }
+    if (pos < text.length) frag.appendChild(document.createTextNode(text.slice(pos)));
+    node.parentNode?.replaceChild(frag, node);
+  }
+  return hits;
+}
+
+const SEARCH_THINKING_KEY = "opencodeChat.searchThinking";
+
+/** Gemerkte Einstellung „Denken durchsuchen“ (Default: aus). */
+function loadSearchThinking(): boolean {
+  try {
+    return window.localStorage.getItem(SEARCH_THINKING_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function saveSearchThinking(on: boolean): void {
+  try {
+    window.localStorage.setItem(SEARCH_THINKING_KEY, on ? "1" : "0");
+  } catch {
+    // Speicher nicht verfügbar – gilt dann nur für diese Ansicht.
+  }
 }

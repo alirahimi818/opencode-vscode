@@ -25,5 +25,6 @@
   "cfgDirection": "Text direction of the chat interface. \"auto\" (default) follows the VS Code UI language (Persian/Arabic/Hebrew VS Code → RTL); the system browser language is not taken into account. \"ltr\" or \"rtl\" force the direction. The input field always adapts by itself to the language being typed (Persian → right-aligned).",
   "cmdManageSkills": "OpenCode Chat: Manage Skills",
   "cmdManageMcp": "OpenCode Chat: Manage MCP Servers",
-  "cmdCheckSetup": "OpenCode Chat: Check Setup (install/start OpenCode)"
+  "cmdCheckSetup": "OpenCode Chat: Check Setup (install/start OpenCode)",
+  "cmdFindInChat": "OpenCode Chat: Find in Chat"
 }

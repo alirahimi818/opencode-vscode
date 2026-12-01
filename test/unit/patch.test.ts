@@ -5,7 +5,7 @@
  * byte-gleich mit dem Git-Stand).
  */
 import { describe, expect, it } from "vitest";
-import { reconstructFromPatch } from "../../src/chat/patch";
+import { excerptFromPatch, reconstructFromPatch } from "../../src/chat/patch";
 
 const header = "diff --git a/f b/f\nindex 1..2 100644\n--- a/f\n+++ b/f\n";
 
@@ -51,5 +51,16 @@ describe("reconstructFromPatch", () => {
   it("mehrere lückenlose Hunks", () => {
     const patch = header + "@@ -1,2 +1,2 @@\n-a\n+A\n b\n@@ -3,1 +3,2 @@\n c\n+d\n";
     expect(reconstructFromPatch(patch)).toEqual({ before: "a\nb\nc\n", after: "A\nb\nc\nd\n" });
+  });
+});
+
+describe("excerptFromPatch (kurzer Kontext, edit-Tool)", () => {
+  it("nur die geänderten Bereiche, Hunks mit Markierungszeile", () => {
+    const patch = header + "@@ -30,3 +30,4 @@\n a\n-b\n+B\n+C\n c\n@@ -90,1 +91,1 @@\n-z\n+Z\n";
+    expect(excerptFromPatch(patch)).toEqual({
+      before: "⋯ @@ 30 → 30 @@ ⋯\na\nb\nc\n⋯ @@ 90 → 91 @@ ⋯\nz\n",
+      after: "⋯ @@ 30 → 30 @@ ⋯\na\nB\nC\nc\n⋯ @@ 90 → 91 @@ ⋯\nZ\n"
+    });
+    expect(excerptFromPatch("kein patch")).toBeNull();
   });
 });

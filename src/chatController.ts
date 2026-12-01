@@ -114,12 +114,14 @@ export interface ChatControllerActions {
   openPatch?(
     file: string,
     patch: string,
-    options?: { kind: "session" | "revert"; directory?: string }
+    options?: { kind: "session" | "revert" | "tool"; directory?: string }
   ): void | Promise<void>;
   /** Optional: eine Aktion aus dem Verwaltungs-Modal ausführen. */
   catalogAction?(action: CatalogAction, target?: WebviewLike): void | Promise<void>;
   /** Optional: Server-Adresse manuell setzen (Eingabefeld der Extension). */
   setServerUrl?: () => void | Promise<void>;
+  /** Optional: Suchleiste offen/zu (Kontext-Schlüssel für Tastenkürzel). */
+  setSearchOpen?: (open: boolean) => void;
   /** Optional: Aufgabenliste (`experimental.todo`) in opencode.json schalten. */
   setTodoEnabled?: (enabled: boolean) => void | Promise<void>;
   /** Optional: Aktion aus dem Einrichtungs-Banner (src/setup.ts). */
@@ -189,6 +191,13 @@ const CATALOG_REFRESH_DELAY_MS = 500;
 const STUCK_CHECK_DELAY_MS = 15000;
 const SELECTED_MODEL_KEY = "opencodeChat.selectedModel";
 const ACTIVE_SESSION_KEY = "opencodeChat.activeSession";
+/** Entwürfe des Eingabefelds pro Chat ("" = neuer Chat), überleben Reloads. */
+const DRAFTS_KEY = "opencodeChat.drafts";
+/** Höchstzahl gespeicherter Entwürfe (älteste fallen weg). */
+const MAX_DRAFTS = 200;
+/** Zuletzt gesendete Prompts des Projekts (neueste zuerst). */
+const PROMPT_HISTORY_KEY = "opencodeChat.promptHistory";
+const MAX_PROMPT_HISTORY = 100;
 const PANEL_TABS_KEY = "opencodeChat.panelTabs";
 const SESSION_SCOPE_KEY = "opencodeChat.sessionScope";
 
@@ -791,6 +800,7 @@ export class ChatController {
     this.postTo(target, { type: "connection", status: this.status, detail: this.statusDetail });
     this.postTo(target, { type: "setupIssue", issue: this.setupIssue });
     this.postTo(target, this.subagentStatusMessage());
+    this.postTo(target, { type: "promptHistory", items: this.promptHistory() });
     if (this.todoEnabled !== undefined) {
       this.postTo(target, { type: "features", todo: this.todoEnabled });
     }
@@ -833,7 +843,8 @@ export class ChatController {
       usage: st ? usageFor(messages, this.effectiveModelRef(), this.models) : undefined,
       ...(sessionID && this.reverts.has(sessionID)
         ? { revert: toRevertView(this.reverts.get(sessionID)) }
-        : {})
+        : {}),
+      ...(this.draftOf(key) !== undefined ? { draft: this.draftOf(key) } : {})
     };
   }
 
@@ -2006,6 +2017,72 @@ export class ChatController {
     else if (this.setupIssue?.kind === "no-models") this.setSetupIssue(null);
   }
 
+  // -------------------------------------------------------------------------
+  // Entwürfe und Prompt-Verlauf (workspaceState, überleben Reload/Neustart)
+  // -------------------------------------------------------------------------
+
+  private drafts(): Record<string, { t: string; at: number }> {
+    const raw = this.state.get<unknown>(DRAFTS_KEY);
+    if (typeof raw !== "object" || raw === null) return {};
+    const out: Record<string, { t: string; at: number }> = {};
+    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+      const r = v as { t?: unknown; at?: unknown };
+      if (typeof r?.t === "string" && r.t !== "") {
+        out[k] = { t: r.t, at: typeof r.at === "number" ? r.at : 0 };
+      }
+    }
+    return out;
+  }
+
+  /** Entwurf eines Chats ("" = neuer Chat); undefined = keiner. */
+  draftOf(sessionID: string): string | undefined {
+    return this.drafts()[sessionID]?.t;
+  }
+
+  /** Speichert (oder löscht bei leerem Text) den Entwurf eines Chats. */
+  saveDraft(sessionID: string, text: string): void {
+    const all = this.drafts();
+    if (text.trim() === "") {
+      if (!(sessionID in all)) return;
+      delete all[sessionID];
+    } else {
+      if (all[sessionID]?.t === text) return;
+      all[sessionID] = { t: text, at: Date.now() };
+      const keys = Object.keys(all);
+      if (keys.length > MAX_DRAFTS) {
+        keys
+          .sort((a, b) => all[a]!.at - all[b]!.at)
+          .slice(0, keys.length - MAX_DRAFTS)
+          .forEach((k) => delete all[k]);
+      }
+    }
+    void this.state.update(DRAFTS_KEY, all);
+  }
+
+  /** Zuletzt gesendete Prompts (neueste zuerst). */
+  promptHistory(): string[] {
+    const raw = this.state.get<unknown>(PROMPT_HISTORY_KEY);
+    return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : [];
+  }
+
+  /** Gesendeten Prompt vorn im Verlauf merken (ohne Dubletten). */
+  private recordPrompt(text: string): void {
+    const trimmed = text.trim();
+    if (trimmed === "") return;
+    const items = [text, ...this.promptHistory().filter((x) => x !== text)].slice(
+      0,
+      MAX_PROMPT_HISTORY
+    );
+    void this.state.update(PROMPT_HISTORY_KEY, items);
+    this.broadcast({ type: "promptHistory", items });
+  }
+
+  /** Öffnet die Suche im angegebenen Webview (Default: Seitenleiste). */
+  openSearch(target?: WebviewLike): void {
+    const wv = target ?? this.panelWebview;
+    if (wv) this.postTo(wv, { type: "openSearch" });
+  }
+
   /** Meldet den Zustand der Aufgabenliste (`experimental.todo`) allen Webviews. */
   setTodoEnabled(enabled: boolean): void {
     if (this.todoEnabled === enabled) return;
@@ -2788,12 +2865,28 @@ export class ChatController {
       case "loadChanges":
         if (target) await this.loadChanges(target);
         return;
+      case "saveDraft":
+        this.saveDraft(msg.sessionID, msg.text);
+        return;
+      case "searchState":
+        this.safeRun(() => this.actions.setSearchOpen?.(msg.open));
+        return;
       case "setTodo":
         this.safeRun(() => this.actions.setTodoEnabled?.(msg.enabled));
         return;
       case "openChange":
         if (target) this.openChange(msg.file, target);
         return;
+      case "openToolDiff": {
+        const id = this.sessionOf(target);
+        this.safeRun(() =>
+          this.actions.openPatch?.(msg.file, msg.patch, {
+            kind: "tool",
+            directory: id ? this.sessionDirectory(id) : this.getWorkspace?.()?.path
+          })
+        );
+        return;
+      }
       case "openRevertFile":
         this.openRevertFile(msg.file, target);
         return;
@@ -2811,9 +2904,11 @@ export class ChatController {
         await this.setSessionScope(msg.scope);
         return;
       case "send":
+        this.recordPrompt(msg.text);
         await this.send(msg.text, msg.attachments, target);
         return;
       case "runCommand":
+        this.recordPrompt(`/${msg.name}${msg.text ? " " + msg.text : ""}`);
         await this.runCommand(msg.name, msg.text, target);
         return;
       case "stop":
@@ -2826,6 +2921,7 @@ export class ChatController {
         await this.retry(target);
         return;
       case "editResend":
+        this.recordPrompt(msg.text);
         await this.editResend(msg.text, target);
         return;
       case "selectModel":

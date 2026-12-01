@@ -54,7 +54,8 @@ package `opencode-ai` still install 1.x.
 - **Permissions & questions** – approve tool use once / always / never,
   or let _Auto_ approve file edits.
 - **Changes** – every file a chat has changed, with +/− counts; one click
-  opens VS Code's diff editor (before this chat ↔ now).
+  opens VS Code's diff editor (before this chat ↔ now). Each edit in the chat
+  shows its own coloured diff too.
 - **Rewind** – roll files back to any earlier message and continue from
   there. Undo or confirm with one click.
 - **Subagents & tasks** – live cards for subagents with their real status
@@ -97,7 +98,9 @@ and enter the same password via **OpenCode Chat: Set server password**.
 
 ## Commands
 
-`Ctrl+Alt+C` open chat · `Ctrl+Alt+N` new chat · `Esc` stop the answer.
+`Ctrl+Alt+C` open chat · `Ctrl+Alt+N` new chat · `Ctrl+F` find in chat ·
+`↑`/`↓` (cursor at the start/end of the input) earlier prompts · `Esc` stop
+the answer. Unsent text is kept per chat, also across reloads.
 Everything else is in the Command Palette under **OpenCode Chat:** – open in
 editor, check setup, start / restart / stop server, set password, set server address,
 rebuild connection, print diagnostics, manage skills, manage MCP servers.

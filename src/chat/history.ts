@@ -11,6 +11,7 @@ import { contentText, truncateText } from "./chatEvent";
 import { filesToAttachments, summarizeToolInput } from "./chatState";
 import {
   childSessionOf,
+  fileDiffsOf,
   stripSubagentEnvelope,
   subagentOf,
   subagentResultOf,
@@ -145,9 +146,11 @@ function toolToView(part: SessionMessageAssistantTool, locale: Locale = "de"): C
         toolStatus: "running",
         toolDetail: truncateText(summarizeToolInput(part.state.input), 2000)
       };
-    case "completed":
+    case "completed": {
+      const fileDiffs = fileDiffsOf((part.state as { metadata?: unknown }).metadata);
       return {
         ...base,
+        ...(fileDiffs ? { fileDiffs } : {}),
         toolStatus: "success",
         toolSummary: contentText(part.state.content, 2000, locale),
         toolDetail:
@@ -155,6 +158,7 @@ function toolToView(part: SessionMessageAssistantTool, locale: Locale = "de"): C
             ? part.state.outputPaths.join("\n")
             : undefined
       };
+    }
     case "error":
       return {
         ...base,

@@ -8,6 +8,9 @@ import type { V2Event } from "@opencode-ai/sdk/v2/types";
 import { toChatEvent } from "../../src/chat/chatEvent";
 import { isExtensionMessage, isWebviewMessage } from "../../src/protocol";
 import { setTodoFlag, todoFlag } from "../../src/chat/mcpConfig";
+import { fileDiffsOf } from "../../src/chat/agentParts";
+import { messagesToViews } from "../../src/chat/history";
+import type { SessionMessage } from "@opencode-ai/sdk/v2/types";
 
 function jobEvent(info: Record<string, unknown>): V2Event {
   return {
@@ -116,5 +119,87 @@ describe("experimental.todo in opencode.json", () => {
     expect(todoFlag(on)).toBe(true);
     expect(todoFlag(setTodoFlag(on, false))).toBe(false);
     expect(todoFlag(setTodoFlag("", true))).toBe(true);
+  });
+});
+
+describe("Tool-Diffs (edit: metadata.files)", () => {
+  const PATCH =
+    "Index: a.txt\n===================================================================\n" +
+    "--- a.txt\n+++ a.txt\n@@ -1,2 +1,2 @@\n hello\n-world\n+planet\n";
+  const files = [{ file: "a.txt", patch: PATCH, status: "modified", additions: 1, deletions: 1 }];
+
+  it("fileDiffsOf liest metadata.files und kürzt sehr große Patches", () => {
+    expect(fileDiffsOf({ files })).toEqual([
+      { file: "a.txt", status: "modified", additions: 1, deletions: 1, patch: PATCH }
+    ]);
+    expect(fileDiffsOf({ truncated: false })).toBeUndefined();
+    const big = fileDiffsOf({ files: [{ ...files[0], patch: "x".repeat(25000) }] })!;
+    expect(big[0]!.patch.length).toBe(20000);
+    expect(big[0]!.truncated).toBe(true);
+  });
+
+  it("Live-Event session.tool.success trägt die Diffs (live verifiziert 2.4.3)", () => {
+    const ev = toChatEvent({
+      id: "evt_1",
+      created: 1,
+      type: "session.tool.success",
+      data: {
+        sessionID: "ses_1",
+        assistantMessageID: "msg_a",
+        callID: "call_1",
+        content: [{ type: "text", text: "Edit applied successfully." }],
+        metadata: { files, truncated: false }
+      }
+    } as unknown as V2Event);
+    expect(ev).toMatchObject({ kind: "toolSuccess", fileDiffs: [{ file: "a.txt" }] });
+  });
+
+  it("Historie: abgeschlossenes edit → fileDiffs am Tool-Part", () => {
+    const views = messagesToViews("ses_1", [
+      {
+        id: "msg_a",
+        type: "assistant",
+        time: { created: 1 },
+        content: [
+          {
+            type: "tool",
+            id: "t1",
+            name: "edit",
+            state: {
+              status: "completed",
+              input: { path: "/w/a.txt", oldString: "world", newString: "planet" },
+              content: [{ type: "text", text: "ok" }],
+              metadata: { files, truncated: false }
+            }
+          }
+        ]
+      }
+    ] as unknown as SessionMessage[]);
+    expect(views[0]!.parts![0]!.fileDiffs).toEqual([
+      { file: "a.txt", status: "modified", additions: 1, deletions: 1, patch: PATCH }
+    ]);
+  });
+
+  it("Protokoll: openToolDiff", () => {
+    expect(isWebviewMessage({ type: "openToolDiff", file: "a.txt", patch: PATCH })).toBe(true);
+    expect(isWebviewMessage({ type: "openToolDiff", file: "", patch: PATCH })).toBe(false);
+  });
+});
+
+describe("Suche im Chat: Protokoll", () => {
+  it("searchState (Webview → Extension) und openSearch (Extension → Webview)", () => {
+    expect(isWebviewMessage({ type: "searchState", open: true })).toBe(true);
+    expect(isWebviewMessage({ type: "searchState" })).toBe(false);
+    expect(isExtensionMessage({ type: "openSearch" })).toBe(true);
+    expect(isExtensionMessage({ type: "openSearch", x: 1 })).toBe(false);
+  });
+});
+
+describe("Entwürfe & Verlauf: Protokoll", () => {
+  it("saveDraft, promptHistory, chatState.draft", () => {
+    expect(isWebviewMessage({ type: "saveDraft", sessionID: "", text: "x" })).toBe(true);
+    expect(isWebviewMessage({ type: "saveDraft", sessionID: "ses_1" })).toBe(false);
+    expect(isExtensionMessage({ type: "promptHistory", items: ["a", "b"] })).toBe(true);
+    expect(isExtensionMessage({ type: "promptHistory", items: [1] })).toBe(false);
   });
 });

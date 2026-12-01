@@ -6,8 +6,14 @@
  * oder die eine ungueltige Form haben (Netzwerkdaten sind nicht vertrauenswuerdig).
  */
 import type { LlmToolContent, V2Event } from "@opencode-ai/sdk/v2/types";
-import { childSessionOf } from "./agentParts";
-import type { PermissionReply, QuestionInfo, QuestionOption, SubagentStatus } from "../protocol";
+import { childSessionOf, fileDiffsOf } from "./agentParts";
+import type {
+  PermissionReply,
+  QuestionInfo,
+  QuestionOption,
+  SubagentStatus,
+  ToolFileDiff
+} from "../protocol";
 import type { ModelRefLite } from "../modelref";
 import type { MessageFile } from "./chatState";
 import { t, type Locale } from "../i18n";
@@ -164,6 +170,8 @@ export type ChatEvent =
       outputPaths?: string[];
       /** Kind-Session eines Subagent-Aufrufs (structured/metadata/Text). */
       childSessionID?: string;
+      /** Geänderte Dateien (edit/patch, `metadata.files`). */
+      fileDiffs?: ToolFileDiff[];
       timestamp: number;
     }
   | { kind: "revertStaged"; sessionID: string; revert: unknown }
@@ -894,8 +902,10 @@ export function toChatEvent(ev: V2Event, locale: Locale = "de"): ChatEvent | nul
       const outputPaths = explicit && explicit.length > 0 ? explicit : outputPathsOf(data.content);
       const summary = contentText(data.content as LlmToolContent[] | undefined, 2000, locale);
       const childSessionID = childSessionOf(data.structured, data.metadata, data.result, summary);
+      const fileDiffs = fileDiffsOf(data.metadata);
       return {
         kind: "toolSuccess",
+        ...(fileDiffs ? { fileDiffs } : {}),
         sessionID: data.sessionID,
         assistantMessageID: data.assistantMessageID,
         callID: data.callID,

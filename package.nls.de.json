@@ -25,5 +25,6 @@
   "cfgDirection": "Textlaufrichtung der Chat-Oberfläche. \"auto\" (Standard) folgt der VS-Code-UI-Sprache (persisches/arabisches/hebräisches VS Code → RTL); die Browsersprache des Systems bleibt unberücksichtigt. \"ltr\" bzw. \"rtl\" erzwingen die Richtung. Das Eingabefeld richtet sich beim Tippen immer selbst an die eingegebene Sprache aus (Persisch → rechtsbündig).",
   "cmdManageSkills": "OpenCode Chat: Skills verwalten",
   "cmdManageMcp": "OpenCode Chat: MCP-Server verwalten",
-  "cmdCheckSetup": "OpenCode Chat: Einrichtung prüfen (OpenCode installieren/starten)"
+  "cmdCheckSetup": "OpenCode Chat: Einrichtung prüfen (OpenCode installieren/starten)",
+  "cmdFindInChat": "OpenCode Chat: Im Chat suchen"
 }

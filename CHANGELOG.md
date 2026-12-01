@@ -4,10 +4,32 @@ Alle nennenswerten Änderungen an diesem Projekt werden in dieser Datei
 dokumentiert. Das Format folgt [Keep a Changelog](https://keepachangelog.com/de/1.1.0/),
 die Versionierung folgt [SemVer](https://semver.org/lang/de/).
 
-## [1.2.0] – 2026-11-30
+## [1.2.0] – 2026-12-01
 
 ### Hinzugefügt
 
+- **Entwurf pro Chat:** Jeder Chat (und der neue, leere Chat) hat sein
+  eigenes Eingabefeld. Der Text wird fortlaufend im Projekt gespeichert
+  (`workspaceState`) und überlebt Reload, Schließen des Tabs und Neustart von
+  VS Code; beim Wechsel zwischen Chats wird gesichert und geladen, Senden
+  löscht den Entwurf.
+- **Prompt-Verlauf mit ↑/↓:** `↑` mit dem Cursor am Anfang des Eingabefelds
+  (oder bei leerem Feld) holt den vorigen Prompt, `↓` am Ende den nächsten;
+  hinter dem neuesten kommt der eigene Entwurf zurück. Erst die Prompts des
+  aktuellen Chats, dann die übrigen des Projekts (letzte 100). Im
+  mehrzeiligen Text bewegen die Pfeile weiter normal den Cursor.
+- **Suche im Chat:** Lupe in der Kopfzeile bzw. `Strg+F` (`Cmd+F`) öffnet
+  eine Suchleiste. Gesucht wird im ganzen Chat – Treffer in älteren, noch
+  nicht angezeigten Nachrichten werden nachgeladen –, Treffer werden
+  markiert, zugeklappte Tool-Zeilen öffnen sich. `Enter` = älterer,
+  `Umschalt+Enter` = neuerer Treffer, `Esc` schließt (stoppt dann nicht die
+  Antwort). Die Glühbirne in der Leiste schaltet die Suche im Denken des
+  Agenten zu (Standard: aus, wird gemerkt). Neuer Befehl „OpenCode Chat: Im
+  Chat suchen“.
+- **Diff an jeder Datei-Änderung des Agenten:** Tool-Zeilen von `edit`/`patch`
+  zeigen `+/−` in der Kopfzeile; aufgeklappt folgt der farbige Diff
+  (aus `metadata.files`, in Historie und Live-Event), „Diff öffnen“ zeigt
+  die geänderten Bereiche im Diff-Editor von VS Code.
 - **Änderungen eines Chats:** Neuer Kopfzeilen-Button öffnet ein Panel mit
   allen Dateien, die der Chat geändert hat (Status, Ordner, +/−; über
   `GET /api/session/{id}/diff?from=<erste Nachricht>`). Ein Klick öffnet den
@@ -134,6 +156,12 @@ die Versionierung folgt [SemVer](https://semver.org/lang/de/).
 
 ### Geändert
 
+- **Lange Chats schneller:** Die Ansicht rendert zunächst nur die letzten
+  80 Nachrichten („Frühere Nachrichten anzeigen“ lädt blockweise nach), und
+  Beginn/Ende einer Antwort bauen die Nachrichtenliste nicht mehr komplett
+  neu auf – nur noch die letzten Nachrichten und der Rahmen. Gemessen: der
+  längste Chat hatte 1079 Nachrichten (≈ 4 MB fürs Webview), die bisher bei
+  jedem Antwortbeginn und -ende vollständig neu gerendert wurden.
 - **Keine verwaisten Server-Prozesse mehr:** Im Automatik-Modus startet
   die Extension keinen eigenen `opencode serve` pro Fenster mehr, sondern
   nutzt den Hintergrund-Dienst (eine Instanz pro Benutzer und Umgebung,

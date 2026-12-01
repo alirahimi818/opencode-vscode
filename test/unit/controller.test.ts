@@ -2863,6 +2863,53 @@ describe("ChatController: Subagent-Status, Änderungen, Aufgabenliste", () => {
   });
 });
 
+describe("ChatController: Entwürfe und Prompt-Verlauf", () => {
+  it("speichert Entwürfe pro Chat im workspaceState und liefert sie im chatState", async () => {
+    const h = makeHarness();
+    const c = makeController(h);
+    const wv = makeWebview();
+    c.controller.registerWebview(wv.wv);
+    await connect(c);
+    wv.send({ type: "saveDraft", sessionID: "ses_a", text: "halb fertig" });
+    wv.send({ type: "saveDraft", sessionID: "", text: "neuer Chat" });
+    await settle();
+    expect(h.memento.get("opencodeChat.drafts")).toMatchObject({
+      ses_a: { t: "halb fertig" },
+      "": { t: "neuer Chat" }
+    });
+    await c.controller.openSession("ses_a", wv.wv);
+    await settle();
+    expect(wv.last("chatState")).toMatchObject({ sessionID: "ses_a", draft: "halb fertig" });
+
+    // Neuer Controller (Reload) liest denselben Speicher.
+    const c2 = makeController(h);
+    expect(c2.controller.draftOf("ses_a")).toBe("halb fertig");
+    // Leerer Text löscht.
+    wv.send({ type: "saveDraft", sessionID: "ses_a", text: "  " });
+    await settle();
+    expect(c.controller.draftOf("ses_a")).toBeUndefined();
+  });
+
+  it("merkt gesendete Prompts (neueste zuerst, ohne Dubletten) und meldet sie", async () => {
+    const h = makeHarness();
+    const c = makeController(h);
+    const wv = makeWebview();
+    c.controller.registerWebview(wv.wv);
+    await connect(c);
+    wv.send({ type: "send", text: "erster", attachments: [] });
+    await settle();
+    wv.send({ type: "send", text: "zweiter", attachments: [] });
+    await settle();
+    wv.send({ type: "send", text: "erster", attachments: [] });
+    await settle();
+    expect(wv.last("promptHistory")).toEqual({
+      type: "promptHistory",
+      items: ["erster", "zweiter"]
+    });
+    expect(c.controller.promptHistory()).toEqual(["erster", "zweiter"]);
+  });
+});
+
 describe("ChatController: Agenten", () => {
   it("useAgent wechselt den Agenten der Session (optimistisch, switchAgent)", async () => {
     const h = makeHarness();

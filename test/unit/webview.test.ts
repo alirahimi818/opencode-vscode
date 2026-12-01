@@ -1721,3 +1721,339 @@ it("Änderungs-Panel: lädt beim Öffnen, listet Dateien, Klick öffnet den Diff
     before + 1
   );
 });
+
+it("Tool-Zeile einer Änderung: +/− in der Kopfzeile, farbiger Diff, „Diff öffnen“", async () => {
+  vi.resetModules();
+  installVsCodeApi();
+  posts.length = 0;
+  document.body.innerHTML = '<div id="root"></div>';
+  document.documentElement.setAttribute("data-locale", "en");
+  await import("../../src/webview/webview");
+  const patch = "--- a.txt\n+++ a.txt\n@@ -1,2 +1,2 @@\n hello\n-world\n+planet\n";
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: {
+        type: "chatState",
+        sessionID: "ses_1",
+        messages: [
+          {
+            id: "a1",
+            sessionID: "ses_1",
+            role: "assistant",
+            timestamp: 1,
+            text: "",
+            parts: [
+              {
+                id: "t1",
+                kind: "tool",
+                toolName: "edit",
+                toolStatus: "success",
+                toolSummary: "Edit applied successfully.",
+                fileDiffs: [
+                  { file: "a.txt", status: "modified", additions: 1, deletions: 1, patch }
+                ]
+              }
+            ]
+          }
+        ],
+        busy: false,
+        attachments: [],
+        permissions: [],
+        questions: [],
+        model: null,
+        models: [],
+        permissionMode: "ask"
+      }
+    })
+  );
+  await new Promise((r) => setTimeout(r, 10));
+  const tool = document.querySelector<HTMLDetailsElement>("details.tool")!;
+  expect(tool.querySelector("summary")?.textContent).toContain("+1−1");
+  const pre = tool.querySelector(".tool-diff-pre")!;
+  expect(Array.from(pre.children).map((c) => c.className)).toEqual([
+    "d-hunk",
+    "d-ctx",
+    "d-del",
+    "d-add"
+  ]);
+  expect(pre.textContent).not.toContain("+++ a.txt");
+  tool.querySelector<HTMLButtonElement>(".tool-diff-open")!.click();
+  expect(posts).toContainEqual({ type: "openToolDiff", file: "a.txt", patch });
+});
+
+it("Lange Chats: nur die letzten 80 Nachrichten im DOM, „Frühere“ lädt nach, busy baut nichts neu", async () => {
+  vi.resetModules();
+  installVsCodeApi();
+  posts.length = 0;
+  document.body.innerHTML = '<div id="root"></div>';
+  document.documentElement.setAttribute("data-locale", "en");
+  await import("../../src/webview/webview");
+  const messages = Array.from({ length: 250 }, (_, i) => ({
+    id: `m${i}`,
+    sessionID: "ses_long",
+    role: i % 2 === 0 ? "user" : "assistant",
+    timestamp: i,
+    text: `Nachricht ${i}`
+  }));
+  const send = (data: unknown): void => {
+    window.dispatchEvent(new MessageEvent("message", { data }));
+  };
+  const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 20));
+  send({
+    type: "chatState",
+    sessionID: "ses_long",
+    messages,
+    busy: false,
+    attachments: [],
+    permissions: [],
+    questions: [],
+    model: null,
+    models: [],
+    permissionMode: "ask"
+  });
+  await tick();
+  const rendered = (): number => document.querySelectorAll(".messages > .msg").length;
+  expect(rendered()).toBe(80);
+  const earlier = document.querySelector<HTMLButtonElement>(".earlier-btn")!;
+  expect(earlier.textContent).toBe("Show earlier messages (170)");
+
+  // Busy-Wechsel: dieselben DOM-Knoten (kein Neuaufbau), „Neu erzeugen“
+  // verschwindet an der letzten Antwort und kommt danach zurück.
+  const first = document.querySelector(".messages > .msg");
+  const last = (): Element | null => document.querySelector('.msg[data-id="m249"]');
+  expect(last()?.querySelector('button[aria-label="Regenerate"]')).not.toBeNull();
+  send({ type: "busyChanged", sessionID: "ses_long", busy: true });
+  await tick();
+  expect(document.querySelector(".messages > .msg")).toBe(first);
+  expect(last()?.querySelector('button[aria-label="Regenerate"]')).toBeNull();
+  send({ type: "busyChanged", sessionID: "ses_long", busy: false });
+  await tick();
+  expect(document.querySelector(".messages > .msg")).toBe(first);
+  expect(last()?.querySelector('button[aria-label="Regenerate"]')).not.toBeNull();
+
+  earlier.click();
+  expect(rendered()).toBe(180);
+  document.querySelector<HTMLButtonElement>(".earlier-btn")!.click();
+  expect(rendered()).toBe(250);
+  expect(document.querySelector(".earlier-btn")).toBeNull();
+});
+
+it("Suche im Chat: Strg+F/Icon, Treffer markieren, Enter springt, alte Nachrichten werden nachgeladen", async () => {
+  vi.resetModules();
+  installVsCodeApi();
+  posts.length = 0;
+  document.body.innerHTML = '<div id="root"></div>';
+  document.documentElement.setAttribute("data-locale", "en");
+  await import("../../src/webview/webview");
+  // 200 Nachrichten; „Zebra“ steht in Nr. 4 (außerhalb des 80er-Fensters) und in Nr. 190 zweimal.
+  const messages = Array.from({ length: 200 }, (_, i) => ({
+    id: `m${i}`,
+    sessionID: "ses_s",
+    role: i % 2 === 0 ? "user" : "assistant",
+    timestamp: i,
+    text: i === 4 ? "ein Zebra im Zoo" : i === 190 ? "Zebra und noch ein zebra" : `Text ${i}`
+  }));
+  const send = (data: unknown): void => {
+    window.dispatchEvent(new MessageEvent("message", { data }));
+  };
+  const wait = (ms = 200): Promise<void> => new Promise((r) => setTimeout(r, ms));
+  send({
+    type: "chatState",
+    sessionID: "ses_s",
+    messages,
+    busy: false,
+    attachments: [],
+    permissions: [],
+    questions: [],
+    model: null,
+    models: [],
+    permissionMode: "ask"
+  });
+  await wait(20);
+  const bar = document.querySelector<HTMLElement>(".search-bar")!;
+  expect(bar.hidden).toBe(true);
+  expect(document.querySelectorAll(".messages > .msg").length).toBe(80);
+
+  // Strg+F öffnet die Leiste und meldet den Zustand (Esc-Kontext).
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true }));
+  expect(bar.hidden).toBe(false);
+  expect(posts).toContainEqual({ type: "searchState", open: true });
+
+  const input = bar.querySelector<HTMLInputElement>(".search-input")!;
+  input.value = "zebra";
+  input.dispatchEvent(new Event("input"));
+  await wait();
+  // Nachricht 4 wurde nachgerendert; 3 Treffer, der neueste ist aktuell.
+  expect(document.querySelector('.msg[data-id="m4"]')).not.toBeNull();
+  const hits = document.querySelectorAll("mark.search-hit");
+  expect(hits.length).toBe(3);
+  expect(bar.querySelector(".search-count")?.textContent).toBe("3 of 3");
+  expect(hits[2]!.classList.contains("current")).toBe(true);
+
+  // Enter = älterer Treffer, Umschalt+Enter = neuerer (mit Umlauf).
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  expect(bar.querySelector(".search-count")?.textContent).toBe("2 of 3");
+  input.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Enter", shiftKey: true, bubbles: true })
+  );
+  input.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Enter", shiftKey: true, bubbles: true })
+  );
+  expect(bar.querySelector(".search-count")?.textContent).toBe("1 of 3");
+
+  input.value = "nichtvorhanden";
+  input.dispatchEvent(new Event("input"));
+  await wait();
+  expect(bar.querySelector(".search-count")?.textContent).toBe("No results");
+  expect(document.querySelectorAll("mark.search-hit").length).toBe(0);
+
+  // Esc schließt, Markierungen weg, Zustand gemeldet; Icon öffnet wieder.
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  expect(bar.hidden).toBe(true);
+  expect(posts).toContainEqual({ type: "searchState", open: false });
+  document.querySelector<HTMLButtonElement>('button[aria-label="Find in chat (Ctrl+F)"]')!.click();
+  expect(bar.hidden).toBe(false);
+  // Befehl aus VS Code (Tastenkürzel) öffnet ebenfalls.
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  send({ type: "openSearch" });
+  await wait(20);
+  expect(bar.hidden).toBe(false);
+});
+
+it("Suche: Denken nur mit Umschalter (Glühbirne), Einstellung bleibt gemerkt", async () => {
+  vi.resetModules();
+  window.localStorage.removeItem("opencodeChat.searchThinking");
+  installVsCodeApi();
+  document.body.innerHTML = '<div id="root"></div>';
+  document.documentElement.setAttribute("data-locale", "en");
+  await import("../../src/webview/webview");
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: {
+        type: "chatState",
+        sessionID: "ses_t",
+        messages: [
+          {
+            id: "a1",
+            sessionID: "ses_t",
+            role: "assistant",
+            timestamp: 1,
+            parts: [
+              { id: "r1", kind: "reasoning", text: "Ich denke über Kolibris nach" },
+              { id: "x1", kind: "text", text: "Antwort ohne das Wort" }
+            ]
+          }
+        ],
+        busy: false,
+        attachments: [],
+        permissions: [],
+        questions: [],
+        model: null,
+        models: [],
+        permissionMode: "ask"
+      }
+    })
+  );
+  await new Promise((r) => setTimeout(r, 20));
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true }));
+  const bar = document.querySelector<HTMLElement>(".search-bar")!;
+  const input = bar.querySelector<HTMLInputElement>(".search-input")!;
+  input.value = "kolibri";
+  input.dispatchEvent(new Event("input"));
+  await new Promise((r) => setTimeout(r, 200));
+  expect(bar.querySelector(".search-count")?.textContent).toBe("No results");
+
+  const toggle = bar.querySelector<HTMLButtonElement>(".search-thinking")!;
+  expect(toggle.getAttribute("aria-pressed")).toBe("false");
+  toggle.click();
+  expect(toggle.getAttribute("aria-pressed")).toBe("true");
+  expect(bar.querySelector(".search-count")?.textContent).toBe("1 of 1");
+  const reasoning = document.querySelector<HTMLDetailsElement>("details.reasoning")!;
+  expect(reasoning.open).toBe(true);
+  expect(reasoning.querySelector("mark.search-hit.current")?.textContent).toBe("Kolibri");
+  expect(window.localStorage.getItem("opencodeChat.searchThinking")).toBe("1");
+  toggle.click();
+  expect(document.querySelectorAll("mark.search-hit").length).toBe(0);
+});
+
+it("Entwurf pro Chat + Verlauf mit ↑/↓", async () => {
+  vi.resetModules();
+  installVsCodeApi();
+  posts.length = 0;
+  document.body.innerHTML = '<div id="root"></div>';
+  document.documentElement.setAttribute("data-locale", "en");
+  await import("../../src/webview/webview");
+  const send = (data: unknown): void => {
+    window.dispatchEvent(new MessageEvent("message", { data }));
+  };
+  const wait = (ms = 20): Promise<void> => new Promise((r) => setTimeout(r, ms));
+  const chatState = (sessionID: string, draft?: string, messages: unknown[] = []) => ({
+    type: "chatState",
+    sessionID,
+    messages,
+    busy: false,
+    attachments: [],
+    permissions: [],
+    questions: [],
+    model: null,
+    models: [],
+    permissionMode: "ask",
+    ...(draft !== undefined ? { draft } : {})
+  });
+  const userMsg = (id: string, text: string) => ({
+    id,
+    sessionID: "ses_a",
+    role: "user",
+    timestamp: 1,
+    text
+  });
+  send({ type: "connection", status: "connected" });
+  send({ type: "promptHistory", items: ["aus anderem Chat"] });
+  send(chatState("ses_a", "mein Entwurf A", [userMsg("u1", "alt 1"), userMsg("u2", "alt 2")]));
+  await wait();
+  const input = document.querySelector<HTMLTextAreaElement>("textarea")!;
+  expect(input.value).toBe("mein Entwurf A");
+
+  // Tippen → entprellt gespeichert (mit Chat-ID).
+  input.value = "mein Entwurf A!";
+  input.dispatchEvent(new Event("input"));
+  await wait(450);
+  expect(posts).toContainEqual({ type: "saveDraft", sessionID: "ses_a", text: "mein Entwurf A!" });
+
+  // ↑ nur am Anfang: Cursor am Ende → normale Bewegung.
+  input.setSelectionRange(input.value.length, input.value.length);
+  const key = (k: string): KeyboardEvent => {
+    const ev = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true });
+    input.dispatchEvent(ev);
+    return ev;
+  };
+  expect(key("ArrowUp").defaultPrevented).toBe(false);
+  input.setSelectionRange(0, 0);
+  expect(key("ArrowUp").defaultPrevented).toBe(true);
+  expect(input.value).toBe("alt 2");
+  key("ArrowUp");
+  expect(input.value).toBe("alt 1");
+  key("ArrowUp");
+  expect(input.value).toBe("aus anderem Chat");
+  key("ArrowUp"); // ältester erreicht – bleibt
+  expect(input.value).toBe("aus anderem Chat");
+  // ↓ am Ende zurück bis zum eigenen Entwurf.
+  input.setSelectionRange(input.value.length, input.value.length);
+  key("ArrowDown");
+  key("ArrowDown");
+  key("ArrowDown");
+  expect(input.value).toBe("mein Entwurf A!");
+  expect(key("ArrowDown").defaultPrevented).toBe(false);
+
+  // Chat-Wechsel: alter Entwurf wird gesichert, neuer geladen.
+  posts.length = 0;
+  send(chatState("ses_b", "Entwurf B"));
+  await wait();
+  expect(posts).toContainEqual({ type: "saveDraft", sessionID: "ses_a", text: "mein Entwurf A!" });
+  expect(input.value).toBe("Entwurf B");
+
+  // Senden leert den Entwurf dieses Chats.
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  expect(posts).toContainEqual({ type: "saveDraft", sessionID: "ses_b", text: "" });
+  expect(input.value).toBe("");
+});

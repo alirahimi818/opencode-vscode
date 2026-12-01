@@ -10,7 +10,36 @@
  *   `metadata { source: "subagent", childID, agent, state }`.
  * - Tool `todowrite`: `input { todos: [{ content, status }] }`.
  */
-import type { SubagentInfo, SubagentResult, TodoItem } from "../protocol";
+import type { SubagentInfo, SubagentResult, TodoItem, ToolFileDiff } from "../protocol";
+
+/** Höchstlänge eines Patches pro Datei, der ans Webview geht (Zeichen). */
+const MAX_TOOL_PATCH = 20000;
+
+/**
+ * Dateiänderungen eines Tool-Aufrufs aus `metadata.files` (edit/patch;
+ * `{ file, patch, status, additions, deletions }`). undefined = keine.
+ */
+export function fileDiffsOf(metadata: unknown): ToolFileDiff[] | undefined {
+  if (typeof metadata !== "object" || metadata === null) return undefined;
+  const files = (metadata as { files?: unknown }).files;
+  if (!Array.isArray(files)) return undefined;
+  const out: ToolFileDiff[] = [];
+  for (const f of files) {
+    if (typeof f !== "object" || f === null) continue;
+    const r = f as Record<string, unknown>;
+    if (typeof r.file !== "string" || r.file === "" || typeof r.patch !== "string") continue;
+    const truncated = r.patch.length > MAX_TOOL_PATCH;
+    out.push({
+      file: r.file,
+      status: r.status === "added" || r.status === "deleted" ? r.status : "modified",
+      additions: typeof r.additions === "number" ? r.additions : 0,
+      deletions: typeof r.deletions === "number" ? r.deletions : 0,
+      patch: truncated ? r.patch.slice(0, MAX_TOOL_PATCH) : r.patch,
+      ...(truncated ? { truncated: true } : {})
+    });
+  }
+  return out.length > 0 ? out : undefined;
+}
 
 function isRecord(x: unknown): x is Record<string, unknown> {
   return typeof x === "object" && x !== null && !Array.isArray(x);

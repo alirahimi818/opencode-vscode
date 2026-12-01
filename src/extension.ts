@@ -13,7 +13,7 @@ import * as path from "node:path";
 import { ConfigService, explicitServerUrl, type ServerConfig } from "./config";
 import { isCommandLine } from "./opencodeCli";
 import { SetupFlow } from "./setup";
-import { reconstructFromPatch } from "./chat/patch";
+import { excerptFromPatch, reconstructFromPatch } from "./chat/patch";
 import { normalizeWorkspacePath } from "./chat/paths";
 import { LocalTitleStore } from "./chat/sessions";
 import { resolveLocale, t, type Locale } from "./i18n";
@@ -94,7 +94,9 @@ export function activate(context: vscode.ExtensionContext): void {
       action: (a, t) => runCatalogAction(catalogDeps(), a, t)
     },
     (a) => setup.runAction(a),
-    (enabled) => setTodoCommand(enabled)
+    (enabled) => setTodoCommand(enabled),
+    // Suchleiste offen → Esc schließt die Suche statt die Antwort zu stoppen.
+    (open) => void vscode.commands.executeCommand("setContext", "opencodeChat.searchOpen", open)
   );
 
   /** Abhängigkeiten des Verwaltungs-Modals (Skills / MCP, src/catalogUi.ts). */
@@ -715,6 +717,11 @@ export function activate(context: vscode.ExtensionContext): void {
       controller.createPanelTab(null);
       controller.focusPanelInput();
     }),
+    vscode.commands.registerCommand("opencodeChat.findInChat", () => {
+      // Aktiver Chat-Tab im Editor, sonst die Seitenleiste.
+      const active = [...editorPanels.values()].find((p) => p.active);
+      controller.openSearch(active?.webview);
+    }),
     vscode.commands.registerCommand("opencodeChat.stop", () => {
       void controller.stop();
     }),
@@ -1215,7 +1222,8 @@ function createActions(
     action: (action: CatalogAction, target?: WebviewLike) => Promise<void>;
   },
   setupAction?: (action: SetupAction) => void | Promise<void>,
-  setTodoEnabled?: (enabled: boolean) => void | Promise<void>
+  setTodoEnabled?: (enabled: boolean) => void | Promise<void>,
+  setSearchOpen?: (open: boolean) => void
 ): ChatControllerActions {
   return {
     copyText: async (text) => {
@@ -1225,9 +1233,24 @@ function createActions(
     openCodeFile: (code, language) => openCodeFile(code, language),
     // Patch einer beim Zurückspulen wiederhergestellten Datei (farbiges Diff).
     openPatch: async (file, patch, options) => {
-      // Voll-Kontext-Patch (Server-Default) → echter Diff-Editor; sonst
-      // (kurzer Kontext, abgeschnitten) der Patch als Text.
-      const files = reconstructFromPatch(patch);
+      // Voll-Kontext-Patch (Server-Default) → echter Diff-Editor mit ganzer
+      // Datei; kurzer Kontext (edit-Tool) → Diff-Editor mit den geänderten
+      // Bereichen; unlesbar → Patch als Text.
+      // Tool-Patches haben immer kurzen Kontext – auch wenn ein Hunk bei
+      // Zeile 1 beginnt, wäre „ganze Datei“ dort falsch.
+      const files = options?.kind === "tool" ? null : reconstructFromPatch(patch);
+      const excerpt = files ? null : excerptFromPatch(patch);
+      if (excerpt) {
+        const title = t(locale, "diffTitleTool", { file: path.basename(file) });
+        await vscode.commands.executeCommand(
+          "vscode.diff",
+          diffDocuments.put(file, "before", excerpt.before),
+          diffDocuments.put(file, "after", excerpt.after),
+          title,
+          { preview: true }
+        );
+        return;
+      }
       if (!files) {
         const doc = await vscode.workspace.openTextDocument({
           content: `# ${file}\n${patch}`,
@@ -1261,7 +1284,8 @@ function createActions(
     openCatalog: catalog?.open,
     catalogAction: catalog?.action,
     setupAction,
-    setTodoEnabled
+    setTodoEnabled,
+    setSearchOpen
   };
 }
 

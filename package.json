@@ -109,6 +109,10 @@
         "title": "%cmdCheckSetup%"
       },
       {
+        "command": "opencodeChat.findInChat",
+        "title": "%cmdFindInChat%"
+      },
+      {
         "command": "opencodeChat.startServer",
         "title": "%cmdStartServer%"
       },
@@ -159,7 +163,13 @@
       {
         "command": "opencodeChat.stop",
         "key": "escape",
-        "when": "focusedView == opencodeChat.chat"
+        "when": "focusedView == opencodeChat.chat && !opencodeChat.searchOpen"
+      },
+      {
+        "command": "opencodeChat.findInChat",
+        "key": "ctrl+f",
+        "mac": "cmd+f",
+        "when": "focusedView == opencodeChat.chat || activeCustomEditorId == opencodeChat.editor"
       }
     ],
     "configuration": {

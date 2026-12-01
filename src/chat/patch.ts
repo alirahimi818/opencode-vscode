@@ -109,3 +109,32 @@ export function reconstructFromPatch(patch: string): ReconstructedFile | null {
     after: join(after, afterEndsWithNewline)
   };
 }
+
+/**
+ * Ausschnitt-Ansicht für Patches mit kurzem Kontext (z. B. `edit`-Tool,
+ * 3 Zeilen Kontext): nur die geänderten Bereiche, links/rechts gleich
+ * aufgebaut, Hunks durch eine Markierungszeile mit der Zeilennummer
+ * getrennt. null = kein Hunk lesbar.
+ */
+export function excerptFromPatch(patch: string): ReconstructedFile | null {
+  const hunks = parseHunks(patch.replace(/\r\n/g, "\n"));
+  if (!hunks) return null;
+  const before: string[] = [];
+  const after: string[] = [];
+  for (const h of hunks) {
+    const marker = `⋯ @@ ${h.oldStart} → ${h.newStart} @@ ⋯`;
+    before.push(marker);
+    after.push(marker);
+    for (const line of h.lines) {
+      if (line.startsWith("\\")) continue;
+      const m = line[0];
+      const text = line.slice(1);
+      if (m === " ") {
+        before.push(text);
+        after.push(text);
+      } else if (m === "-") before.push(text);
+      else if (m === "+") after.push(text);
+    }
+  }
+  return { before: before.join("\n") + "\n", after: after.join("\n") + "\n" };
+}

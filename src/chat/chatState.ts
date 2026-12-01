@@ -611,7 +611,8 @@ export function reduceChatEvent(
         toolDetail:
           ev.outputPaths && ev.outputPaths.length > 0
             ? ev.outputPaths.join("\n")
-            : existing.toolDetail
+            : existing.toolDetail,
+        ...(ev.fileDiffs ? { fileDiffs: ev.fileDiffs } : {})
       };
       if (part.subagent && ev.childSessionID) {
         part.subagent = { ...part.subagent, sessionID: ev.childSessionID };

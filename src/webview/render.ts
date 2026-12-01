@@ -98,6 +98,9 @@ export type IconName =
   | "trash"
   | "undo"
   | "diff"
+  | "search"
+  | "bulb"
+  | "chevron-up"
   | "chevron-down";
 
 const ICON_PATHS: Record<IconName, string[]> = {
@@ -170,6 +173,10 @@ const ICON_PATHS: Record<IconName, string[]> = {
     "M13 6h3a2 2 0 0 1 2 2v7",
     "M11 18H8a2 2 0 0 1-2-2V9"
   ],
+  search: ["M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16z", "M21 21l-4.35-4.35"],
+  "chevron-up": ["M18 15l-6-6-6 6"],
+  // Glühbirne (Denken / Thinking)
+  bulb: ["M9 18h6", "M10 22h4", "M12 2a7 7 0 0 0-4 12.74V17h8v-2.26A7 7 0 0 0 12 2z"],
   "chevron-down": ["M6 9l6 6 6-6"]
 };
 

@@ -309,6 +309,22 @@ export interface ChatPart {
   subagent?: SubagentInfo;
   /** "tool" = Aufgabenliste (Checkliste statt Tool-Zeile). */
   todos?: TodoItem[];
+  /** "tool" = geänderte Dateien (edit/patch: `metadata.files`), Patch mit kurzem Kontext. */
+  fileDiffs?: ToolFileDiff[];
+}
+
+/**
+ * Dateiänderung eines Tool-Aufrufs (`metadata.files[]` von edit/patch,
+ * live verifiziert 2.4.3 – in Historie und `session.tool.success`).
+ */
+export interface ToolFileDiff {
+  file: string;
+  status: "added" | "deleted" | "modified";
+  additions: number;
+  deletions: number;
+  /** Unified Diff (3 Zeilen Kontext); bei sehr großen Patches gekürzt. */
+  patch: string;
+  truncated?: boolean;
 }
 
 export interface ChatTokens {
@@ -423,6 +439,15 @@ export type WebviewToExtension =
   | { type: "openRevertFile"; file: string }
   /** Aufgabenliste des Agenten (`experimental.todo`) ein-/ausschalten. */
   | { type: "setTodo"; enabled: boolean }
+  /**
+   * Entwurf des Eingabefelds für einen Chat speichern ("" = neuer Chat);
+   * leerer Text löscht den Entwurf.
+   */
+  | { type: "saveDraft"; sessionID: string; text: string }
+  /** Suchleiste geöffnet/geschlossen (Kontext für die Esc-Taste). */
+  | { type: "searchState"; open: boolean }
+  /** Patch einer Tool-Änderung im Editor zeigen. */
+  | { type: "openToolDiff"; file: string; patch: string }
   /** Dateiänderungen des aktuellen Chats laden (Änderungs-Panel). */
   | { type: "loadChanges" }
   /** Eine geänderte Datei im Diff-Editor öffnen (vorher ↔ jetzt). */
@@ -502,6 +527,8 @@ export type ExtensionToWebview =
   | { type: "connection"; status: ConnectionStatus; detail?: string }
   /** Einrichtungs-Zustand (null = in Ordnung). */
   | { type: "setupIssue"; issue: SetupIssue | null }
+  /** Suche im Chat öffnen (Strg+F / Befehl). */
+  | { type: "openSearch" }
   /** Server-Funktionen aus der Konfiguration (todo = `experimental.todo`). */
   | { type: "features"; todo: boolean }
   /**
@@ -547,7 +574,11 @@ export type ExtensionToWebview =
       usage?: ChatUsage;
       /** Vorgemerktes Zurückspulen der Session (fehlt = keines). */
       revert?: RevertView;
+      /** Gespeicherter Entwurf des Eingabefelds für diesen Chat (fehlt = leer). */
+      draft?: string;
     }
+  /** Zuletzt gesendete Prompts des Projekts (neueste zuerst) für ↑/↓. */
+  | { type: "promptHistory"; items: string[] }
   | { type: "revertChanged"; sessionID: string; revert: RevertView | null }
   | { type: "messageAdded"; sessionID: string; message: ChatMessageView }
   | { type: "textDelta"; sessionID: string; messageID: string; partID: string; delta: string }
@@ -637,6 +668,12 @@ export function isWebviewMessage(x: unknown): x is WebviewToExtension {
       return typeof x.enabled === "boolean";
     case "openChange":
       return isNonEmptyString(x.file);
+    case "searchState":
+      return typeof x.open === "boolean";
+    case "saveDraft":
+      return typeof x.sessionID === "string" && typeof x.text === "string";
+    case "openToolDiff":
+      return isNonEmptyString(x.file) && typeof x.patch === "string";
     case "openInEditor":
       return x.sessionID === undefined || isNonEmptyString(x.sessionID);
     case "attachImages":
@@ -905,6 +942,8 @@ export function isExtensionMessage(x: unknown): x is ExtensionToWebview {
       return x.issue === null || isSetupIssue(x.issue);
     case "features":
       return typeof x.todo === "boolean";
+    case "openSearch":
+      return Object.keys(x).length === 1;
     case "sessionChanges":
       return (
         typeof x.sessionID === "string" &&
@@ -940,8 +979,11 @@ export function isExtensionMessage(x: unknown): x is ExtensionToWebview {
           x.permissionMode === "auto" ||
           x.permissionMode === "bypass") &&
         (x.agent === undefined || typeof x.agent === "string") &&
-        (x.usage === undefined || isChatUsage(x.usage))
+        (x.usage === undefined || isChatUsage(x.usage)) &&
+        (x.draft === undefined || typeof x.draft === "string")
       );
+    case "promptHistory":
+      return Array.isArray(x.items) && x.items.every((i) => typeof i === "string");
     case "messageAdded":
     case "messageUpdated":
       return isNonEmptyString(x.sessionID) && isRecord(x.message) && isNonEmptyString(x.message.id);
