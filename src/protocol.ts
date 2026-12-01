@@ -173,6 +173,16 @@ export type SetupIssue =
   /** Verbunden, aber kein Modell verfügbar (kein Provider angemeldet). */
   | { kind: "no-models" };
 
+/** Status eines Subagenten (Jobs-API bzw. `Session.outcome`). */
+export type SubagentStatus = "running" | "completed" | "failed" | "cancelled";
+
+const SUBAGENT_STATUSES: ReadonlySet<string> = new Set<SubagentStatus>([
+  "running",
+  "completed",
+  "failed",
+  "cancelled"
+]);
+
 /** Aktionen aus dem Einrichtungs-Banner. */
 export type SetupAction =
   "install" | "upgrade" | "locateCli" | "download" | "login" | "retry" | "showLog";
@@ -186,6 +196,16 @@ const SETUP_ACTIONS: ReadonlySet<string> = new Set<SetupAction>([
   "retry",
   "showLog"
 ]);
+
+function isRevertFile(x: unknown): x is RevertFile {
+  return (
+    isRecord(x) &&
+    isNonEmptyString(x.file) &&
+    (x.status === "added" || x.status === "deleted" || x.status === "modified") &&
+    typeof x.additions === "number" &&
+    typeof x.deletions === "number"
+  );
+}
 
 function isSetupIssue(x: unknown): x is SetupIssue {
   if (!isRecord(x)) return false;
@@ -401,6 +421,12 @@ export type WebviewToExtension =
   | { type: "rewindUndo" }
   | { type: "rewindConfirm" }
   | { type: "openRevertFile"; file: string }
+  /** Aufgabenliste des Agenten (`experimental.todo`) ein-/ausschalten. */
+  | { type: "setTodo"; enabled: boolean }
+  /** Dateiänderungen des aktuellen Chats laden (Änderungs-Panel). */
+  | { type: "loadChanges" }
+  /** Eine geänderte Datei im Diff-Editor öffnen (vorher ↔ jetzt). */
+  | { type: "openChange"; file: string }
   | { type: "searchSessions"; query: string }
   /** Chat-Liste auf das Projekt beschränken oder alle Chats zeigen. */
   | { type: "setSessionScope"; scope: SessionScope }
@@ -476,6 +502,24 @@ export type ExtensionToWebview =
   | { type: "connection"; status: ConnectionStatus; detail?: string }
   /** Einrichtungs-Zustand (null = in Ordnung). */
   | { type: "setupIssue"; issue: SetupIssue | null }
+  /** Server-Funktionen aus der Konfiguration (todo = `experimental.todo`). */
+  | { type: "features"; todo: boolean }
+  /**
+   * Status der Subagenten (Kind-Session-ID → Status), vollständige Tabelle
+   * (Jobs-API / `experimental.job.updated` / `Session.outcome`).
+   */
+  | { type: "subagentStatus"; statuses: Record<string, SubagentStatus> }
+  /**
+   * Dateiänderungen eines Chats (`GET /api/session/{id}/diff?from=<erste
+   * Nachricht>`); loading = Abruf läuft, error = Abruf fehlgeschlagen.
+   */
+  | {
+      type: "sessionChanges";
+      sessionID: string;
+      files: RevertFile[];
+      loading?: boolean;
+      error?: string;
+    }
   | {
       type: "sessionList";
       sessions: SessionSummary[];
@@ -587,6 +631,12 @@ export function isWebviewMessage(x: unknown): x is WebviewToExtension {
       return Object.keys(x).length <= 1;
     case "setupAction":
       return typeof x.action === "string" && SETUP_ACTIONS.has(x.action);
+    case "loadChanges":
+      return Object.keys(x).length <= 1;
+    case "setTodo":
+      return typeof x.enabled === "boolean";
+    case "openChange":
+      return isNonEmptyString(x.file);
     case "openInEditor":
       return x.sessionID === undefined || isNonEmptyString(x.sessionID);
     case "attachImages":
@@ -853,6 +903,21 @@ export function isExtensionMessage(x: unknown): x is ExtensionToWebview {
       );
     case "setupIssue":
       return x.issue === null || isSetupIssue(x.issue);
+    case "features":
+      return typeof x.todo === "boolean";
+    case "sessionChanges":
+      return (
+        typeof x.sessionID === "string" &&
+        Array.isArray(x.files) &&
+        x.files.every(isRevertFile) &&
+        (x.loading === undefined || typeof x.loading === "boolean") &&
+        (x.error === undefined || typeof x.error === "string")
+      );
+    case "subagentStatus":
+      return (
+        isRecord(x.statuses) &&
+        Object.values(x.statuses).every((v) => typeof v === "string" && SUBAGENT_STATUSES.has(v))
+      );
     case "sessionList":
       return (
         Array.isArray(x.sessions) &&

@@ -19,6 +19,8 @@ import {
   listConfigured,
   removeServer,
   setServerDisabled,
+  setTodoFlag,
+  todoFlag,
   type McpEntry
 } from "./chat/mcpConfig";
 import {
@@ -276,6 +278,44 @@ async function createAgent(
   await sendCatalog(deps, "agents", target, {
     notice: { kind: "info", text: t(locale, "agentCreated", { path: file }) }
   });
+}
+
+/**
+ * Effektiver Zustand der Aufgabenliste (`experimental.todo`): die
+ * Projekt-Konfiguration überschreibt die globale; nirgends gesetzt = aus
+ * (Server-Default). `file` = wohin ein Umschalten schreibt – die Datei, die
+ * den Wert festlegt, sonst die globale Konfiguration.
+ */
+export async function readTodoSetting(
+  workspace: string | undefined
+): Promise<{ enabled: boolean; file: string }> {
+  const firstExisting = async (scope: Scope): Promise<string | undefined> => {
+    for (const file of configCandidates(scope, workspace)) if (await exists(file)) return file;
+    return undefined;
+  };
+  const flagOf = async (file: string | undefined): Promise<boolean | undefined> => {
+    if (!file) return undefined;
+    try {
+      return todoFlag(await fs.readFile(file, "utf8"));
+    } catch {
+      return undefined;
+    }
+  };
+  const projectFile = await firstExisting("project");
+  const project = await flagOf(projectFile);
+  if (projectFile && project !== undefined) return { enabled: project, file: projectFile };
+  const globalFile = (await firstExisting("global")) ?? configCandidates("global")[0]!;
+  return { enabled: (await flagOf(globalFile)) ?? false, file: globalFile };
+}
+
+/** Schaltet die Aufgabenliste um; liefert den neuen Zustand und die Datei. */
+export async function writeTodoSetting(
+  workspace: string | undefined,
+  enabled: boolean
+): Promise<{ enabled: boolean; file: string }> {
+  const { file } = await readTodoSetting(workspace);
+  await updateConfig(file, (text) => setTodoFlag(text, enabled));
+  return { enabled, file };
 }
 
 /** Erste vorhandene Konfigurationsdatei des Scopes, sonst die Standard-Datei. */

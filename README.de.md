@@ -59,8 +59,13 @@ npm-Paket `opencode-ai` installieren noch 1.x.
 - **Zurückspulen** – Dateien auf den Stand einer früheren Nachricht
   zurücksetzen und von dort weitermachen; mit einem Klick rückgängig oder
   bestätigt.
-- **Subagenten & Aufgaben** – Live-Karten für Subagenten (öffnen oder
-  stoppen) und die Aufgabenliste des Agenten als Checkliste.
+- **Änderungen** – alle Dateien, die ein Chat geändert hat, mit +/−; ein
+  Klick öffnet den Diff-Editor von VS Code (vor diesem Chat ↔ jetzt).
+- **Subagenten & Aufgaben** – Live-Karten für Subagenten mit echtem Status
+  (läuft, fertig, fehlgeschlagen, abgebrochen – auch nach einem Reload);
+  öffnen oder stoppen. Die Aufgabenliste des Agenten erscheint als
+  Checkliste; im Einstellungen-Menü (⚙ → _Aufgabenliste des Agenten_) ein-
+  und ausschaltbar.
 - **Skills** – alle Skills, die OpenCode kennt (auch `~/.claude/skills`),
   im `/`-Menü; eigene aus einer Vorlage anlegen oder vom Agenten schreiben
   lassen.

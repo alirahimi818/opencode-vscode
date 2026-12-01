@@ -208,6 +208,8 @@ interface Harness {
   formFetch: ReturnType<typeof vi.fn>;
   catalog: ReturnType<typeof vi.fn>;
   sessionMutate: ReturnType<typeof vi.fn>;
+  /** Jobs-API (`/api/experimental/job…`, Server 2.4.3): Liste + cancel. */
+  jobFetch: ReturnType<typeof vi.fn>;
   revertFetch: ReturnType<typeof vi.fn>;
   modelList: ReturnType<typeof vi.fn>;
   commandList: ReturnType<typeof vi.fn>;
@@ -308,9 +310,18 @@ function makeHarness(options: { includeWorkspace?: boolean } = {}): Harness {
   const sessionMutate = vi.fn(
     async (_url: string, _init?: RequestInit) => new Response(null, { status: 204 })
   );
+  const jobFetch = vi.fn(async (url: string, _init?: RequestInit) =>
+    /\/cancel$/.test(url)
+      ? new Response(null, { status: 204 })
+      : new Response(JSON.stringify({ data: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" }
+        })
+  );
   vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
     const url = String(input);
     const method = String(init?.method ?? "GET").toUpperCase();
+    if (/\/api\/experimental\/job/.test(url)) return jobFetch(url, init);
     if (/\/revert(\/|$)/.test(url)) return revertFetch(url, init);
     if ((method === "PATCH" || method === "DELETE") && /\/api\/session\/ses/.test(url)) {
       return sessionMutate(url, init);
@@ -418,6 +429,7 @@ function makeHarness(options: { includeWorkspace?: boolean } = {}): Harness {
     formFetch,
     catalog,
     sessionMutate,
+    jobFetch,
     revertFetch,
     modelList,
     commandList,
@@ -2672,7 +2684,182 @@ describe("ChatController: Subagenten", () => {
     wv.send({ type: "stopSubagent", sessionID: "ses_kind" });
     await settle();
     expect(h.actions.openEditorPanel).toHaveBeenCalledWith("ses_kind");
+    // Stoppen über die Jobs-API (Job-ID = Kind-Session), kein Interrupt nötig.
+    expect(h.jobFetch.mock.calls.map((c) => String(c[0]))).toContainEqual(
+      expect.stringMatching(/\/api\/experimental\/job\/ses_kind\/cancel$/)
+    );
+    expect(h.interrupt).not.toHaveBeenCalledWith({ sessionID: "ses_kind" }, expect.anything());
+
+    // Älterer Server ohne Jobs-Route → Rückfall auf Interrupt der Kind-Session.
+    h.jobFetch.mockResolvedValueOnce(new Response("Not Found", { status: 404 }));
+    wv.send({ type: "stopSubagent", sessionID: "ses_kind" });
+    await settle();
     expect(h.interrupt).toHaveBeenCalledWith({ sessionID: "ses_kind" }, expect.anything());
+  });
+});
+
+describe("ChatController: Subagent-Status, Änderungen, Aufgabenliste", () => {
+  const CHILD = "ses_kind";
+  const subagentHistory = [
+    {
+      id: "msg_a1",
+      time: { created: 1 },
+      type: "assistant",
+      agent: "build",
+      content: [
+        {
+          type: "tool",
+          id: "t1",
+          name: "subagent",
+          state: {
+            status: "completed",
+            input: { agent: "general", description: "zählen", prompt: "…" },
+            content: [],
+            metadata: { sessionID: CHILD }
+          }
+        }
+      ]
+    }
+  ];
+
+  it("Job-Events aktualisieren den Status aller Webviews", async () => {
+    const h = makeHarness();
+    const c = makeController(h);
+    const wv = makeWebview();
+    c.controller.registerWebview(wv.wv);
+    await connect(c);
+    h.queue.push({
+      id: "evt_j",
+      type: "experimental.job.updated",
+      data: {
+        info: {
+          kind: "subagent",
+          id: CHILD,
+          sessionID: "ses_a",
+          childSessionID: CHILD,
+          status: "cancelled",
+          time: { started: 1 }
+        }
+      }
+    } as unknown as V2Event);
+    await settle();
+    expect(wv.last("subagentStatus")).toEqual({
+      type: "subagentStatus",
+      statuses: { [CHILD]: "cancelled" }
+    });
+  });
+
+  it("nach dem Laden: laufend laut Jobs-API, sonst Session.outcome", async () => {
+    const h = makeHarness();
+    h.messages.mockResolvedValue(ok({ data: subagentHistory }));
+    const c = makeController(h);
+    const wv = makeWebview();
+    c.controller.registerWebview(wv.wv);
+    await connect(c);
+
+    // 1) Job läuft noch → running
+    h.jobFetch.mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify({
+            data: [{ kind: "subagent", id: CHILD, childSessionID: CHILD, status: "running" }]
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+    );
+    await c.controller.openSession("ses_a", wv.wv);
+    await settle();
+    expect(wv.last("subagentStatus")).toEqual({
+      type: "subagentStatus",
+      statuses: { [CHILD]: "running" }
+    });
+
+    // 2) nicht mehr in der Liste → outcome der Kind-Session (interrupted → cancelled)
+    h.jobFetch.mockImplementation(
+      async () =>
+        new Response(JSON.stringify({ data: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" }
+        })
+    );
+    const get = h.client.v2.session.get as ReturnType<typeof vi.fn>;
+    get.mockResolvedValue(ok({ data: { ...sessionInfo({ id: CHILD }), outcome: "interrupted" } }));
+    await c.controller.openSession("ses_a", wv.wv);
+    await settle();
+    expect(wv.last("subagentStatus")).toEqual({
+      type: "subagentStatus",
+      statuses: { [CHILD]: "cancelled" }
+    });
+  });
+
+  it("Änderungen: erste Nachricht als from, Liste ans Webview, Öffnen → openPatch", async () => {
+    const h = makeHarness();
+    h.messages.mockResolvedValue(
+      ok({ data: [{ id: "msg_first", type: "user", text: "hi", time: { created: 1 } }] })
+    );
+    const openPatch = vi.fn();
+    h.actions.openPatch = openPatch;
+    const diffCalls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      ((prev) => async (input: string, init?: RequestInit) => {
+        if (/\/diff(\?|$)/.test(String(input))) {
+          diffCalls.push(String(input));
+          return new Response(
+            JSON.stringify({
+              data: [
+                {
+                  file: "src/a.ts",
+                  status: "modified",
+                  additions: 1,
+                  deletions: 1,
+                  patch: "@@ -1,1 +1,1 @@\n-a\n+b\n"
+                }
+              ]
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        return prev(input, init);
+      })(globalThis.fetch as (input: string, init?: RequestInit) => Promise<Response>)
+    );
+    const c = makeController(h);
+    const wv = makeWebview();
+    c.controller.registerWebview(wv.wv);
+    await connect(c);
+    await c.controller.openSession("ses_a", wv.wv);
+    await settle();
+    wv.send({ type: "loadChanges" });
+    await settle();
+    expect(diffCalls[0]).toMatch(/\/api\/session\/ses_a\/diff\?from=msg_first$/);
+    expect(wv.last("sessionChanges")).toEqual({
+      type: "sessionChanges",
+      sessionID: "ses_a",
+      files: [{ file: "src/a.ts", status: "modified", additions: 1, deletions: 1 }]
+    });
+    wv.send({ type: "openChange", file: "src/a.ts" });
+    await settle();
+    expect(openPatch).toHaveBeenCalledWith(
+      "src/a.ts",
+      "@@ -1,1 +1,1 @@\n-a\n+b\n",
+      expect.objectContaining({ kind: "session" })
+    );
+  });
+
+  it("Aufgabenliste: Zustand im Snapshot, Umschalten über die Aktion", async () => {
+    const h = makeHarness();
+    const setTodoEnabled = vi.fn();
+    h.actions.setTodoEnabled = setTodoEnabled;
+    const c = makeController(h);
+    c.controller.setTodoEnabled(false);
+    const wv = makeWebview();
+    c.controller.registerWebview(wv.wv);
+    wv.send({ type: "ready" });
+    await settle();
+    expect(wv.last("features")).toEqual({ type: "features", todo: false });
+    wv.send({ type: "setTodo", enabled: true });
+    await settle();
+    expect(setTodoEnabled).toHaveBeenCalledWith(true);
   });
 });
 
@@ -2801,7 +2988,11 @@ describe("ChatController: Zurückspulen", () => {
     // Patch anzeigen
     wv.send({ type: "openRevertFile", file: "a.ts" });
     await settle();
-    expect(openPatch).toHaveBeenCalledWith("a.ts", "diff --git a/a.ts b/a.ts\n-x\n-y\n");
+    expect(openPatch).toHaveBeenCalledWith(
+      "a.ts",
+      "diff --git a/a.ts b/a.ts\n-x\n-y\n",
+      expect.objectContaining({ kind: "revert" })
+    );
     // Rückgängig → DELETE …/revert, Leiste weg
     wv.send({ type: "rewindUndo" });
     await settle();

@@ -19,9 +19,11 @@ import type {
   SessionScope,
   SessionSummary,
   SkillItem,
+  RevertFile,
   RevertView,
   SetupAction,
   SetupIssue,
+  SubagentStatus,
   SubagentResult,
   TodoItem,
   WebviewToExtension
@@ -182,6 +184,8 @@ export class ChatApp {
   private outsidePointer: ((e: MouseEvent) => void) | null = null;
   /** Subagent-Karten → zugehöriger Tool-Part (für Status-Updates). */
   private readonly subagentCards = new WeakMap<HTMLElement, ChatPart>();
+  /** Status der Subagenten (Kind-Session → Status) aus der Extension. */
+  private subagentStatus: Record<string, SubagentStatus> = {};
   /** Verwaltungs-Modal für Skills und MCP-Server. */
   private catalog: CatalogModal | null = null;
   private headerStatus!: HTMLElement;
@@ -203,6 +207,18 @@ export class ChatApp {
   /** Re-Positionierung des Modus-Menüs beim Resize (z. B. Sidebar-Ziehen). */
   private modeMenuResize: (() => void) | null = null;
   private sessionPanel!: HTMLElement;
+  /** Änderungs-Panel (Dateien, die dieser Chat geändert hat). */
+  private changesPanel!: HTMLElement;
+  /** Menüpunkt „Aufgabenliste“ (experimental.todo); undefined-Zustand = verborgen. */
+  private todoItem!: HTMLElement;
+  private todoEnabled: boolean | undefined;
+  private changesToggle!: HTMLElement;
+  private changes: {
+    sessionID: string;
+    files: RevertFile[];
+    loading: boolean;
+    error?: string;
+  } | null = null;
   private tabStrip!: HTMLElement;
   private sessionsToggle!: HTMLElement;
   private sessionSearch!: HTMLInputElement;
@@ -348,11 +364,16 @@ export class ChatApp {
     const editorBtn = iconButton("tab", t(this.locale, "openEditorTab"), () =>
       this.post({ type: "openInEditor" })
     );
+    this.changesToggle = iconButton("diff", t(this.locale, "changesTitle"), () =>
+      this.toggleChanges()
+    );
+    this.changesToggle.setAttribute("aria-expanded", "false");
     this.buildSettingsMenu();
     header.append(
       this.sessionsToggle,
       this.headerStatus,
       this.headerTitle,
+      this.changesToggle,
       newBtn,
       editorBtn,
       this.settingsWrap
@@ -400,6 +421,10 @@ export class ChatApp {
       this.sessionScopeBar.appendChild(b);
     }
     this.sessionPanel.append(this.sessionSearch, this.sessionScopeBar, this.sessionList);
+
+    this.changesPanel = el("section", "changes-panel");
+    this.changesPanel.hidden = true;
+    this.changesPanel.setAttribute("aria-label", t(this.locale, "changesTitle"));
 
     // Nachrichtenbereich
     const region = el("div", "message-region");
@@ -585,7 +610,15 @@ export class ChatApp {
     this.toastsEl = el("div", "toasts");
     this.toastsEl.setAttribute("role", "status");
 
-    app.append(header, this.tabStrip, this.sessionPanel, region, footer, this.toastsEl);
+    app.append(
+      header,
+      this.tabStrip,
+      this.sessionPanel,
+      this.changesPanel,
+      region,
+      footer,
+      this.toastsEl
+    );
     root.append(app);
   }
 
@@ -649,6 +682,10 @@ export class ChatApp {
       item("plug", t(this.locale, "tabMcp"), t(this.locale, "settingsMcpDesc"), () =>
         this.catalog?.open("mcp")
       ),
+      (this.todoItem = item("check", t(this.locale, "todoMenuLabel"), "", () => {
+        if (this.todoEnabled === undefined) return;
+        this.post({ type: "setTodo", enabled: !this.todoEnabled });
+      })),
       el("div", "settings-sep"),
       item(
         "refresh",
@@ -676,6 +713,7 @@ export class ChatApp {
       )
     );
     this.settingsWrap.append(this.settingsBtn, this.settingsMenu);
+    this.renderTodoItem();
   }
 
   /** Öffnet das Einstellungen-Menü; der Outside-Click-Listener läuft nur,
@@ -1413,6 +1451,111 @@ export class ChatApp {
     }
   }
 
+  /** Menüpunkt der Aufgabenliste: Zustand als Häkchen + Beschreibung. */
+  private renderTodoItem(): void {
+    const row = this.todoItem;
+    row.hidden = this.todoEnabled === undefined;
+    row.setAttribute("role", "menuitemcheckbox");
+    row.setAttribute("aria-checked", String(this.todoEnabled === true));
+    row.classList.toggle("off", this.todoEnabled === false);
+    const desc = t(this.locale, this.todoEnabled ? "todoMenuOn" : "todoMenuOff");
+    row.title = desc;
+    const d = row.querySelector(".settings-item-desc");
+    if (d) d.textContent = desc;
+  }
+
+  /** Änderungs-Panel auf-/zuklappen; beim Öffnen frisch laden. */
+  private toggleChanges(): void {
+    if (this.changesPanel.hidden) {
+      this.changesPanel.hidden = false;
+      this.changesToggle.setAttribute("aria-expanded", "true");
+      this.requestChanges();
+    } else {
+      this.changesPanel.hidden = true;
+      this.changesToggle.setAttribute("aria-expanded", "false");
+    }
+  }
+
+  /** Lädt die Änderungen des aktuellen Chats (nur bei offenem Panel). */
+  private requestChanges(): void {
+    if (this.changesPanel.hidden) return;
+    if (!this.state.activeSessionID) {
+      this.changes = { sessionID: "", files: [], loading: false };
+      this.renderChanges();
+      return;
+    }
+    // Sofort „lädt…“ zeigen (bisherige Liste bleibt sichtbar).
+    const sid = this.state.activeSessionID;
+    this.changes = {
+      sessionID: sid,
+      files: this.changes?.sessionID === sid ? this.changes.files : [],
+      loading: true
+    };
+    this.renderChanges();
+    this.post({ type: "loadChanges" });
+  }
+
+  private renderChanges(): void {
+    const panel = this.changesPanel;
+    panel.replaceChildren();
+    const L = this.locale;
+    const c = this.changes;
+    const head = el("div", "changes-head");
+    head.appendChild(el("span", "changes-title", t(L, "changesTitle")));
+    if (c && c.files.length > 0) {
+      const add = c.files.reduce((n, f) => n + f.additions, 0);
+      const del = c.files.reduce((n, f) => n + f.deletions, 0);
+      head.appendChild(
+        el("span", "changes-summary", t(L, "changesSummary", { files: c.files.length, add, del }))
+      );
+    }
+    if (this.state.activeSessionID) {
+      head.appendChild(
+        iconButton("refresh", t(L, "changesRefresh"), () => this.requestChanges(), "changes-btn")
+      );
+    }
+    head.appendChild(
+      iconButton("x", t(L, "changesClose"), () => this.toggleChanges(), "changes-btn")
+    );
+    panel.appendChild(head);
+    if (!this.state.activeSessionID) {
+      panel.appendChild(el("div", "changes-empty", t(L, "changesNoSession")));
+      return;
+    }
+    if (c?.error) panel.appendChild(el("div", "changes-error", c.error));
+    if (!c || (c.loading && c.files.length === 0)) {
+      panel.appendChild(el("div", "changes-empty", t(L, "changesLoading")));
+      return;
+    }
+    if (c.files.length === 0) {
+      panel.appendChild(el("div", "changes-empty", t(L, "changesEmpty")));
+      return;
+    }
+    const list = el("ul", "changes-list");
+    for (const f of c.files) {
+      const li = el("li", "changes-item");
+      const b = el("button", "changes-file " + f.status);
+      b.type = "button";
+      b.title = t(L, "changesOpen", { file: f.file });
+      const slash = Math.max(f.file.lastIndexOf("/"), f.file.lastIndexOf("\\"));
+      b.append(
+        el(
+          "span",
+          "changes-status",
+          f.status === "added" ? "A" : f.status === "deleted" ? "D" : "M"
+        ),
+        el("span", "changes-name", f.file.slice(slash + 1)),
+        el("span", "changes-dir", slash > 0 ? f.file.slice(0, slash) : ""),
+        el("span", "revert-add", "+" + f.additions),
+        el("span", "revert-del", "−" + f.deletions)
+      );
+      b.addEventListener("click", () => this.post({ type: "openChange", file: f.file }));
+      li.appendChild(b);
+      list.appendChild(li);
+    }
+    panel.appendChild(list);
+  }
+
   /** Schließt die Chat-Liste, z. B. nachdem ein Chat ausgewählt wurde. */
   private closeSessions(): void {
     this.sessionPanel.hidden = true;
@@ -1439,6 +1582,23 @@ export class ChatApp {
         this.state.setupIssue = raw.issue;
         this.renderBanner();
         break;
+      case "features":
+        this.todoEnabled = raw.todo;
+        this.renderTodoItem();
+        break;
+      case "sessionChanges":
+        this.changes = {
+          sessionID: raw.sessionID,
+          files: raw.files,
+          loading: raw.loading === true,
+          error: raw.error
+        };
+        this.renderChanges();
+        break;
+      case "subagentStatus":
+        this.subagentStatus = raw.statuses;
+        this.refreshSubagentCards();
+        break;
       case "sessionList":
         this.state.sessions = raw.sessions;
         this.state.activeSessionID = raw.activeID;
@@ -1456,6 +1616,11 @@ export class ChatApp {
         this.renderTabs();
         break;
       case "chatState":
+        if ((raw.sessionID || null) !== this.state.activeSessionID) {
+          this.changes = null;
+          this.state.activeSessionID = raw.sessionID === "" ? null : raw.sessionID;
+          this.requestChanges();
+        }
         this.state.activeSessionID = raw.sessionID === "" ? null : raw.sessionID;
         this.state.messages = raw.messages;
         this.state.busy = raw.busy;
@@ -1559,6 +1724,8 @@ export class ChatApp {
         break;
       case "busyChanged":
         if (raw.sessionID !== this.key()) break;
+        // Runde beendet → offenes Änderungs-Panel aktualisieren.
+        if (this.state.busy && !raw.busy) this.requestChanges();
         this.state.busy = raw.busy;
         this.renderAll();
         this.afterContentChange();
@@ -2484,19 +2651,17 @@ export class ChatApp {
     const sa = part.subagent;
     if (!sa) return;
     const result = sa.sessionID ? this.subagentResultFor(sa.sessionID) : undefined;
-    const state =
-      part.toolStatus === "failed"
-        ? "failed"
-        : result
-          ? result.state === "completed"
-            ? "done"
-            : "failed"
-          : "running";
+    // Vorrang: Tool-Fehler > Ergebnis-Nachricht > Server-Status (Jobs-API /
+    // outcome) > „läuft“ (noch nichts bekannt).
+    const job = sa.sessionID ? this.subagentStatus[sa.sessionID] : undefined;
+    const state = part.toolStatus === "failed" ? "failed" : subagentCardState(result?.state ?? job);
     card.className = "subagent-card " + state;
     card.dataset.child = sa.sessionID ?? "";
     const head = el("div", "subagent-head");
     head.appendChild(
-      state === "running" ? el("span", "spin") : icon(state === "done" ? "check" : "alert", 13)
+      state === "running"
+        ? el("span", "spin")
+        : icon(state === "done" ? "check" : state === "cancelled" ? "stop" : "alert", 13)
     );
     head.appendChild(el("span", "subagent-agent", sa.agent));
     head.appendChild(el("span", "subagent-desc", sa.description || t(L, "subagentLabel")));
@@ -2509,7 +2674,9 @@ export class ChatApp {
           ? "subagentRunning"
           : state === "done"
             ? "subagentDone"
-            : "subagentFailed"
+            : state === "cancelled"
+              ? "subagentCancelled"
+              : "subagentFailed"
       )
     );
     const actions = el("div", "subagent-actions");
@@ -2531,12 +2698,12 @@ export class ChatApp {
     card.replaceChildren(head, actions);
   }
 
-  /** Nach einem Subagent-Ergebnis die zugehörigen Karten aktualisieren. */
-  private refreshSubagentCards(childID: string): void {
+  /** Karten aktualisieren (ein Kind nach seinem Ergebnis, ohne ID alle). */
+  private refreshSubagentCards(childID?: string): void {
     for (const card of Array.from(
       this.messagesEl.querySelectorAll<HTMLElement>(".subagent-card")
     )) {
-      if (card.dataset.child !== childID) continue;
+      if (childID !== undefined && card.dataset.child !== childID) continue;
       const part = this.subagentCards.get(card);
       if (part) this.fillSubagentCard(card, part);
     }
@@ -2545,16 +2712,26 @@ export class ChatApp {
   /** Einklappbare Ergebnis-Karte eines Subagenten. */
   private buildSubagentResult(result: SubagentResult, text: string): HTMLElement {
     const L = this.locale;
-    const ok = result.state === "completed";
-    const det = el("details", "subagent-result " + (ok ? "done" : "failed"));
+    const state = subagentCardState(result.state);
+    const det = el("details", "subagent-result " + state);
     const summary = el("summary", "subagent-head");
-    summary.appendChild(icon(ok ? "check" : "alert", 13));
+    summary.appendChild(
+      icon(state === "done" ? "check" : state === "cancelled" ? "stop" : "alert", 13)
+    );
     summary.appendChild(el("span", "subagent-agent", result.agent ?? "subagent"));
     summary.appendChild(
       el(
         "span",
         "subagent-desc",
-        result.description || t(L, ok ? "subagentDone" : "subagentFailed")
+        result.description ||
+          t(
+            L,
+            state === "done"
+              ? "subagentDone"
+              : state === "cancelled"
+                ? "subagentCancelled"
+                : "subagentFailed"
+          )
       )
     );
     const open = el("button", "cm-btn ghost subagent-open", t(L, "subagentOpen"));
@@ -3250,4 +3427,18 @@ export class ChatApp {
       this.input.removeAttribute("dir");
     }
   }
+}
+
+/**
+ * Kartenzustand aus Ergebnis- bzw. Server-Status: completed → fertig,
+ * cancelled → abgebrochen, failed/error/sonstiges Ende → fehlgeschlagen,
+ * nichts bekannt (bzw. running) → läuft.
+ */
+function subagentCardState(
+  status: string | undefined
+): "running" | "done" | "failed" | "cancelled" {
+  if (status === undefined || status === "running") return "running";
+  if (status === "completed") return "done";
+  if (status === "cancelled") return "cancelled";
+  return "failed";
 }

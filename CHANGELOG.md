@@ -8,6 +8,24 @@ die Versionierung folgt [SemVer](https://semver.org/lang/de/).
 
 ### Hinzugefügt
 
+- **Änderungen eines Chats:** Neuer Kopfzeilen-Button öffnet ein Panel mit
+  allen Dateien, die der Chat geändert hat (Status, Ordner, +/−; über
+  `GET /api/session/{id}/diff?from=<erste Nachricht>`). Ein Klick öffnet den
+  Diff-Editor von VS Code: links der Stand vor dem Chat (aus dem
+  Voll-Kontext-Patch rekonstruiert), rechts die echte, editierbare Datei.
+  Das Panel lädt beim Öffnen, beim Chat-Wechsel und nach jeder Runde neu.
+  Auch die Dateien des Zurückspulens öffnen jetzt im Diff-Editor statt als
+  Patch-Text.
+- **Subagent-Status über die Jobs-API:** Die Karten zeigen den echten
+  Zustand – läuft, fertig, fehlgeschlagen oder **abgebrochen** – live über
+  `experimental.job.updated` und nach einem Reload über die Job-Liste bzw.
+  `outcome` der Kind-Session. Vorher blieb eine Karte ohne
+  Ergebnis-Nachricht dauerhaft auf „läuft“. „Stoppen“ bricht den Job über
+  `POST /api/experimental/job/{id}/cancel` ab (Rückfall: Interrupt).
+- **Aufgabenliste schaltbar:** Das Tool `todowrite` ist serverseitig
+  standardmäßig aus. Einstellungen-Menü → „Aufgabenliste des Agenten“
+  setzt `experimental.todo` in `opencode.json` (Projekt-Datei, wenn sie den
+  Wert festlegt, sonst global); der Server übernimmt es in wenigen Sekunden.
 - **Ersteinrichtung ohne Handarbeit:** Ohne explizite Server-Adresse
   startet die Extension den offiziellen OpenCode-Hintergrund-Dienst
   (`opencode service start`) und verbindet sich über die Service-Discovery.

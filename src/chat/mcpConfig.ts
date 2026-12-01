@@ -192,3 +192,24 @@ export function configCandidates(scope: "project" | "global", workspaceDir?: str
     path.join(workspaceDir, ".opencode", "opencode.jsonc")
   ];
 }
+
+// ---------------------------------------------------------------------------
+// Aufgabenliste des Agenten (`experimental.todo`)
+// ---------------------------------------------------------------------------
+//
+// Schaltet das Tool `todowrite` frei – laut Server-Schema „Off by default in
+// every build“ (2.4.3). Der Server lädt die Datei nach ~2–4 s selbst neu
+// (live verifiziert); die Projekt-Datei überschreibt die globale.
+
+/** Wert von `experimental.todo` in der Datei (undefined = nicht gesetzt). */
+export function todoFlag(text: string): boolean | undefined {
+  const experimental = parseRoot(text).experimental;
+  if (!isRecord(experimental)) return undefined;
+  return typeof experimental.todo === "boolean" ? experimental.todo : undefined;
+}
+
+/** Setzt `experimental.todo` (Kommentare/Formatierung bleiben erhalten). */
+export function setTodoFlag(text: string, enabled: boolean): string {
+  const base = text.trim().length === 0 ? EMPTY_CONFIG : text;
+  return edit(base, ["experimental", "todo"], enabled);
+}

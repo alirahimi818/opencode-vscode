@@ -907,6 +907,77 @@ export class SessionService {
     return toRevertView(info?.revert) ? info.revert : undefined;
   }
 
+  /**
+   * ID der ersten Nachricht der Session (`GET …/message?limit=1&order=asc`);
+   * undefined = leere Session.
+   */
+  async firstMessageID(sessionID: string): Promise<string | undefined> {
+    const res = await this.call((signal) =>
+      this.api.session.messages({ sessionID, limit: 1, order: "asc" }, { signal })
+    );
+    this.assertOk(res);
+    return unwrapMessagePage(res.data).messages[0]?.id;
+  }
+
+  /**
+   * Dateiänderungen der Session (`GET /api/session/{id}/diff?from=<msg_…>`,
+   * live verifiziert 2.4.3): `from` = erste Nachricht → alle Änderungen des
+   * Chats; ohne `from` nur die letzte Runde. Ohne `context` enthält jeder
+   * Patch die **ganze Datei** als Kontext (→ vorher/nachher rekonstruierbar,
+   * src/chat/patch.ts). Flacher Body `{ data: FileDiff.Info[] }`.
+   */
+  async sessionDiff(sessionID: string, fromMessageID?: string): Promise<SessionFileDiff[]> {
+    const query = fromMessageID ? `?from=${encodeURIComponent(fromMessageID)}` : "";
+    const res = await this.call((signal) =>
+      this.getJson(`/api/session/${encodeURIComponent(sessionID)}/diff${query}`, signal)
+    );
+    this.assertOk(res);
+    const body = payloadOf<unknown>(res.data);
+    const list = isRecord(body) && Array.isArray(body.data) ? body.data : body;
+    return Array.isArray(list) ? list.flatMap(toSessionFileDiff) : [];
+  }
+
+  /**
+   * Laufende Subagent-Jobs der Session (`GET /api/experimental/job?sessionID&kind=subagent`,
+   * live verifiziert 2.4.3): die Liste enthält **nur laufende** Jobs –
+   * abgeschlossene verschwinden. Job-ID = Kind-Session-ID.
+   */
+  async runningSubagents(sessionID: string): Promise<string[]> {
+    const path =
+      `/api/experimental/job?sessionID=${encodeURIComponent(sessionID)}&kind=subagent` +
+      `&status=running`;
+    const res = await this.call((signal) => this.getJson(path, signal));
+    this.assertOk(res);
+    const body = payloadOf<unknown>(res.data);
+    const list = isRecord(body) && Array.isArray(body.data) ? body.data : body;
+    if (!Array.isArray(list)) return [];
+    return list.flatMap((j) =>
+      isRecord(j) && j.status === "running" && typeof j.childSessionID === "string"
+        ? [j.childSessionID]
+        : []
+    );
+  }
+
+  /**
+   * Bricht einen Job ab (`POST /api/experimental/job/{id}/cancel` → 204,
+   * live verifiziert: Event `experimental.job.updated` mit `cancelled`,
+   * danach ein Subagent-Ergebnis mit `state: "cancelled"`).
+   */
+  async cancelJob(jobID: string): Promise<void> {
+    const path = `/api/experimental/job/${encodeURIComponent(jobID)}/cancel`;
+    const res = await this.call((signal) => this.request("POST", path, undefined, signal));
+    this.ensureNoError(res);
+  }
+
+  /** Ergebnis einer beendeten Session (`Session.Info.outcome`); undefined = läuft/unbekannt. */
+  async sessionOutcome(
+    sessionID: string
+  ): Promise<"succeeded" | "failed" | "interrupted" | undefined> {
+    const info = (await this.getSession(sessionID)) as unknown as { outcome?: unknown };
+    const o = info?.outcome;
+    return o === "succeeded" || o === "failed" || o === "interrupted" ? o : undefined;
+  }
+
   async setMcpConnected(
     name: string,
     connected: boolean,
@@ -918,6 +989,30 @@ export class SessionService {
     const res = await this.call((signal) => this.request("POST", path, undefined, signal));
     this.ensureNoError(res);
   }
+}
+
+/** Eine Dateiänderung der Session (`FileDiff.Info`) inkl. Patch. */
+export interface SessionFileDiff {
+  file: string;
+  status: "added" | "deleted" | "modified";
+  additions: number;
+  deletions: number;
+  patch: string;
+}
+
+function toSessionFileDiff(raw: unknown): SessionFileDiff[] {
+  if (!isRecord(raw) || typeof raw.file !== "string" || raw.file === "") return [];
+  const status =
+    raw.status === "added" || raw.status === "deleted" ? raw.status : ("modified" as const);
+  return [
+    {
+      file: raw.file,
+      status,
+      additions: typeof raw.additions === "number" ? raw.additions : 0,
+      deletions: typeof raw.deletions === "number" ? raw.deletions : 0,
+      patch: typeof raw.patch === "string" ? raw.patch : ""
+    }
+  ];
 }
 
 /** `Session.Revert` (Server) → RevertView; ohne messageID undefined. */

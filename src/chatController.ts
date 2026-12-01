@@ -40,6 +40,7 @@ import type { ChatSessionState } from "./chat/chatState";
 import { createChatSessionState, messagesOf, reduceChatEvent } from "./chat/chatState";
 import { messagesToViews } from "./chat/history";
 import { toPromptInput } from "./chat/context";
+import type { SubagentJobStatus } from "./chat/chatEvent";
 import {
   SessionService,
   isEmptySession,
@@ -50,6 +51,7 @@ import {
   type SessionApi
 } from "./chat/sessions";
 import { EventStreamService, type SseStream } from "./chat/stream";
+import type { SessionFileDiff } from "./chat/sessions";
 import { buildClient } from "./server/client";
 import { ChatServerError, classifyError } from "./server/errors";
 import { parseModelRef } from "./modelref";
@@ -109,11 +111,17 @@ export interface ChatControllerActions {
    */
   openCatalog?(what: CatalogTab, target?: WebviewLike): void | Promise<void>;
   /** Optional: einen Patch (unified diff) einer Datei anzeigen. */
-  openPatch?(file: string, patch: string): void | Promise<void>;
+  openPatch?(
+    file: string,
+    patch: string,
+    options?: { kind: "session" | "revert"; directory?: string }
+  ): void | Promise<void>;
   /** Optional: eine Aktion aus dem Verwaltungs-Modal ausführen. */
   catalogAction?(action: CatalogAction, target?: WebviewLike): void | Promise<void>;
   /** Optional: Server-Adresse manuell setzen (Eingabefeld der Extension). */
   setServerUrl?: () => void | Promise<void>;
+  /** Optional: Aufgabenliste (`experimental.todo`) in opencode.json schalten. */
+  setTodoEnabled?: (enabled: boolean) => void | Promise<void>;
   /** Optional: Aktion aus dem Einrichtungs-Banner (src/setup.ts). */
   setupAction?: (action: SetupAction) => void | Promise<void>;
 }
@@ -329,6 +337,15 @@ export class ChatController {
   private models: ModelChoice[] = [];
   /** Einrichtungs-Zustand (Ersteinrichtung, Dienst-Start, Provider). */
   private setupIssue: SetupIssue | null = null;
+  /**
+   * Status der Subagenten (Kind-Session-ID → Status) aus Jobs-API,
+   * `experimental.job.updated` und `Session.outcome`.
+   */
+  private readonly subagentStatus = new Map<string, SubagentJobStatus>();
+  /** Server-Funktionen aus der Konfiguration (undefined = unbekannt). */
+  private todoEnabled: boolean | undefined;
+  /** Zuletzt geladene Dateiänderungen pro Session (Änderungs-Panel). */
+  private readonly changes = new Map<string, SessionFileDiff[]>();
   private selectedModel: ModelRef | null = null;
   /**
    * Permission-Modus pro Session (Default "ask"). Extension-seitig,
@@ -773,6 +790,10 @@ export class ChatController {
     const sessionID = this.sessionOf(target);
     this.postTo(target, { type: "connection", status: this.status, detail: this.statusDetail });
     this.postTo(target, { type: "setupIssue", issue: this.setupIssue });
+    this.postTo(target, this.subagentStatusMessage());
+    if (this.todoEnabled !== undefined) {
+      this.postTo(target, { type: "features", todo: this.todoEnabled });
+    }
     this.postTo(target, this.sessionListMessage(sessionID));
     this.postTo(target, {
       type: "modelChanged",
@@ -1154,6 +1175,10 @@ export class ChatController {
       void this.loadHistory(ev.sessionID)
         .then(() => this.notifyWebviewsOf(ev.sessionID))
         .catch((err) => this.notifyError(err));
+      return;
+    }
+    if (ev.kind === "subagentJob") {
+      this.setSubagentStatus([[ev.childID, ev.status]]);
       return;
     }
     if (ev.kind === "compactionEnded") {
@@ -1592,6 +1617,7 @@ export class ChatController {
     } finally {
       this.loading.delete(sessionID);
     }
+    void this.refreshSubagentStatus(sessionID);
     const pending = this.pendingEvents.get(sessionID);
     if (pending) {
       this.pendingEvents.delete(sessionID);
@@ -1980,6 +2006,13 @@ export class ChatController {
     else if (this.setupIssue?.kind === "no-models") this.setSetupIssue(null);
   }
 
+  /** Meldet den Zustand der Aufgabenliste (`experimental.todo`) allen Webviews. */
+  setTodoEnabled(enabled: boolean): void {
+    if (this.todoEnabled === enabled) return;
+    this.todoEnabled = enabled;
+    this.broadcast({ type: "features", todo: enabled });
+  }
+
   /** Aktueller Einrichtungs-Zustand (null = in Ordnung). */
   getSetupIssue(): SetupIssue | null {
     return this.setupIssue;
@@ -2144,19 +2177,149 @@ export class ChatController {
   openRevertFile(file: string, target?: WebviewLike): void {
     const id = this.sessionOf(target);
     const patch = id ? revertPatchOf(this.reverts.get(id), file) : undefined;
-    if (patch) this.safeRun(() => this.actions.openPatch?.(file, patch));
+    if (patch) {
+      this.safeRun(() =>
+        this.actions.openPatch?.(file, patch, {
+          kind: "revert",
+          directory: id ? this.sessionDirectory(id) : undefined
+        })
+      );
+    }
   }
 
-  /** Bricht einen laufenden Subagenten (Kind-Session) ab. */
+  /**
+   * Lädt die Dateiänderungen des Chats im Webview (seit der ersten
+   * Nachricht) und schickt sie an genau dieses Webview.
+   */
+  async loadChanges(target: WebviewLike): Promise<void> {
+    const id = this.sessionOf(target);
+    const s = this.sessions;
+    const send = (files: SessionFileDiff[], extra: { loading?: boolean; error?: string } = {}) =>
+      this.postTo(target, {
+        type: "sessionChanges",
+        sessionID: id ?? "",
+        files: files.map(({ file, status, additions, deletions }) => ({
+          file,
+          status,
+          additions,
+          deletions
+        })),
+        ...extra
+      });
+    if (!id || !s) {
+      send([]);
+      return;
+    }
+    send(this.changes.get(id) ?? [], { loading: true });
+    try {
+      const from = await s.firstMessageID(id);
+      const diffs = from ? await s.sessionDiff(id, from) : [];
+      this.changes.set(id, diffs);
+      send(diffs);
+    } catch (err) {
+      this.logLine(`Änderungen laden fehlgeschlagen: ${describeCause(err)}`);
+      const e =
+        err instanceof ChatServerError
+          ? err
+          : classifyError(err, this.cfg?.baseUrl ?? "", this.locale);
+      send(this.changes.get(id) ?? [], { error: e.message });
+    }
+  }
+
+  /** Geänderte Datei im Diff-Editor öffnen (vorher ↔ jetzt). */
+  openChange(file: string, target: WebviewLike): void {
+    const id = this.sessionOf(target);
+    const diff = id ? this.changes.get(id)?.find((d) => d.file === file) : undefined;
+    if (!id || !diff) return;
+    this.safeRun(() =>
+      this.actions.openPatch?.(file, diff.patch, {
+        kind: "session",
+        directory: this.sessionDirectory(id)
+      })
+    );
+  }
+
+  /** Arbeitsverzeichnis einer Session (Location, sonst der Workspace). */
+  private sessionDirectory(sessionID: string): string | undefined {
+    const loc = this.sessionList.find((x) => x.id === sessionID)?.location;
+    return loc || this.getWorkspace?.()?.path;
+  }
+
+  /**
+   * Bricht einen laufenden Subagenten ab: über die Jobs-API (Job-ID =
+   * Kind-Session; der Server meldet danach `cancelled`), bei älteren
+   * Servern ohne Jobs-Route per Interrupt der Kind-Session.
+   */
   async stopSubagent(sessionID: string): Promise<void> {
     const s = this.sessions;
     if (!s) return;
+    try {
+      await s.cancelJob(sessionID);
+      this.logLine(`Subagent ${sessionID} abgebrochen (Job)`);
+      return;
+    } catch (err) {
+      this.logLine(`Job-Abbruch nicht möglich (${describeCause(err)}) – Interrupt`);
+    }
     try {
       await s.interrupt(sessionID);
       this.logLine(`Subagent ${sessionID} abgebrochen`);
     } catch (err) {
       this.notifyError(err);
     }
+  }
+
+  /** Übernimmt Subagent-Status und meldet die Änderungen allen Webviews. */
+  private setSubagentStatus(entries: Iterable<[string, SubagentJobStatus]>): void {
+    let changed = false;
+    for (const [id, status] of entries) {
+      if (this.subagentStatus.get(id) === status) continue;
+      this.subagentStatus.set(id, status);
+      changed = true;
+    }
+    if (changed) this.broadcast(this.subagentStatusMessage());
+  }
+
+  private subagentStatusMessage(): ExtensionToWebview {
+    return { type: "subagentStatus", statuses: Object.fromEntries(this.subagentStatus) };
+  }
+
+  /**
+   * Status der Subagenten einer Session nach dem Laden der Historie: Ohne
+   * Ergebnis-Nachricht wäre eine Karte sonst dauerhaft „läuft“ (z. B. nach
+   * Reload, Abbruch oder Fehler). Laufend = in der Jobs-Liste (die nur
+   * laufende Jobs enthält); sonst entscheidet `outcome` der Kind-Session.
+   */
+  private async refreshSubagentStatus(sessionID: string): Promise<void> {
+    const s = this.sessions;
+    const st = this.sessionStates.get(sessionID);
+    if (!s || !st) return;
+    const messages = messagesOf(st);
+    const finished = new Set(
+      messages.flatMap((m) => (m.subagentResult ? [m.subagentResult.childID] : []))
+    );
+    const open = messages
+      .flatMap((m) => m.parts ?? [])
+      .flatMap((p) => (p.subagent?.sessionID ? [p.subagent.sessionID] : []))
+      .filter((id) => !finished.has(id));
+    if (open.length === 0) return;
+    let running: Set<string>;
+    try {
+      running = new Set(await s.runningSubagents(sessionID));
+    } catch {
+      return; // ältere Server ohne Jobs-Route: Karten bleiben wie bisher
+    }
+    const updates: [string, SubagentJobStatus][] = [];
+    for (const id of open) {
+      if (running.has(id)) {
+        updates.push([id, "running"]);
+        continue;
+      }
+      const outcome = await s.sessionOutcome(id).catch(() => undefined);
+      if (outcome === "succeeded") updates.push([id, "completed"]);
+      else if (outcome === "interrupted") updates.push([id, "cancelled"]);
+      else if (outcome === "failed") updates.push([id, "failed"]);
+    }
+    this.setSubagentStatus(updates);
   }
 
   /** Schickt Daten an das Verwaltungs-Modal des Webviews (Default: Seitenleiste). */
@@ -2621,6 +2784,15 @@ export class ChatController {
         } catch (err) {
           this.notifyError(err);
         }
+        return;
+      case "loadChanges":
+        if (target) await this.loadChanges(target);
+        return;
+      case "setTodo":
+        this.safeRun(() => this.actions.setTodoEnabled?.(msg.enabled));
+        return;
+      case "openChange":
+        if (target) this.openChange(msg.file, target);
         return;
       case "openRevertFile":
         this.openRevertFile(msg.file, target);

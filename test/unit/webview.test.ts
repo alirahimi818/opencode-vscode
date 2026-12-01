@@ -201,13 +201,24 @@ it("Einstellungen-Menü: Zahnrad öffnet, Eintrag schickt die Nachricht", async 
   gear.click();
   const before = posts.length;
   const items = Array.from(menu.querySelectorAll<HTMLElement>(".settings-item"));
-  // Skills, Agenten, MCP-Server, dann die Server-Einträge.
-  expect(items.length).toBe(7);
-  items[3]!.click();
+  // Skills, Agenten, MCP-Server, Aufgabenliste, dann die Server-Einträge.
+  expect(items.length).toBe(8);
+  // Aufgabenliste bleibt verborgen, bis die Extension ihren Zustand meldet.
+  expect(items[3]!.hidden).toBe(true);
+  items[4]!.click();
   expect(menu.hidden).toBe(true);
   expect(posts.slice(before).some((p) => (p as { type?: string })?.type === "restartServer")).toBe(
     true
   );
+
+  // Zustand „aus“ → sichtbar, nicht angehakt; Klick schaltet ein.
+  window.dispatchEvent(new MessageEvent("message", { data: { type: "features", todo: false } }));
+  await new Promise((r) => setTimeout(r, 10));
+  expect(items[3]!.hidden).toBe(false);
+  expect(items[3]!.getAttribute("aria-checked")).toBe("false");
+  gear.click();
+  items[3]!.click();
+  expect(posts).toContainEqual({ type: "setTodo", enabled: true });
 });
 
 it("Modell-Pill: Menü mit Beschreibung, Häkchen und Denk-Stufen-Punkten", async () => {
@@ -1617,4 +1628,96 @@ it("Einrichtungs-Banner: fehlende CLI mit Aktionen, Klick schickt setupAction", 
   expect(b2?.textContent).toContain("No AI model available");
   (b2?.querySelector("button") as HTMLButtonElement).click();
   expect(posts).toContainEqual({ type: "setupAction", action: "login" });
+});
+
+it("Änderungs-Panel: lädt beim Öffnen, listet Dateien, Klick öffnet den Diff; Subagent abgebrochen", async () => {
+  vi.resetModules();
+  installVsCodeApi();
+  posts.length = 0;
+  document.body.innerHTML = '<div id="root"></div>';
+  document.documentElement.setAttribute("data-locale", "en");
+  await import("../../src/webview/webview");
+  const send = (data: unknown): void => {
+    window.dispatchEvent(new MessageEvent("message", { data }));
+  };
+  const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 10));
+  send({ type: "connection", status: "connected" });
+  send({
+    type: "chatState",
+    sessionID: "ses_1",
+    messages: [
+      {
+        id: "a1",
+        sessionID: "ses_1",
+        role: "assistant",
+        timestamp: 1,
+        text: "",
+        parts: [
+          {
+            kind: "tool",
+            id: "t1",
+            tool: "subagent",
+            toolStatus: "completed",
+            subagent: { agent: "general", description: "zählen", sessionID: "ses_kind" }
+          }
+        ]
+      }
+    ],
+    busy: false,
+    attachments: [],
+    permissions: [],
+    questions: [],
+    model: null,
+    models: [],
+    permissionMode: "ask"
+  });
+  await tick();
+
+  // Subagent ohne Ergebnis: zunächst „läuft“, nach Server-Status „abgebrochen“.
+  const card = (): HTMLElement | null => document.querySelector(".subagent-card");
+  expect(card()?.classList.contains("running")).toBe(true);
+  send({ type: "subagentStatus", statuses: { ses_kind: "cancelled" } });
+  await tick();
+  expect(card()?.classList.contains("cancelled")).toBe(true);
+  expect(card()?.textContent).toContain("stopped");
+  expect(card()?.querySelector("button.ghost")).toBeNull(); // kein Stopp-Button mehr
+
+  // Panel öffnen → loadChanges
+  const toggle = document.querySelector<HTMLButtonElement>(
+    'button[aria-label="Changes in this chat"]'
+  );
+  expect(toggle).not.toBeNull();
+  toggle!.click();
+  expect(posts).toContainEqual({ type: "loadChanges" });
+  const panel = document.querySelector<HTMLElement>(".changes-panel")!;
+  expect(panel.hidden).toBe(false);
+  expect(panel.textContent).toContain("Loading changes…");
+
+  send({
+    type: "sessionChanges",
+    sessionID: "ses_1",
+    files: [
+      { file: "src/a.ts", status: "modified", additions: 3, deletions: 1 },
+      { file: "neu.md", status: "added", additions: 5, deletions: 0 }
+    ]
+  });
+  await tick();
+  expect(panel.textContent).toContain("2 files · +8 −1");
+  const rows = Array.from(panel.querySelectorAll<HTMLButtonElement>(".changes-file"));
+  expect(rows.map((r) => r.querySelector(".changes-name")?.textContent)).toEqual([
+    "a.ts",
+    "neu.md"
+  ]);
+  expect(rows[0]!.querySelector(".changes-dir")?.textContent).toBe("src");
+  rows[0]!.click();
+  expect(posts).toContainEqual({ type: "openChange", file: "src/a.ts" });
+
+  // Runde endet (busy → idle) bei offenem Panel → erneut laden.
+  const before = posts.filter((p) => (p as { type?: string }).type === "loadChanges").length;
+  send({ type: "busyChanged", sessionID: "ses_1", busy: true });
+  send({ type: "busyChanged", sessionID: "ses_1", busy: false });
+  await tick();
+  expect(posts.filter((p) => (p as { type?: string }).type === "loadChanges").length).toBe(
+    before + 1
+  );
 });

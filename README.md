@@ -53,10 +53,14 @@ package `opencode-ai` still install 1.x.
   delete; filtered to the current project or all projects.
 - **Permissions & questions** – approve tool use once / always / never,
   or let _Auto_ approve file edits.
+- **Changes** – every file a chat has changed, with +/− counts; one click
+  opens VS Code's diff editor (before this chat ↔ now).
 - **Rewind** – roll files back to any earlier message and continue from
   there. Undo or confirm with one click.
-- **Subagents & tasks** – live cards for subagents (open or stop them) and
-  the agent's to-do list as a checklist.
+- **Subagents & tasks** – live cards for subagents with their real status
+  (running, finished, failed, stopped – also after a reload); open or stop
+  them. The agent's to-do list shows as a checklist; turn it on or off in the
+  settings menu (⚙ → _Agent task list_).
 - **Skills** – every skill OpenCode knows (including `~/.claude/skills`)
   sits in the `/` menu; create your own from a template or let the agent
   write it.

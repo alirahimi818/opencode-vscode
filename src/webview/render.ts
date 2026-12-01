@@ -97,6 +97,7 @@ export type IconName =
   | "plug"
   | "trash"
   | "undo"
+  | "diff"
   | "chevron-down";
 
 const ICON_PATHS: Record<IconName, string[]> = {
@@ -162,6 +163,13 @@ const ICON_PATHS: Record<IconName, string[]> = {
   trash: ["M3 6h18", "M8 6V4h8v2", "M19 6l-1 14H6L5 6", "M10 11v6", "M14 11v6"],
   // Stecker: MCP-Server.
   plug: ["M9 2v6", "M15 2v6", "M6 8h12v4a6 6 0 0 1-12 0z", "M12 18v4"],
+  // Zwei Kreise mit Pfeilen (Vergleich/Änderungen)
+  diff: [
+    "M18 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
+    "M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
+    "M13 6h3a2 2 0 0 1 2 2v7",
+    "M11 18H8a2 2 0 0 1-2-2V9"
+  ],
   "chevron-down": ["M6 9l6 6 6-6"]
 };
 

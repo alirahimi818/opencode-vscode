@@ -13,11 +13,18 @@ import * as path from "node:path";
 import { ConfigService, explicitServerUrl, type ServerConfig } from "./config";
 import { isCommandLine } from "./opencodeCli";
 import { SetupFlow } from "./setup";
+import { reconstructFromPatch } from "./chat/patch";
 import { normalizeWorkspacePath } from "./chat/paths";
 import { LocalTitleStore } from "./chat/sessions";
 import { resolveLocale, t, type Locale } from "./i18n";
 import { ChatController, type ChatControllerActions, type WebviewLike } from "./chatController";
-import { runCatalogAction, sendCatalog, type CatalogDeps } from "./catalogUi";
+import {
+  readTodoSetting,
+  runCatalogAction,
+  sendCatalog,
+  writeTodoSetting,
+  type CatalogDeps
+} from "./catalogUi";
 import type { CatalogAction, CatalogTab, SetupAction, SetupIssue } from "./protocol";
 import { DiagnosticLog } from "./diagnostics";
 import { buildAuthHeader, buildClient } from "./server/client";
@@ -86,7 +93,8 @@ export function activate(context: vscode.ExtensionContext): void {
       open: (what, target) => sendCatalog(catalogDeps(), what, target),
       action: (a, t) => runCatalogAction(catalogDeps(), a, t)
     },
-    (a) => setup.runAction(a)
+    (a) => setup.runAction(a),
+    (enabled) => setTodoCommand(enabled)
   );
 
   /** Abhängigkeiten des Verwaltungs-Modals (Skills / MCP, src/catalogUi.ts). */
@@ -109,6 +117,10 @@ export function activate(context: vscode.ExtensionContext): void {
   }
   // Privates tmp-Verzeichnis der Anhänge beim Deaktivieren entfernen.
   context.subscriptions.push({ dispose: () => removeAttachmentDir() });
+
+  context.subscriptions.push(
+    vscode.workspace.registerTextDocumentContentProvider(DIFF_SCHEME, diffDocuments)
+  );
 
   const statusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
   context.subscriptions.push(statusItem);
@@ -234,6 +246,7 @@ export function activate(context: vscode.ExtensionContext): void {
       lastBusy = busy;
       if (status === "connected") {
         autoStartTried = false;
+        if (previous !== "connected") void refreshTodoSetting();
         // Verbunden: Einrichtungs-Hinweise (außer "kein Modell") sind erledigt.
         const issue = controller.getSetupIssue();
         if (issue && issue.kind !== "no-models") controller.setSetupIssue(null);
@@ -552,6 +565,41 @@ export function activate(context: vscode.ExtensionContext): void {
     const setting = vscode.workspace.getConfiguration("opencodeChat").get<string>("password", "");
     if (setting !== "" && setting !== pw) {
       void vscode.window.showWarningMessage(t(locale, "passwordSettingShadows"));
+    }
+  };
+
+  /** Workspace-Ordner (wie getWorkspace), für Projekt-Konfigurationen. */
+  const workspaceFolder = (): string | undefined => {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    return folder ? normalizeWorkspacePath(folder.uri.fsPath) : undefined;
+  };
+
+  /** Zustand der Aufgabenliste aus opencode.json lesen und melden. */
+  const refreshTodoSetting = async (): Promise<void> => {
+    try {
+      controller.setTodoEnabled((await readTodoSetting(workspaceFolder())).enabled);
+    } catch (err) {
+      diag.log(`experimental.todo nicht lesbar: ${err instanceof Error ? err.message : err}`);
+    }
+  };
+
+  /**
+   * Aufgabenliste (`experimental.todo`, Tool `todowrite`) umschalten: schreibt
+   * in die Datei, die den Wert festlegt, sonst in die globale Konfiguration.
+   * Der Server lädt sie nach wenigen Sekunden selbst neu.
+   */
+  const setTodoCommand = async (enabled: boolean): Promise<void> => {
+    try {
+      const res = await writeTodoSetting(workspaceFolder(), enabled);
+      controller.setTodoEnabled(res.enabled);
+      serverLog.appendLine(`[Konfiguration] experimental.todo = ${enabled} (${res.file})`);
+      void vscode.window.showInformationMessage(
+        t(locale, enabled ? "todoEnabledInfo" : "todoDisabledInfo", { file: res.file })
+      );
+    } catch (err) {
+      void vscode.window.showErrorMessage(
+        t(locale, "todoWriteError", { message: err instanceof Error ? err.message : String(err) })
+      );
     }
   };
 
@@ -1166,7 +1214,8 @@ function createActions(
     open: (what: CatalogTab, target?: WebviewLike) => Promise<void>;
     action: (action: CatalogAction, target?: WebviewLike) => Promise<void>;
   },
-  setupAction?: (action: SetupAction) => void | Promise<void>
+  setupAction?: (action: SetupAction) => void | Promise<void>,
+  setTodoEnabled?: (enabled: boolean) => void | Promise<void>
 ): ChatControllerActions {
   return {
     copyText: async (text) => {
@@ -1175,12 +1224,30 @@ function createActions(
     insertAtCursor: (text, language) => insertAtCursor(text, language),
     openCodeFile: (code, language) => openCodeFile(code, language),
     // Patch einer beim Zurückspulen wiederhergestellten Datei (farbiges Diff).
-    openPatch: async (file, patch) => {
-      const doc = await vscode.workspace.openTextDocument({
-        content: `# ${file}\n${patch}`,
-        language: "diff"
+    openPatch: async (file, patch, options) => {
+      // Voll-Kontext-Patch (Server-Default) → echter Diff-Editor; sonst
+      // (kurzer Kontext, abgeschnitten) der Patch als Text.
+      const files = reconstructFromPatch(patch);
+      if (!files) {
+        const doc = await vscode.workspace.openTextDocument({
+          content: `# ${file}\n${patch}`,
+          language: "diff"
+        });
+        await vscode.window.showTextDocument(doc, { preview: true });
+        return;
+      }
+      const left = diffDocuments.put(file, "before", files.before);
+      // Änderungen des Chats: rechts die echte Datei (editierbar), solange
+      // es sie gibt; sonst (gelöscht, anderer Rechner) der Stand aus dem Patch.
+      const abs = options?.directory ? path.resolve(options.directory, file) : undefined;
+      const right =
+        options?.kind === "session" && abs && existsSync(abs)
+          ? vscode.Uri.file(abs)
+          : diffDocuments.put(file, "after", files.after);
+      const title = t(locale, options?.kind === "revert" ? "diffTitleRevert" : "diffTitleSession", {
+        file: path.basename(file)
       });
-      await vscode.window.showTextDocument(doc, { preview: true });
+      await vscode.commands.executeCommand("vscode.diff", left, right, title, { preview: true });
     },
     attachActiveFile: () => attachActiveFile(),
     attachSelection: () => attachSelectionAction(),
@@ -1193,9 +1260,43 @@ function createActions(
     confirmBypassMode: () => confirmBypassMode(locale, globalState),
     openCatalog: catalog?.open,
     catalogAction: catalog?.action,
-    setupAction
+    setupAction,
+    setTodoEnabled
   };
 }
+
+// ---------------------------------------------------------------------------
+// Diff-Editor: Datei-Stände aus Server-Patches (nur im Speicher)
+// ---------------------------------------------------------------------------
+
+const DIFF_SCHEME = "opencodechat-diff";
+
+/**
+ * Liefert rekonstruierte Datei-Stände für `vscode.diff`. Der Dateiname
+ * bleibt am Ende des URI-Pfads, damit VS Code die Sprache erkennt; ältere
+ * Einträge werden verworfen (begrenzter Speicher).
+ */
+class DiffDocuments implements vscode.TextDocumentContentProvider {
+  private readonly docs = new Map<string, string>();
+  private counter = 0;
+
+  put(file: string, side: "before" | "after", content: string): vscode.Uri {
+    const key = `/${side}/${++this.counter}/${file.replace(/\\/g, "/").replace(/^\/+/, "")}`;
+    this.docs.set(key, content);
+    while (this.docs.size > 40) {
+      const oldest = this.docs.keys().next().value;
+      if (oldest === undefined) break;
+      this.docs.delete(oldest);
+    }
+    return vscode.Uri.from({ scheme: DIFF_SCHEME, path: key });
+  }
+
+  provideTextDocumentContent(uri: vscode.Uri): string {
+    return this.docs.get(uri.path) ?? "";
+  }
+}
+
+const diffDocuments = new DiffDocuments();
 
 const BYPASS_CONFIRMED_KEY = "opencodeChat.bypassConfirmed";
 

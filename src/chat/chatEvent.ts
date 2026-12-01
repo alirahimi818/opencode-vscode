@@ -7,7 +7,7 @@
  */
 import type { LlmToolContent, V2Event } from "@opencode-ai/sdk/v2/types";
 import { childSessionOf } from "./agentParts";
-import type { PermissionReply, QuestionInfo, QuestionOption } from "../protocol";
+import type { PermissionReply, QuestionInfo, QuestionOption, SubagentStatus } from "../protocol";
 import type { ModelRefLite } from "../modelref";
 import type { MessageFile } from "./chatState";
 import { t, type Locale } from "../i18n";
@@ -199,7 +199,16 @@ export type ChatEvent =
   | { kind: "permissionReplied"; sessionID: string; requestID: string; reply: PermissionReply }
   | { kind: "questionAsked"; sessionID: string; requestID: string; questions: QuestionInfo[] }
   | { kind: "questionResolved"; sessionID: string; requestID: string }
-  | { kind: "compactionEnded"; sessionID: string; timestamp: number };
+  | { kind: "compactionEnded"; sessionID: string; timestamp: number }
+  /**
+   * Status eines Subagenten (Event `experimental.job.updated`, kind
+   * "subagent", live verifiziert 2.4.3): Job-ID = Kind-Session-ID,
+   * `sessionID` = Eltern-Session.
+   */
+  | { kind: "subagentJob"; sessionID: string; childID: string; status: SubagentJobStatus };
+
+/** Job-Status eines Subagenten (Server: running | completed | error | cancelled). */
+export type SubagentJobStatus = SubagentStatus;
 
 function isRecord(x: unknown): x is Record<string, unknown> {
   return typeof x === "object" && x !== null;
@@ -465,6 +474,23 @@ export function toChatEvent(ev: V2Event, locale: Locale = "de"): ChatEvent | nul
     case "session.deleted": {
       const meta = toSessionMetaEvent(ev, ev.type === "session.deleted");
       return meta ? { kind: "sessionMeta", meta } : null;
+    }
+    case "experimental.job.updated": {
+      const info = data && isRecord(data.info) ? data.info : undefined;
+      if (!info || info.kind !== "subagent" || !isStr(info.sessionID)) return null;
+      const childID = isStr(info.childSessionID) ? info.childSessionID : info.id;
+      if (!isStr(childID)) return null;
+      const status =
+        info.status === "running"
+          ? "running"
+          : info.status === "completed"
+            ? "completed"
+            : info.status === "cancelled"
+              ? "cancelled"
+              : info.status === "error"
+                ? "failed"
+                : null;
+      return status ? { kind: "subagentJob", sessionID: info.sessionID, childID, status } : null;
     }
     case "session.renamed": {
       if (!data || !isStr(data.sessionID) || !isStr(data.title)) return null;
