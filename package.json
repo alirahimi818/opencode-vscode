@@ -1,8 +1,8 @@
 {
   "name": "vscode-opencode-chat",
-  "displayName": "OpenCode Local Chat",
+  "displayName": "OpenCode Chat for VS Code",
   "icon": "media/icon.png",
-  "description": "Chat interface for a local OpenCode server (opencode serve) with streaming, sessions, context attachments and permission approval.",
+  "description": "AI coding agent chat for OpenCode in VS Code: streaming answers, subagents and background tasks, MCP tools, skills, diffs, rewind and permission control. Sets OpenCode up for you on Windows, WSL, Linux and macOS.",
   "version": "1.2.0",
   "publisher": "twos",
   "license": "MIT",
@@ -20,8 +20,24 @@
   ],
   "keywords": [
     "opencode",
+    "ai",
+    "ai agent",
+    "coding agent",
+    "coding assistant",
     "chat",
-    "ai"
+    "agent",
+    "subagents",
+    "mcp",
+    "llm",
+    "local llm",
+    "claude",
+    "gpt",
+    "ollama",
+    "litellm",
+    "copilot alternative",
+    "code review",
+    "refactor",
+    "wsl"
   ],
   "main": "./dist/extension.js",
   "activationEvents": [
