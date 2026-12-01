@@ -1,7 +1,7 @@
 /**
- * Verwaltungs-Modal im Webview: Skills, Agenten und MCP-Server – statt der QuickPick-Dialoge
- * im VS-Code-Fenster. Hält nur Anzeige-Zustand; Daten kommen als `catalog`-Nachricht,
- * Aktionen gehen als `catalogAction` (bzw. `attachSkill`) an die Extension.
+ * Management modal in the webview: skills, agents and MCP servers – instead of QuickPick dialogs in the
+ * VS Code window. Holds only view state; data arrives as a `catalog` message, actions go to the
+ * extension as `catalogAction` (or `attachSkill`).
  */
 import type {
   AgentView,
@@ -18,7 +18,7 @@ import { el, icon, iconButton } from "./render";
 type Tab = CatalogTab;
 type Post = (msg: WebviewToExtension) => void;
 
-/** Gleiche Regeln wie src/chat/skillTemplate.ts bzw. mcpConfig.ts (dort mit node:path). */
+/** Same rules as src/chat/skillTemplate.ts / mcpConfig.ts (which use node:path). */
 const SKILL_NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const MCP_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
@@ -42,11 +42,11 @@ export class CatalogModal {
   private readonly banner: HTMLElement;
   private readonly body: HTMLElement;
   private tab: Tab = "skills";
-  /** Letzter Datenstand je Tab (null = lädt). */
+  /** Latest data per tab (null = loading). */
   private data: Record<Tab, CatalogData | null> = { skills: null, mcp: null, agents: null };
   private query = "";
   private formOpen = false;
-  /** MCP-Server, dessen Entfernen gerade bestätigt werden muss. */
+  /** MCP server whose removal is awaiting confirmation. */
   private confirmRemove: string | null = null;
   private returnFocus: HTMLElement | null = null;
 
@@ -104,7 +104,7 @@ export class CatalogModal {
     return !this.overlay.hidden;
   }
 
-  /** Öffnet das Modal (bzw. wechselt den Tab) und fordert frische Daten an. */
+  /** Opens the modal (or switches tab) and requests fresh data. */
   open(tab: Tab): void {
     if (!this.isOpen) {
       this.returnFocus =
@@ -146,7 +146,7 @@ export class CatalogModal {
     }
     const data = this.data[this.tab];
     this.renderBanner(data);
-    // Fokus im Formular behalten, wenn die Daten (z. B. Status) neu kommen.
+    // Keep form focus when data (e.g. status) is refreshed.
     const focusedName = document.activeElement?.getAttribute("data-cm") ?? null;
     this.body.replaceChildren(
       this.tab === "skills"
@@ -308,7 +308,7 @@ export class CatalogModal {
         mode
       });
       this.formOpen = false;
-      // Der Agent-Prompt landet im Eingabefeld – Modal dafür schließen.
+      // The agent prompt goes into the composer – close the modal for it.
       if (mode === "agent") this.close();
       else this.render();
     };
@@ -399,7 +399,7 @@ export class CatalogModal {
       );
     }
     if (a.mode !== "primary") {
-      // Subagent gezielt ansprechen: @-Chip an der nächsten Nachricht.
+      // Address a subagent directly: @ chip on the next message.
       actions.appendChild(
         button("@ " + t(L, "agentMention"), () => {
           this.post({ type: "attachAgent", name: a.id });

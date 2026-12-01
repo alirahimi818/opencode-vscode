@@ -6,7 +6,7 @@ function ev(type: string, data: unknown): V2Event {
   return { id: "evt_1", type, data } as unknown as V2Event;
 }
 
-/** Event mit Top-Level-Feld `created` (wie der echte Server es sendet). */
+/** Event with a top-level `created` field (as the real server sends it). */
 function evAt(type: string, data: unknown, created: number): V2Event {
   return { id: "evt_1", type, created, data } as unknown as V2Event;
 }
@@ -14,13 +14,13 @@ function evAt(type: string, data: unknown, created: number): V2Event {
 const SESSION_INFO = {
   id: "ses_1",
   slug: "abc",
-  title: "Mein Chat",
+  title: "My chat",
   time: { created: 100, updated: 200 },
   directory: "/home/ali/dev"
 };
 
-describe("toChatEvent: Unbekannte und ungültige Events", () => {
-  it("liefert null fuer nicht gemappte Event-Typen", () => {
+describe("toChatEvent: unknown and invalid events", () => {
+  it("returns null for unmapped event types", () => {
     expect(toChatEvent(ev("file.edited", { path: "/x" }))).toBeNull();
     expect(toChatEvent(ev("pty.created", { ptyID: "pty_1" }))).toBeNull();
     expect(toChatEvent(ev("server.connected", {}))).toBeNull();
@@ -30,13 +30,13 @@ describe("toChatEvent: Unbekannte und ungültige Events", () => {
     expect(toChatEvent(ev("project.updated", { id: "p1" }))).toBeNull();
   });
 
-  it("liefert null bei fehlendem oder nicht-objekthaftem Event", () => {
+  it("returns null for a missing or non-object event", () => {
     expect(toChatEvent(null as unknown as V2Event)).toBeNull();
     expect(toChatEvent(42 as unknown as V2Event)).toBeNull();
     expect(toChatEvent({} as unknown as V2Event)).toBeNull();
   });
 
-  it("liefert null bei fehlenden Pflichtfeldern in data", () => {
+  it("returns null for missing required fields in data", () => {
     expect(toChatEvent(ev("session.text.delta", { sessionID: "s" }))).toBeNull();
     expect(toChatEvent(ev("session.idle", {}))).toBeNull();
     expect(toChatEvent(ev("session.text.delta", {}))).toBeNull();
@@ -46,14 +46,14 @@ describe("toChatEvent: Unbekannte und ungültige Events", () => {
   });
 });
 
-describe("toChatEvent: Session-Metadaten", () => {
-  it("mappt session.created zu sessionMeta (deleted=false)", () => {
+describe("toChatEvent: session metadata", () => {
+  it("maps session.created to sessionMeta (deleted=false)", () => {
     const r = toChatEvent(ev("session.created", { sessionID: "ses_1", info: SESSION_INFO }));
     expect(r).toEqual({
       kind: "sessionMeta",
       meta: {
         sessionID: "ses_1",
-        title: "Mein Chat",
+        title: "My chat",
         updatedAt: 200,
         model: undefined,
         deleted: false
@@ -61,7 +61,7 @@ describe("toChatEvent: Session-Metadaten", () => {
     });
   });
 
-  it("mappt session.created im flachen durable-Format (Live-Shape 2.3.0)", () => {
+  it("maps session.created in the flat durable format (live shape 2.3.0)", () => {
     const r = toChatEvent(
       ev("session.created", {
         sessionID: "ses_1",
@@ -84,7 +84,7 @@ describe("toChatEvent: Session-Metadaten", () => {
     });
   });
 
-  it("mappt session.deleted im flachen Format (nur sessionID)", () => {
+  it("maps session.deleted in the flat format (sessionID only)", () => {
     const r = toChatEvent(ev("session.deleted", { sessionID: "ses_1" }));
     expect(r).toEqual({
       kind: "sessionMeta",
@@ -98,7 +98,7 @@ describe("toChatEvent: Session-Metadaten", () => {
     });
   });
 
-  it("mappt session.deleted mit deleted=true und Modell-Referenz", () => {
+  it("maps session.deleted with deleted=true and model reference", () => {
     const info = {
       ...SESSION_INFO,
       model: { id: "gpt-x", providerID: "openai", variant: "high" }
@@ -110,8 +110,8 @@ describe("toChatEvent: Session-Metadaten", () => {
     });
   });
 
-  it("toleriert kaputtes info-Objekt (Fallback auf flache Form)", () => {
-    // info ist kein Objekt -> die flache Form wird genutzt (sessionID genügt).
+  it("tolerates a broken info object (falls back to the flat form)", () => {
+    // info is not an object -> the flat form is used (sessionID suffices).
     const r = toChatEvent(ev("session.updated", { sessionID: "ses_1", info: 42 }));
     expect(r).toEqual({
       kind: "sessionMeta",
@@ -125,19 +125,17 @@ describe("toChatEvent: Session-Metadaten", () => {
     });
   });
 
-  it("liefert null bei fehlender sessionID", () => {
+  it("returns null when sessionID is missing", () => {
     expect(toChatEvent(ev("session.updated", { info: SESSION_INFO }))).toBeNull();
   });
 
-  it("mappt session.renamed (Top-Level-created als updatedAt)", () => {
-    const r = toChatEvent(
-      evAt("session.renamed", { sessionID: "ses_1", title: "Neuer Titel" }, 999)
-    );
+  it("maps session.renamed (top-level created as updatedAt)", () => {
+    const r = toChatEvent(evAt("session.renamed", { sessionID: "ses_1", title: "New title" }, 999));
     expect(r).toEqual({
       kind: "sessionMeta",
       meta: {
         sessionID: "ses_1",
-        title: "Neuer Titel",
+        title: "New title",
         updatedAt: 999,
         model: undefined,
         deleted: false
@@ -147,8 +145,8 @@ describe("toChatEvent: Session-Metadaten", () => {
   });
 });
 
-describe("toChatEvent: Agent-Wechsel", () => {
-  it("mappt den Server-Namen session.agent.switched", () => {
+describe("toChatEvent: agent switch", () => {
+  it("maps the server name session.agent.switched", () => {
     const r = toChatEvent(
       ev("session.agent.switched", {
         timestamp: 123,
@@ -160,53 +158,53 @@ describe("toChatEvent: Agent-Wechsel", () => {
     expect(r).toEqual({ kind: "agentSwitched", sessionID: "ses_1", agent: "plan" });
   });
 
-  it("mappt den SDK-Namen session.next.agent.switched (Fallback)", () => {
+  it("maps the SDK name session.next.agent.switched (fallback)", () => {
     const r = toChatEvent(
       ev("session.next.agent.switched", { sessionID: "ses_1", agent: "build" })
     );
     expect(r).toEqual({ kind: "agentSwitched", sessionID: "ses_1", agent: "build" });
   });
 
-  it("liefert null bei fehlenden Pflichtfeldern", () => {
+  it("returns null for missing required fields", () => {
     expect(toChatEvent(ev("session.agent.switched", { agent: "plan" }))).toBeNull();
     expect(toChatEvent(ev("session.agent.switched", { sessionID: "ses_1" }))).toBeNull();
     expect(toChatEvent(ev("session.agent.switched", {}))).toBeNull();
   });
 });
 
-describe("toChatEvent: Katalog-Benachrichtigungen (agent/model/command.updated)", () => {
-  // Der Server sendet diese Events mit leerem `data` und nur dem Location
-  // (beobachtet am Live-Server 2.3.x); die Payload ist für den Re-Fetch
-  // irrelevant, daher wird sie nicht validiert.
-  it("mappt agent.updated auf catalogChanged (agents)", () => {
+describe("toChatEvent: catalog notifications (agent/model/command.updated)", () => {
+  // The server sends these events with empty `data` and only the location
+  // (observed on live server 2.3.x); the payload is irrelevant for the
+  // re-fetch, so it is not validated.
+  it("maps agent.updated to catalogChanged (agents)", () => {
     const r = toChatEvent(ev("agent.updated", {}));
     expect(r).toEqual({ kind: "catalogChanged", what: "agents" });
   });
 
-  it("mappt model.updated auf catalogChanged (models)", () => {
+  it("maps model.updated to catalogChanged (models)", () => {
     const r = toChatEvent(ev("model.updated", {}));
     expect(r).toEqual({ kind: "catalogChanged", what: "models" });
   });
 
-  it("mappt command.updated auf catalogChanged (commands)", () => {
+  it("maps command.updated to catalogChanged (commands)", () => {
     const r = toChatEvent(ev("command.updated", {}));
     expect(r).toEqual({ kind: "catalogChanged", what: "commands" });
   });
 
-  it("skill.updated → Skill-Katalog neu laden", () => {
+  it("skill.updated → reload skill catalog", () => {
     expect(toChatEvent(ev("skill.updated", {}))).toEqual({
       kind: "catalogChanged",
       what: "skills"
     });
   });
 
-  it("ignoriert andere *-updated-Events (z. B. provider.updated) weiterhin", () => {
+  it("still ignores other *-updated events (e.g. provider.updated)", () => {
     expect(toChatEvent(ev("provider.updated", {}))).toBeNull();
   });
 });
 
-describe("toChatEvent: Busy-Status", () => {
-  it("mappt busy, idle und retry", () => {
+describe("toChatEvent: busy status", () => {
+  it("maps busy, idle and retry", () => {
     expect(
       toChatEvent(ev("session.status", { sessionID: "ses_1", status: { type: "busy" } }))
     ).toEqual({
@@ -235,13 +233,13 @@ describe("toChatEvent: Busy-Status", () => {
     });
   });
 
-  it("liefert null bei unbekanntem Status-Typ", () => {
+  it("returns null for an unknown status type", () => {
     expect(
       toChatEvent(ev("session.status", { sessionID: "ses_1", status: { type: "weird" } }))
     ).toBeNull();
   });
 
-  it("mappt session.idle und Execution-Ende zu idle", () => {
+  it("maps session.idle and execution end to idle", () => {
     expect(toChatEvent(ev("session.idle", { sessionID: "ses_1" }))).toEqual({
       kind: "idle",
       sessionID: "ses_1"
@@ -256,7 +254,7 @@ describe("toChatEvent: Busy-Status", () => {
     expect(toChatEvent(ev("session.execution.succeeded", {}))).toBeNull();
   });
 
-  it("mappt session.execution.started zu busy", () => {
+  it("maps session.execution.started to busy", () => {
     expect(toChatEvent(ev("session.execution.started", { sessionID: "ses_1" }))).toEqual({
       kind: "busyStatus",
       sessionID: "ses_1",
@@ -266,20 +264,20 @@ describe("toChatEvent: Busy-Status", () => {
   });
 });
 
-describe("toChatEvent: Kompaktierung", () => {
-  it("mappt session.next.compaction.ended zu compactionEnded", () => {
+describe("toChatEvent: compaction", () => {
+  it("maps session.next.compaction.ended to compactionEnded", () => {
     expect(
       toChatEvent(ev("session.next.compaction.ended", { sessionID: "ses_1", timestamp: 42 }))
     ).toEqual({ kind: "compactionEnded", sessionID: "ses_1", timestamp: 42 });
   });
 
-  it("liefert null ohne sessionID", () => {
+  it("returns null without sessionID", () => {
     expect(toChatEvent(ev("session.next.compaction.ended", { timestamp: 42 }))).toBeNull();
   });
 });
 
-describe("toChatEvent: Fehler", () => {
-  it("mappt Legacy-Fehler {name, data:{message}}", () => {
+describe("toChatEvent: errors", () => {
+  it("maps legacy errors {name, data:{message}}", () => {
     const r = toChatEvent(
       ev("session.error", {
         sessionID: "ses_1",
@@ -295,7 +293,7 @@ describe("toChatEvent: Fehler", () => {
     });
   });
 
-  it("mappt strukturierte Fehler {type, message, retryAfterMs}", () => {
+  it("maps structured errors {type, message, retryAfterMs}", () => {
     const r = toChatEvent(
       ev("session.error", {
         sessionID: "ses_1",
@@ -311,10 +309,11 @@ describe("toChatEvent: Fehler", () => {
     });
   });
 
-  it("verwendet Fallback-Texte, wenn keine Nachricht da ist", () => {
+  it("uses fallback texts when there is no message", () => {
     const r1 = toChatEvent(
       ev("session.error", { error: { name: "MessageOutputLengthError", data: {} } })
     );
+    // German UI string (DE catalog)
     expect(r1).toMatchObject({
       kind: "sessionError",
       message: "Antwort wurde wegen des Längenlimits abgebrochen."
@@ -322,26 +321,27 @@ describe("toChatEvent: Fehler", () => {
     const r2 = toChatEvent(
       ev("session.error", { error: { type: "ContextOverflowError", message: "" } })
     );
+    // German UI string (DE catalog)
     expect(r2).toMatchObject({ message: "Kontextlimit des Modells erreicht." });
   });
 
-  it("mappt session.execution.failed wie session.error", () => {
+  it("maps session.execution.failed like session.error", () => {
     const r = toChatEvent(
       ev("session.execution.failed", {
         sessionID: "ses_1",
-        error: { type: "ModelError", message: "ctx zu groß" }
+        error: { type: "ModelError", message: "ctx too large" }
       })
     );
     expect(r).toEqual({
       kind: "sessionError",
       sessionID: "ses_1",
       name: "ModelError",
-      message: "ctx zu groß",
+      message: "ctx too large",
       retryable: false
     });
   });
 
-  it("mappt ApiError mit isRetryable und ohne sessionID", () => {
+  it("maps ApiError with isRetryable and without sessionID", () => {
     const r = toChatEvent(
       ev("session.error", {
         error: {
@@ -359,7 +359,7 @@ describe("toChatEvent: Fehler", () => {
     });
   });
 
-  it("liefert null ohne nutzbaren Fehler", () => {
+  it("returns null without a usable error", () => {
     expect(toChatEvent(ev("session.error", { sessionID: "ses_1" }))).toBeNull();
     expect(toChatEvent(ev("session.error", { error: { data: {} } }))).toBeNull();
     expect(
@@ -368,8 +368,8 @@ describe("toChatEvent: Fehler", () => {
   });
 });
 
-describe("toChatEvent: Prompt-Echo", () => {
-  it("mappt session.inbox.enqueued (Echotext, Dateien, Top-Level-created)", () => {
+describe("toChatEvent: prompt echo", () => {
+  it("maps session.inbox.enqueued (echo text, files, top-level created)", () => {
     const files = [{ uri: "file:///a.ts", name: "a.ts" }];
     const r = toChatEvent(
       evAt(
@@ -377,7 +377,7 @@ describe("toChatEvent: Prompt-Echo", () => {
         {
           inboxID: "msg_1",
           sessionID: "ses_1",
-          item: { type: "user", payload: { text: "Hallo", files }, delivery: "steer" }
+          item: { type: "user", payload: { text: "Hello", files }, delivery: "steer" }
         },
         1794990919732
       )
@@ -386,21 +386,21 @@ describe("toChatEvent: Prompt-Echo", () => {
       kind: "prompted",
       sessionID: "ses_1",
       messageID: "msg_1",
-      text: "Hallo",
+      text: "Hello",
       files,
       timestamp: 1794990919732
     });
   });
 
-  it("mappt session.inbox.enqueued mit gespeicherter Datei-Form ({data, mime})", () => {
-    const files = [{ data: "QUJD", mime: "image/png", name: "bild.png" }];
+  it("maps session.inbox.enqueued with the stored file form ({data, mime})", () => {
+    const files = [{ data: "QUJD", mime: "image/png", name: "image.png" }];
     const r = toChatEvent(
       evAt(
         "session.inbox.enqueued",
         {
           inboxID: "msg_2",
           sessionID: "ses_1",
-          item: { type: "user", payload: { text: "Schau", files }, delivery: "steer" }
+          item: { type: "user", payload: { text: "Look", files }, delivery: "steer" }
         },
         1794990919733
       )
@@ -409,13 +409,13 @@ describe("toChatEvent: Prompt-Echo", () => {
       kind: "prompted",
       sessionID: "ses_1",
       messageID: "msg_2",
-      text: "Schau",
+      text: "Look",
       files,
       timestamp: 1794990919733
     });
   });
 
-  it("verwirft nicht-user Items und fehlende inboxID", () => {
+  it("drops non-user items and missing inboxID", () => {
     expect(
       toChatEvent(
         ev("session.inbox.enqueued", {
@@ -435,13 +435,13 @@ describe("toChatEvent: Prompt-Echo", () => {
     ).toBeNull();
   });
 
-  it("mappt das Legacy-Format session.next.prompted", () => {
+  it("maps the legacy format session.next.prompted", () => {
     const files = [{ uri: "file:///a.ts", name: "a.ts" }];
     const r = toChatEvent(
       ev("session.next.prompted", {
         sessionID: "ses_1",
         messageID: "msg_1",
-        prompt: { text: "Hallo", files },
+        prompt: { text: "Hello", files },
         timestamp: 123
       })
     );
@@ -449,15 +449,15 @@ describe("toChatEvent: Prompt-Echo", () => {
       kind: "prompted",
       sessionID: "ses_1",
       messageID: "msg_1",
-      text: "Hallo",
+      text: "Hello",
       files,
       timestamp: 123
     });
   });
 });
 
-describe("toChatEvent: Steps", () => {
-  it("mappt step.started (Feld started, sonst Top-Level-created)", () => {
+describe("toChatEvent: steps", () => {
+  it("maps step.started (field started, else top-level created)", () => {
     expect(
       toChatEvent(
         ev("session.step.started", {
@@ -498,7 +498,7 @@ describe("toChatEvent: Steps", () => {
     ).toMatchObject({ kind: "stepStarted", timestamp: 5 });
   });
 
-  it("mappt step.ended (ohne timestamp -> Top-Level-created)", () => {
+  it("maps step.ended (no timestamp -> top-level created)", () => {
     expect(
       toChatEvent(
         evAt(
@@ -537,7 +537,7 @@ describe("toChatEvent: Steps", () => {
     ).toMatchObject({ kind: "stepEnded", timestamp: 6 });
   });
 
-  it("mappt step.failed (strukturiert und Legacy)", () => {
+  it("maps step.failed (structured and legacy)", () => {
     expect(
       toChatEvent(
         evAt(
@@ -545,7 +545,7 @@ describe("toChatEvent: Steps", () => {
           {
             sessionID: "ses_1",
             assistantMessageID: "m1",
-            error: { type: "ModelError", message: "kaputt" },
+            error: { type: "ModelError", message: "broken" },
             tokens: {}
           },
           7
@@ -555,7 +555,7 @@ describe("toChatEvent: Steps", () => {
       kind: "stepFailed",
       sessionID: "ses_1",
       assistantMessageID: "m1",
-      message: "kaputt",
+      message: "broken",
       timestamp: 7
     });
     expect(
@@ -563,7 +563,7 @@ describe("toChatEvent: Steps", () => {
         ev("session.next.step.failed", {
           sessionID: "ses_1",
           assistantMessageID: "m1",
-          error: { message: "Schritt fehlgeschlagen" },
+          error: { name: "StepError", data: { message: "step blew up" } },
           timestamp: 7
         })
       )
@@ -571,19 +571,20 @@ describe("toChatEvent: Steps", () => {
       kind: "stepFailed",
       sessionID: "ses_1",
       assistantMessageID: "m1",
-      message: "Schritt fehlgeschlagen",
+      message: "step blew up",
       timestamp: 7
     });
     expect(
       toChatEvent(
         ev("session.step.failed", { sessionID: "ses_1", assistantMessageID: "m1", error: "x" })
       )
+      // German UI string (DE catalog)
     ).toMatchObject({ kind: "stepFailed", message: "Schritt fehlgeschlagen" });
   });
 });
 
-describe("toChatEvent: Text- und Reasoning-Deltas", () => {
-  it("mappt Text-Events mit ordinal (partID = text-<ordinal>)", () => {
+describe("toChatEvent: text and reasoning deltas", () => {
+  it("maps text events with ordinal (partID = text-<ordinal>)", () => {
     expect(
       toChatEvent(
         evAt("session.text.started", { sessionID: "s", assistantMessageID: "m", ordinal: 2 }, 10)
@@ -615,7 +616,7 @@ describe("toChatEvent: Text- und Reasoning-Deltas", () => {
       toChatEvent(
         evAt(
           "session.text.ended",
-          { sessionID: "s", assistantMessageID: "m", ordinal: 2, text: "Hallo Welt" },
+          { sessionID: "s", assistantMessageID: "m", ordinal: 2, text: "Hello world" },
           11
         )
       )
@@ -624,12 +625,12 @@ describe("toChatEvent: Text- und Reasoning-Deltas", () => {
       sessionID: "s",
       assistantMessageID: "m",
       partID: "text-2",
-      text: "Hallo Welt",
+      text: "Hello world",
       timestamp: 11
     });
   });
 
-  it("mappt Reasoning-Events analog (partID = reasoning-<ordinal>)", () => {
+  it("maps reasoning events the same way (partID = reasoning-<ordinal>)", () => {
     expect(
       toChatEvent(
         ev("session.reasoning.delta", {
@@ -662,7 +663,7 @@ describe("toChatEvent: Text- und Reasoning-Deltas", () => {
     });
   });
 
-  it("mappt Legacy-Events mit textID/reasoningID (partID = <art>-<id>)", () => {
+  it("maps legacy events with textID/reasoningID (partID = <kind>-<id>)", () => {
     expect(
       toChatEvent(
         ev("session.next.text.started", {
@@ -696,7 +697,7 @@ describe("toChatEvent: Text- und Reasoning-Deltas", () => {
           sessionID: "s",
           assistantMessageID: "m",
           textID: "t1",
-          text: "Hallo Welt",
+          text: "Hello world",
           timestamp: 2
         })
       )
@@ -705,7 +706,7 @@ describe("toChatEvent: Text- und Reasoning-Deltas", () => {
       sessionID: "s",
       assistantMessageID: "m",
       partID: "text-t1",
-      text: "Hallo Welt",
+      text: "Hello world",
       timestamp: 2
     });
     expect(
@@ -726,7 +727,7 @@ describe("toChatEvent: Text- und Reasoning-Deltas", () => {
     });
   });
 
-  it("verwirft Events ohne Part-Kennung", () => {
+  it("drops events without a part identifier", () => {
     expect(
       toChatEvent(ev("session.text.started", { sessionID: "s", assistantMessageID: "m" }))
     ).toBeNull();
@@ -736,10 +737,10 @@ describe("toChatEvent: Text- und Reasoning-Deltas", () => {
   });
 });
 
-describe("toChatEvent: Tools", () => {
+describe("toChatEvent: tools", () => {
   const base = { sessionID: "s", assistantMessageID: "m", callID: "c1" };
 
-  it("mappt den Tool-Lebenszyklus (echte Namen)", () => {
+  it("maps the tool lifecycle (real names)", () => {
     expect(toChatEvent(evAt("session.tool.input.started", { ...base, name: "read" }, 1))).toEqual({
       kind: "toolInputStarted",
       sessionID: "s",
@@ -755,31 +756,35 @@ describe("toChatEvent: Tools", () => {
       toChatEvent(ev("session.tool.called", { ...base, tool: "read", input: { path: "a.ts" } }))
     ).toMatchObject({ kind: "toolCalled", tool: "read", input: { path: "a.ts" } });
     expect(
-      toChatEvent(ev("session.tool.progress", { ...base, metadata: { title: "Lesen..." } }))
-    ).toMatchObject({ kind: "toolProgress", summary: "Lesen..." });
+      toChatEvent(ev("session.tool.progress", { ...base, metadata: { title: "Reading..." } }))
+    ).toMatchObject({ kind: "toolProgress", summary: "Reading..." });
     expect(
       toChatEvent(
         ev("session.tool.success", {
           ...base,
           content: [
-            { type: "text", text: "Gelesen" },
+            { type: "text", text: "Done reading" },
             { type: "file", uri: "file:///tmp/a.ts" }
           ]
         })
       )
+      // [Datei: …] is a German UI string (DE catalog)
     ).toMatchObject({
       kind: "toolSuccess",
-      summary: "Gelesen\n[Datei: a.ts]",
+      summary: "Done reading\n[Datei: a.ts]",
       outputPaths: ["file:///tmp/a.ts"]
     });
     expect(
       toChatEvent(
-        ev("session.tool.failed", { ...base, error: { type: "ToolError", message: "Datei fehlt" } })
+        ev("session.tool.failed", {
+          ...base,
+          error: { type: "ToolError", message: "File missing" }
+        })
       )
-    ).toMatchObject({ kind: "toolFailed", error: "Datei fehlt" });
+    ).toMatchObject({ kind: "toolFailed", error: "File missing" });
   });
 
-  it("mappt den Legacy-Lebenszyklus (session.next.tool.*)", () => {
+  it("maps the legacy lifecycle (session.next.tool.*)", () => {
     const baseNext = { ...base, timestamp: 1 };
     expect(
       toChatEvent(ev("session.next.tool.input.started", { ...baseNext, name: "read" }))
@@ -788,14 +793,14 @@ describe("toChatEvent: Tools", () => {
       toChatEvent(
         ev("session.next.tool.success", {
           ...baseNext,
-          content: [{ type: "text", text: "Gelesen" }],
+          content: [{ type: "text", text: "Done reading" }],
           outputPaths: ["/tmp/a.ts"]
         })
       )
-    ).toMatchObject({ kind: "toolSuccess", summary: "Gelesen", outputPaths: ["/tmp/a.ts"] });
+    ).toMatchObject({ kind: "toolSuccess", summary: "Done reading", outputPaths: ["/tmp/a.ts"] });
   });
 
-  it("liefert null ohne assistantMessageID", () => {
+  it("returns null without assistantMessageID", () => {
     expect(toChatEvent(ev("session.tool.called", { sessionID: "s", callID: "c1" }))).toBeNull();
     expect(
       toChatEvent(ev("session.next.tool.called", { sessionID: "s", callID: "c1" }))
@@ -803,8 +808,8 @@ describe("toChatEvent: Tools", () => {
   });
 });
 
-describe("toChatEvent: Shell", () => {
-  it("mappt shell.started/ended mit verschachteltem shell-Objekt", () => {
+describe("toChatEvent: shell", () => {
+  it("maps shell.started/ended with a nested shell object", () => {
     expect(
       toChatEvent(
         evAt(
@@ -833,7 +838,7 @@ describe("toChatEvent: Shell", () => {
     });
   });
 
-  it("mappt das flache Legacy-Format", () => {
+  it("maps the flat legacy format", () => {
     expect(
       toChatEvent(
         ev("session.next.shell.started", {
@@ -858,8 +863,8 @@ describe("toChatEvent: Shell", () => {
   });
 });
 
-describe("toChatEvent: Retry, Permissions, Fragen", () => {
-  it("mappt session.retry.scheduled", () => {
+describe("toChatEvent: retry, permissions, questions", () => {
+  it("maps session.retry.scheduled", () => {
     expect(
       toChatEvent(
         ev("session.retry.scheduled", {
@@ -882,7 +887,7 @@ describe("toChatEvent: Retry, Permissions, Fragen", () => {
     expect(toChatEvent(ev("session.retry.scheduled", { attempt: 1 }))).toBeNull();
   });
 
-  it("mappt das Legacy-Format session.next.retried", () => {
+  it("maps the legacy format session.next.retried", () => {
     expect(
       toChatEvent(
         ev("session.next.retried", {
@@ -900,7 +905,7 @@ describe("toChatEvent: Retry, Permissions, Fragen", () => {
     });
   });
 
-  it("mappt permission.asked (v2-Felder und v1-Felder)", () => {
+  it("maps permission.asked (v2 fields and v1 fields)", () => {
     expect(
       toChatEvent(
         ev("permission.asked", {
@@ -936,7 +941,7 @@ describe("toChatEvent: Retry, Permissions, Fragen", () => {
     expect(toChatEvent(ev("permission.asked", { sessionID: "s" }))).toBeNull();
   });
 
-  it("mappt permission replied/rejected; ungültige Antwort wird verworfen", () => {
+  it("maps permission replied/rejected; invalid reply is dropped", () => {
     expect(
       toChatEvent(ev("permission.replied", { sessionID: "s", requestID: "req_1", reply: "once" }))
     ).toEqual({ kind: "permissionReplied", sessionID: "s", requestID: "req_1", reply: "once" });
@@ -956,25 +961,25 @@ describe("toChatEvent: Retry, Permissions, Fragen", () => {
     ).toMatchObject({ kind: "permissionReplied", reply: "always" });
   });
 
-  it("mappt question.asked mit mehreren Fragen und resolved-Events", () => {
+  it("maps question.asked with multiple questions and resolved events", () => {
     const r = toChatEvent(
       ev("question.v2.asked", {
         id: "q_1",
         sessionID: "s",
         questions: [
           {
-            header: "Farbe",
-            question: "Welche Farbe?",
+            header: "Color",
+            question: "Which color?",
             options: [
-              { label: "Rot", description: "" },
-              { label: "Blau", description: "kühl" }
+              { label: "Red", description: "" },
+              { label: "Blue", description: "cool" }
             ],
             multiple: false,
             custom: true
           },
           {
-            header: "Größe",
-            question: "Wie groß?",
+            header: "Size",
+            question: "How big?",
             options: [{ label: "M", description: "" }],
             multiple: true,
             custom: false
@@ -988,18 +993,18 @@ describe("toChatEvent: Retry, Permissions, Fragen", () => {
       requestID: "q_1",
       questions: [
         {
-          header: "Farbe",
-          question: "Welche Farbe?",
+          header: "Color",
+          question: "Which color?",
           options: [
-            { label: "Rot", description: "" },
-            { label: "Blau", description: "kühl" }
+            { label: "Red", description: "" },
+            { label: "Blue", description: "cool" }
           ],
           multiple: false,
           custom: true
         },
         {
-          header: "Größe",
-          question: "Wie groß?",
+          header: "Size",
+          question: "How big?",
           options: [{ label: "M", description: "" }],
           multiple: true,
           custom: false
@@ -1008,7 +1013,7 @@ describe("toChatEvent: Retry, Permissions, Fragen", () => {
     });
     expect(
       toChatEvent(
-        ev("question.v2.replied", { sessionID: "s", requestID: "q_1", answers: [["Rot"]] })
+        ev("question.v2.replied", { sessionID: "s", requestID: "q_1", answers: [["Red"]] })
       )
     ).toEqual({ kind: "questionResolved", sessionID: "s", requestID: "q_1" });
     expect(toChatEvent(ev("question.v2.rejected", { sessionID: "s", requestID: "q_1" }))).toEqual({
@@ -1018,11 +1023,11 @@ describe("toChatEvent: Retry, Permissions, Fragen", () => {
     });
   });
 
-  it("ersetzt question.asked ohne gültige Fragen durch eine Platzhalter-Frage", () => {
-    // Regression: ein leeres/ungültiges Event wurde still verworfen, wodurch
-    // die Session ewig "busy" blieb, ohne dass eine Karte erschien.
+  it("replaces question.asked without valid questions with a placeholder question", () => {
+    // Regression: an empty/invalid event was silently dropped, leaving the
+    // session "busy" forever without a card appearing.
     const placeholder = {
-      header: "Frage",
+      header: "Frage", // German UI string (DE catalog)
       question: "",
       options: [],
       multiple: false,
@@ -1048,24 +1053,24 @@ describe("toChatEvent: Retry, Permissions, Fragen", () => {
     });
   });
 
-  it("erlaubt ohne Optionen immer die Freitext-Antwort", () => {
+  it("always allows a free-text answer without options", () => {
     expect(
       toChatEvent(
         ev("question.v2.asked", {
           id: "q_1",
           sessionID: "s",
-          questions: [{ header: "Farbe", question: "Welche?", options: [] }]
+          questions: [{ header: "Color", question: "Which?", options: [] }]
         })
       )
     ).toMatchObject({
       kind: "questionAsked",
       questions: [
-        { header: "Farbe", question: "Welche?", options: [], multiple: false, custom: true }
+        { header: "Color", question: "Which?", options: [], multiple: false, custom: true }
       ]
     });
   });
 
-  it("mappt form.created (Frage-Form, Server 2.3.2) zu questionAsked", () => {
+  it("maps form.created (question form, server 2.3.2) to questionAsked", () => {
     const r = toChatEvent(
       ev("form.created", {
         form: {
@@ -1076,19 +1081,19 @@ describe("toChatEvent: Retry, Permissions, Fragen", () => {
           fields: [
             {
               key: "q0",
-              title: "Farbe",
-              description: "Welche Farbe magst du?",
+              title: "Color",
+              description: "Which color do you like?",
               type: "string",
               options: [
-                { value: "red", label: "Rot", description: "" },
-                { value: "blue", label: "Blau", description: "kühl" }
+                { value: "red", label: "Red", description: "" },
+                { value: "blue", label: "Blue", description: "cool" }
               ],
               custom: true
             },
             {
               key: "q1",
-              title: "Größe",
-              description: "Mehrere möglich.",
+              title: "Size",
+              description: "Multiple allowed.",
               type: "multiselect",
               options: [
                 { value: "M", label: "M", description: "" },
@@ -1106,19 +1111,19 @@ describe("toChatEvent: Retry, Permissions, Fragen", () => {
       questions: [
         {
           key: "q0",
-          header: "Farbe",
-          question: "Welche Farbe magst du?",
+          header: "Color",
+          question: "Which color do you like?",
           options: [
-            { label: "Rot", description: "", value: "red" },
-            { label: "Blau", description: "kühl", value: "blue" }
+            { label: "Red", description: "", value: "red" },
+            { label: "Blue", description: "cool", value: "blue" }
           ],
           multiple: false,
           custom: true
         },
         {
           key: "q1",
-          header: "Größe",
-          question: "Mehrere möglich.",
+          header: "Size",
+          question: "Multiple allowed.",
           options: [
             { label: "M", description: "" },
             { label: "L", description: "" }
@@ -1130,9 +1135,9 @@ describe("toChatEvent: Retry, Permissions, Fragen", () => {
     });
   });
 
-  it("mappt form.replied und form.cancelled zu questionResolved", () => {
+  it("maps form.replied and form.cancelled to questionResolved", () => {
     expect(
-      toChatEvent(ev("form.replied", { id: "frm_1", sessionID: "s", answer: { q0: "Rot" } }))
+      toChatEvent(ev("form.replied", { id: "frm_1", sessionID: "s", answer: { q0: "Red" } }))
     ).toEqual({ kind: "questionResolved", sessionID: "s", requestID: "frm_1" });
     expect(toChatEvent(ev("form.cancelled", { id: "frm_1", sessionID: "s" }))).toEqual({
       kind: "questionResolved",
@@ -1141,7 +1146,7 @@ describe("toChatEvent: Retry, Permissions, Fragen", () => {
     });
   });
 
-  it("ignoriert form.created ohne Frage-Kind und ungueltige Formen", () => {
+  it("ignores form.created without question kind and invalid forms", () => {
     expect(
       toChatEvent(
         ev("form.created", {
@@ -1164,7 +1169,7 @@ describe("toChatEvent: Retry, Permissions, Fragen", () => {
     expect(toChatEvent(ev("form.created", {}))).toBeNull();
   });
 
-  it("ersetzt form.created ohne gueltige Felder durch eine Platzhalter-Frage", () => {
+  it("replaces form.created without valid fields with a placeholder question", () => {
     const r = toChatEvent(
       ev("form.created", {
         form: {
@@ -1180,30 +1185,34 @@ describe("toChatEvent: Retry, Permissions, Fragen", () => {
       kind: "questionAsked",
       sessionID: "s",
       requestID: "frm_1",
-      questions: [{ header: "Frage", question: "", options: [], multiple: false, custom: true }]
+      questions: [
+        // "Frage" is a German UI string (DE catalog)
+        { header: "Frage", question: "", options: [], multiple: false, custom: true }
+      ]
     });
   });
 });
 
 describe("contentText", () => {
-  it("fugt Text- und Datei-Content zusammen", () => {
+  it("joins text and file content", () => {
     expect(
       contentText([
-        { type: "text", text: "Erste Zeile" },
+        { type: "text", text: "First line" },
         { type: "file", name: "a.ts" },
         { type: "file", uri: "file:///b.ts" },
         { type: "file" },
-        "unseriös"
+        "bogus"
       ] as never)
-    ).toBe("Erste Zeile\n[Datei: a.ts]\n[Datei: b.ts]\n[Datei: ?]");
+      // [Datei: …] is a German UI string (DE catalog)
+    ).toBe("First line\n[Datei: a.ts]\n[Datei: b.ts]\n[Datei: ?]");
   });
 
-  it("liefert leere Zeichenkette bei leerem oder fehlendem Content", () => {
+  it("returns an empty string for empty or missing content", () => {
     expect(contentText(undefined)).toBe("");
     expect(contentText([])).toBe("");
   });
 
-  it("kürzt lange Inhalte", () => {
+  it("truncates long content", () => {
     const long = "x".repeat(2500);
     expect(contentText([{ type: "text", text: long }] as never)).toHaveLength(2000);
     expect(contentText([{ type: "text", text: long }] as never, 50)).toBe("x".repeat(49) + "…");
@@ -1211,8 +1220,8 @@ describe("contentText", () => {
 });
 
 describe("truncateText", () => {
-  it("kürzt nur bei Überschreitung", () => {
-    expect(truncateText("kurz", 10)).toBe("kurz");
+  it("truncates only when exceeding the limit", () => {
+    expect(truncateText("short", 10)).toBe("short");
     expect(truncateText("123456", 4)).toBe("123…");
     expect(truncateText("123456", 6)).toBe("123456");
   });

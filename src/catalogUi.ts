@@ -1,9 +1,9 @@
 /**
- * Extension-Seite des Verwaltungs-Modals (Skills / MCP-Server) im Webview:
- * liefert die Daten (CatalogData) und führt die Aktionen aus. Nur
- * VS-Code-Verdrahtung (Editor öffnen, Terminal); Server-Aufrufe laufen über
- * die ChatController, Datei-Logik liegt in den vscode-freien Modulen
- * src/chat/mcpConfig.ts und src/chat/skillTemplate.ts.
+ * Extension side of the management modal (skills / MCP servers) in the
+ * webview: provides the data (CatalogData) and executes the actions. Only
+ * VS Code wiring (opening editors, terminals); server calls go through
+ * the ChatController, file logic lives in the vscode-free modules
+ * src/chat/mcpConfig.ts and src/chat/skillTemplate.ts.
  */
 import * as vscode from "vscode";
 import * as fs from "node:fs/promises";
@@ -41,7 +41,7 @@ import {
 export interface CatalogDeps {
   controller: ChatController;
   locale: Locale;
-  /** Kommando für "opencode" (für `opencode mcp auth` im Terminal). */
+  /** Command for "opencode" (for `opencode mcp auth` in the terminal). */
   serverCommand: () => Promise<string>;
 }
 
@@ -71,7 +71,7 @@ interface ConfigHit {
   disabled: boolean;
 }
 
-/** Wo ist welcher Server eingetragen? (Projekt vor global.) */
+/** Where each server is registered (project before global). */
 async function configuredServers(deps: CatalogDeps): Promise<Map<string, ConfigHit>> {
   const out = new Map<string, ConfigHit>();
   for (const scope of ["project", "global"] as const) {
@@ -90,7 +90,7 @@ async function configuredServers(deps: CatalogDeps): Promise<Map<string, ConfigH
   return out;
 }
 
-/** Server-Status + Konfigurations-Herkunft (wirft bei Serverfehlern). */
+/** Server status + config origin (throws on server errors). */
 async function mcpViews(deps: CatalogDeps): Promise<McpServerView[]> {
   const [servers, configured] = await Promise.all([
     deps.controller.listMcp(),
@@ -107,7 +107,7 @@ async function mcpViews(deps: CatalogDeps): Promise<McpServerView[]> {
   });
 }
 
-/** Agenten des Servers + Herkunft (eigene Datei im Projekt/global). */
+/** Agents of the server + origin (own file in project/global). */
 async function agentViews(deps: CatalogDeps): Promise<AgentView[]> {
   const agents = await deps.controller.listAgentViews();
   const ws = workspaceDir(deps);
@@ -160,7 +160,7 @@ export async function sendCatalog(
   deps.controller.postCatalog(data, target);
 }
 
-/** Führt eine Modal-Aktion aus und schickt danach den neuen Stand. */
+/** Executes a modal action and then sends the new state. */
 export async function runCatalogAction(
   deps: CatalogDeps,
   action: CatalogAction,
@@ -227,7 +227,7 @@ async function createSkill(
   if (!file) return fail(t(locale, "noWorkspaceForProject"));
   if (await exists(file)) return fail(t(locale, "skillExists", { path: file }));
   if (action.mode === "agent") {
-    // Nur vorbereiten: der Nutzer sieht den Prompt und sendet selbst.
+    // Only prepare: the user sees the prompt and sends it themselves.
     controller.setComposerText(skillAuthoringPrompt(name, description, file), target);
     return;
   }
@@ -264,7 +264,7 @@ async function createAgent(
     flag: "wx"
   });
   await vscode.window.showTextDocument(vscode.Uri.file(file));
-  // Der Server registriert neue Agenten nach kurzer Zeit (lazy).
+  // The server registers new agents after a short time (lazy).
   await new Promise((r) => setTimeout(r, 1500));
   await sendCatalog(deps, "agents", target, {
     notice: { kind: "info", text: t(locale, "agentCreated", { path: file }) }
@@ -272,12 +272,12 @@ async function createAgent(
 }
 
 /**
- * Effektiver Zustand der Aufgabenliste (`experimental.todo`). OpenCode
- * fügt zusammen: `opencode.json(c)` im Projekt, dann
- * `.opencode/opencode.json(c)` (höherer Vorrang); Projekt überschreibt
- * global, nirgends gesetzt = aus. `files` = wohin ein Umschalten schreibt:
- * alle Projekt-Dateien, die den Wert setzen (reihenfolgenunabhängig), sonst
- * die globale Konfiguration.
+ * Effective state of the todo list (`experimental.todo`). OpenCode
+ * merges: `opencode.json(c)` in the project, then
+ * `.opencode/opencode.json(c)` (higher priority); project overrides
+ * global, set nowhere = off. `files` = where a toggle writes:
+ * all project files that set the value (order-independent), otherwise
+ * the global configuration.
  */
 export async function readTodoSetting(
   workspace: string | undefined
@@ -289,7 +289,7 @@ export async function readTodoSetting(
       return undefined;
     }
   };
-  // Kandidaten in Vorrang-Reihenfolge (niedrig → hoch); der letzte gewinnt.
+  // Candidates in priority order (low → high); the last one wins.
   const defining: { file: string; value: boolean }[] = [];
   for (const file of configCandidates("project", workspace)) {
     const value = await flagOf(file);
@@ -316,7 +316,7 @@ export async function writeTodoSetting(
   return { enabled, files };
 }
 
-/** Erste vorhandene Konfigurationsdatei des Scopes, sonst die Standard-Datei. */
+/** First existing config file of the scope, otherwise the default file. */
 async function targetConfigFile(deps: CatalogDeps, scope: Scope): Promise<string | undefined> {
   const candidates = configCandidates(scope, workspaceDir(deps));
   for (const file of candidates) if (await exists(file)) return file;
@@ -328,7 +328,7 @@ async function updateConfig(file: string, change: (text: string) => string): Pro
   try {
     text = await fs.readFile(file, "utf8");
   } catch {
-    // Datei fehlt: wird neu angelegt.
+    // File missing: it is created anew.
   }
   const next = change(text);
   if (next === text) return;
@@ -367,7 +367,7 @@ async function mcpOp(
       await updateConfig(hit.file, (text) =>
         op === "remove" ? removeServer(text, name) : setServerDisabled(text, name, op === "disable")
       );
-      // Der Server lädt die Datei nach ~2 s neu – Status danach abholen.
+      // The server reloads the file after ~2 s – fetch the status after that.
       await sendCatalog(deps, "mcp", target, { busy: t(locale, "mcpConfigSaved", { name }) });
       await new Promise((r) => setTimeout(r, 2500));
       await sendCatalog(deps, "mcp", target, {
@@ -405,8 +405,8 @@ async function addMcp(
   const file = await targetConfigFile(deps, action.scope);
   if (!file) return fail(t(locale, "noWorkspaceForProject"));
   const finalEntry = entry;
-  // Relatives Arbeitsverzeichnis (Playwright) muss existieren, sonst
-  // startet der MCP-Server nicht.
+  // A relative working directory (Playwright) must exist, otherwise
+  // the MCP server does not start.
   const ws = workspaceDir(deps);
   if (finalEntry.type === "local" && finalEntry.cwd && action.scope === "project" && ws) {
     await fs.mkdir(path.resolve(ws, finalEntry.cwd), { recursive: true });
@@ -417,9 +417,9 @@ async function addMcp(
 }
 
 /**
- * Wartet, bis der Server den MCP-Server meldet und er nicht mehr
- * "pending" ist (opencode.json wird nach ~2 s neu geladen, npx-Pakete
- * brauchen beim ersten Start länger), und schickt dann das Ergebnis.
+ * Waits until the server reports the MCP server and it is no longer
+ * "pending" (opencode.json is reloaded after ~2 s, npx packages
+ * take longer on first start), then sends the result.
  */
 async function waitForStatus(
   deps: CatalogDeps,

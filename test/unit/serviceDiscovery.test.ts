@@ -1,8 +1,7 @@
 /**
- * ServiceDiscovery-Tests: State-Datei (Pfad je Plattform, Parsen,
- * Kandidaten-Auswahl), Health-Check (Probe) und der komplette
- * Discovery-Fluss. FS und Netzwerk werden über die injizierbaren
- * Abhängigkeiten mocked – kein echtes FS, kein echtes fetch.
+ * ServiceDiscovery tests: state file (path per platform, parsing, candidate
+ * selection), health check (probe) and the complete discovery flow. FS and
+ * network are mocked via the injectable dependencies – no real FS or fetch.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -29,22 +28,22 @@ afterEach(() => {
 });
 
 // ---------------------------------------------------------------------------
-// Pfade
+// Paths
 // ---------------------------------------------------------------------------
 
 describe("serviceStateDir", () => {
-  it("nutzt XDG_STATE_HOME auf POSIX", () => {
+  it("uses XDG_STATE_HOME on POSIX", () => {
     vi.stubEnv("XDG_STATE_HOME", "/xdg-state");
     expect(serviceStateDir()).toBe("/xdg-state/opencode");
   });
 
-  it("nutzt ~/.local/state ohne XDG_STATE_HOME (POSIX)", () => {
+  it("uses ~/.local/state without XDG_STATE_HOME (POSIX)", () => {
     vi.stubEnv("XDG_STATE_HOME", "");
     vi.stubEnv("HOME", "/home/testuser");
     expect(serviceStateDir()).toBe("/home/testuser/.local/state/opencode");
   });
 
-  it("nutzt %USERPROFILE% auf Windows", () => {
+  it("uses %USERPROFILE% on Windows", () => {
     vi.spyOn(process, "platform", "get").mockReturnValue("win32");
     vi.stubEnv("USERPROFILE", "C:\\Users\\ali");
     expect(serviceStateDir()).toBe("C:\\Users\\ali\\.local\\state\\opencode");
@@ -52,7 +51,7 @@ describe("serviceStateDir", () => {
 });
 
 describe("serviceStateFiles", () => {
-  it("liefert service.json vor service-prod.json", () => {
+  it("returns service.json before service-prod.json", () => {
     vi.stubEnv("XDG_STATE_HOME", "/s");
     expect(serviceStateFiles()).toEqual([
       "/s/opencode/service.json",
@@ -60,7 +59,7 @@ describe("serviceStateFiles", () => {
     ]);
   });
 
-  it("nutzt Windows-Pfade unter win32", () => {
+  it("uses Windows paths on win32", () => {
     vi.spyOn(process, "platform", "get").mockReturnValue("win32");
     vi.stubEnv("USERPROFILE", "C:\\Users\\ali");
     expect(serviceStateFiles()).toEqual([
@@ -71,22 +70,22 @@ describe("serviceStateFiles", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Parsen der State-Datei
+// Parsing the state file
 // ---------------------------------------------------------------------------
 
 describe("parseServiceState", () => {
-  it("parst eine gültige State-Datei", () => {
+  it("parses a valid state file", () => {
     expect(parseServiceState(JSON.stringify(VALID_STATE))).toEqual(VALID_STATE);
   });
 
-  it("stript abschließende Slashes von der URL", () => {
+  it("strips trailing slashes from the URL", () => {
     const state = parseServiceState(
       JSON.stringify({ ...VALID_STATE, url: "http://127.0.0.1:28894//" })
     );
     expect(state?.url).toBe("http://127.0.0.1:28894");
   });
 
-  it("toleriert fehlende id/version", () => {
+  it("tolerates missing id/version", () => {
     const { id: _id, version: _version, ...rest } = VALID_STATE;
     const state = parseServiceState(JSON.stringify(rest));
     expect(state).toMatchObject({
@@ -99,22 +98,22 @@ describe("parseServiceState", () => {
   });
 
   it.each([
-    ["kein JSON", "{ nope"],
-    ["JSON-Array", "[1, 2]"],
-    ["URL fehlt", JSON.stringify({ password: "x", pid: 1 })],
-    ["URL ohne Schema", JSON.stringify({ ...VALID_STATE, url: "127.0.0.1:8080" })],
-    ["URL mit anderem Schema", JSON.stringify({ ...VALID_STATE, url: "ftp://127.0.0.1" })],
-    ["Passwort fehlt", JSON.stringify({ url: "http://127.0.0.1:1", pid: 1 })],
-    ["Passwort leer", JSON.stringify({ ...VALID_STATE, password: "" })],
-    ["PID nicht ganzzahlig", JSON.stringify({ ...VALID_STATE, pid: 1.5 })],
-    ["PID als String", JSON.stringify({ ...VALID_STATE, pid: "40952" })]
-  ])("liefert null bei: %s", (_label, text) => {
+    ["no JSON", "{ nope"],
+    ["JSON array", "[1, 2]"],
+    ["URL missing", JSON.stringify({ password: "x", pid: 1 })],
+    ["URL without scheme", JSON.stringify({ ...VALID_STATE, url: "127.0.0.1:8080" })],
+    ["URL with another scheme", JSON.stringify({ ...VALID_STATE, url: "ftp://127.0.0.1" })],
+    ["password missing", JSON.stringify({ url: "http://127.0.0.1:1", pid: 1 })],
+    ["password empty", JSON.stringify({ ...VALID_STATE, password: "" })],
+    ["PID not an integer", JSON.stringify({ ...VALID_STATE, pid: 1.5 })],
+    ["PID as string", JSON.stringify({ ...VALID_STATE, pid: "40952" })]
+  ])("returns null for: %s", (_label, text) => {
     expect(parseServiceState(text)).toBeNull();
   });
 });
 
 // ---------------------------------------------------------------------------
-// Kandidaten-Auswahl (service.json → service-prod.json)
+// Candidate selection (service.json → service-prod.json)
 // ---------------------------------------------------------------------------
 
 function fsMock(files: Record<string, string | Error>): DiscoveryDeps {
@@ -129,12 +128,12 @@ function fsMock(files: Record<string, string | Error>): DiscoveryDeps {
 }
 
 describe("readServiceState", () => {
-  // Plattform-pfade (Tests laufen auf dem Host)
+  // Platform paths (tests run on the host)
   const files = serviceStateFiles();
   const primary = files[0] as string;
   const channel = files[1] as string;
 
-  it("bevorzugt service.json, wenn beide gültig sind", async () => {
+  it("prefers service.json when both are valid", async () => {
     const deps = fsMock({
       [primary]: JSON.stringify(VALID_STATE),
       [channel]: JSON.stringify({ ...VALID_STATE, url: "http://127.0.0.1:9999" })
@@ -143,7 +142,7 @@ describe("readServiceState", () => {
     expect(state?.url).toBe(VALID_STATE.url);
   });
 
-  it("fällt auf service-prod.json zurück, wenn service.json fehlerhaft ist", async () => {
+  it("falls back to service-prod.json when service.json is invalid", async () => {
     const deps = fsMock({
       [primary]: "{ kaputt",
       [channel]: JSON.stringify({ ...VALID_STATE, pid: 7 })
@@ -152,11 +151,11 @@ describe("readServiceState", () => {
     expect(state?.pid).toBe(7);
   });
 
-  it("liefert null, wenn keine Datei existiert", async () => {
+  it("returns null when no file exists", async () => {
     expect(await readServiceState(fsMock({}))).toBeNull();
   });
 
-  it("überspringt nicht lesbare Dateien", async () => {
+  it("skips unreadable files", async () => {
     const deps = fsMock({ [primary]: new Error("EACCES"), [channel]: JSON.stringify(VALID_STATE) });
     const state = await readServiceState(deps);
     expect(state?.url).toBe(VALID_STATE.url);
@@ -181,7 +180,7 @@ function fetchMock(status: number): { deps: DiscoveryDeps; calls: Array<unknown>
 }
 
 describe("probeService", () => {
-  it("liefert ok bei 200 – mit Basic-Auth-Header", async () => {
+  it("returns ok on 200 – with Basic auth header", async () => {
     const { deps, calls } = fetchMock(200);
     expect(await probeService("http://127.0.0.1:28894", "pw", deps)).toBe("ok");
     const call = calls[0] as { url: string; init: { headers: Record<string, string> } };
@@ -191,15 +190,15 @@ describe("probeService", () => {
     );
   });
 
-  it("liefert auth-error bei 401", async () => {
+  it("returns auth-error on 401", async () => {
     expect(await probeService("http://127.0.0.1:1", "pw", fetchMock(401).deps)).toBe("auth-error");
   });
 
-  it("liefert unreachable bei anderen Status", async () => {
+  it("returns unreachable on other statuses", async () => {
     expect(await probeService("http://127.0.0.1:1", "pw", fetchMock(500).deps)).toBe("unreachable");
   });
 
-  it("liefert unreachable bei Netzwerkfehlern", async () => {
+  it("returns unreachable on network errors", async () => {
     const deps: DiscoveryDeps = {
       fetch: async () => {
         throw new Error("ECONNREFUSED");
@@ -210,11 +209,11 @@ describe("probeService", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Kompletter Discovery-Fluss
+// Complete discovery flow
 // ---------------------------------------------------------------------------
 
 describe("discoverService", () => {
-  it("liefert URL + Passwort eines bestätigten Dienstes", async () => {
+  it("returns URL + password of a confirmed service", async () => {
     const primary = serviceStateFiles()[0] as string;
     const fsDeps = fsMock({ [primary]: JSON.stringify(VALID_STATE) });
     const { deps: fetchDeps } = fetchMock(200);
@@ -227,14 +226,14 @@ describe("discoverService", () => {
     });
   });
 
-  it("liefert null bei falschem Passwort (veraltete State-Datei)", async () => {
+  it("returns null on a wrong password (stale state file)", async () => {
     const primary = serviceStateFiles()[0] as string;
     const fsDeps = fsMock({ [primary]: JSON.stringify(VALID_STATE) });
     const { deps: fetchDeps } = fetchMock(401);
     expect(await discoverService({ ...fsDeps, ...fetchDeps })).toBeNull();
   });
 
-  it("liefert null ohne State-Datei (keine Probes)", async () => {
+  it("returns null without a state file (no probes)", async () => {
     const { deps: fetchDeps, calls } = fetchMock(200);
     expect(await discoverService({ ...fsMock({}), ...fetchDeps })).toBeNull();
     expect(calls).toHaveLength(0);

@@ -7,17 +7,17 @@ import {
 } from "../../src/chat/permissionMode";
 
 describe("permissionMode", () => {
-  it("PERMISSION_MODES nennt genau die drei Modi in Menue-Reihenfolge", () => {
+  it("PERMISSION_MODES lists exactly the three modes in menu order", () => {
     expect(PERMISSION_MODES).toEqual(["ask", "auto", "bypass"]);
   });
 
-  it("ask genehmigt nichts automatisch", () => {
+  it("ask auto-approves nothing", () => {
     for (const action of ["edit", "write", "patch", "bash", "webfetch", "read"]) {
       expect(shouldAutoApprove("ask", action)).toBe(false);
     }
   });
 
-  it("auto genehmigt nur Datei-Actions (edit/write/patch)", () => {
+  it("auto approves only file actions (edit/write/patch)", () => {
     for (const action of ["edit", "write", "patch"]) {
       expect(shouldAutoApprove("auto", action)).toBe(true);
     }
@@ -26,28 +26,28 @@ describe("permissionMode", () => {
     }
   });
 
-  it("bypass genehmigt alles", () => {
+  it("bypass approves everything", () => {
     for (const action of ["edit", "write", "patch", "bash", "webfetch", "read", "task"]) {
       expect(shouldAutoApprove("bypass", action)).toBe(true);
     }
   });
 
-  it("deckt alle definierten Modi ab (Wahrheitstabelle ohne Loecher)", () => {
+  it("covers all defined modes (truth table without gaps)", () => {
     const modes: PermissionMode[] = ["ask", "auto", "bypass"];
     for (const m of modes) expect(PERMISSION_MODES).toContain(m);
   });
 });
 
-describe("sessionRulesFor (Server-Regeln pro Modus, live verifiziert 2.4.3)", () => {
+describe("sessionRulesFor (server rules per mode, live verified against 2.4.3)", () => {
   const effects = (mode: PermissionMode) =>
     Object.fromEntries(sessionRulesFor(mode).map((r) => [r.action, r.effect]));
-  it("Fragen: Dateiänderungen und Shell fragen", () => {
+  it("Ask: file changes and shell ask", () => {
     expect(effects("ask")).toEqual({ edit: "ask", shell: "ask" });
   });
-  it("Auto: Dateiänderungen erlaubt, Shell fragt", () => {
+  it("Auto: file changes allowed, shell asks", () => {
     expect(effects("auto")).toEqual({ edit: "allow", shell: "ask" });
   });
-  it("Bypass: alles Übliche erlaubt", () => {
+  it("Bypass: everything common allowed", () => {
     expect(effects("bypass")).toEqual({
       edit: "allow",
       shell: "allow",

@@ -1,11 +1,10 @@
 /**
- * ChatController: zentrale Logik der Extension, geteilt von Sidebar- und
- * Editor-Webview. Hält die Verbindung zum OpenCode-Server (Health-Check,
- * globaler SSE-Stream), den pro-Session-Chat-Zustand, Anhänge, Modell-
- * und Permission-Modi und den Status. VS Code wird bewusst nicht importiert – alle VS-Code-
- * spezifischen Zugriffe (Clipboard, Editoren, Dialoge, Workspace) kommen
- * über injizierte Aktionen und Quellen, dadurch bleibt die Klasse in
- * Node unit-testbar.
+ * ChatController: core extension logic, shared by sidebar and editor
+ * webviews. Owns the OpenCode server connection (health check, global SSE
+ * stream), per-session chat state, attachments, model and permission modes
+ * and status. Deliberately does not import VS Code – all VS Code access
+ * (clipboard, editors, dialogs, workspace) comes via injected actions and
+ * sources, so the class stays unit-testable in Node.
  */
 import type { V2Event } from "@opencode-ai/sdk/v2/types";
 import type { OpencodeClient } from "@opencode-ai/sdk/v2/client";
@@ -66,9 +65,9 @@ export interface DisposableLike {
 }
 
 /**
- * Strukturiertes Minimum eines VS Code Webview (testbar mit Fake).
- * Der Dispose-Zeitpunkt kommt vom Host (Panel/View) über das
- * zurückgegebene Disposable von registerWebview.
+ * Structural minimum of a VS Code webview (testable with a fake).
+ * Disposal is driven by the host (panel/view) via the disposable
+ * returned from registerWebview.
  */
 export interface WebviewLike {
   postMessage(message: unknown): Thenable<unknown> | void | undefined;
@@ -80,72 +79,72 @@ export interface WorkspaceInfo {
   path: string;
 }
 
-/** VS Code-seitige Aktionen, die der Webview per Protokoll anfordert. */
+/** VS Code-side actions the webview requests via the protocol. */
 export interface ChatControllerActions {
   copyText(text: string): Promise<void> | void;
   insertAtCursor(text: string, language?: string): Promise<void> | void;
   openCodeFile(code: string, language: string): Promise<void> | void;
-  /** Liefert neue Anhänge (aktive Datei/Auswahl) oder null. */
+  /** Returns new attachments (active file/selection) or null. */
   attachActiveFile(): Promise<AttachmentRef[] | null>;
   attachSelection(): Promise<AttachmentRef[] | null>;
   /**
-   * Lokale Dateien (aus dem System-Dateidialog des Webviews, als
-   * data-URLs) anhängen: Bilder inline, andere Dateien als temporäre
-   * Datei auf dem Host. Liefert die neuen Anhänge oder null.
+   * Attach local files (from the webview's system file dialog, as data
+   * URLs): images inline, other files as a temp file on the host.
+   * Returns the new attachments or null.
    */
   saveLocalFiles(files: FilePayload[]): Promise<AttachmentRef[] | null>;
-  /** Optional: Session als Editor-Tab öffnen (undefined = aktuelle Session). */
+  /** Optional: open a session as an editor tab (undefined = current session). */
   openEditorPanel?(initial?: string | null): void;
-  /** Optional: einen neuen, leeren Chat-Tab im Editor öffnen. */
+  /** Optional: open a new, empty chat tab in the editor. */
   openNewChatTab?(): void;
-  /** Optional: lokalen OpenCode-Server neu starten (neue Konfiguration laden). */
+  /** Optional: restart the local OpenCode server (reload configuration). */
   restartServer?(): void | Promise<void>;
-  /** Optional: Server-Passwort-Dialog im Extension-Host öffnen. */
+  /** Optional: open the server password dialog in the extension host. */
   requestPasswordChange?(): void | Promise<void>;
   /**
-   * Optional: Bestätigung vor dem Wechsel in den Modus "bypass" (gibt
-   * auch Shell-Befehle ungefragt frei). false = Wechsel abbrechen.
-   * Ohne Implementierung wird nicht nachgefragt.
+   * Optional: confirm before switching to "bypass" mode (also approves
+   * shell commands without asking). false = cancel the switch.
+   * Without an implementation there is no prompt.
    */
   confirmBypassMode?(): Promise<boolean>;
   /**
-   * Optional: Daten für das Verwaltungs-Modal (Skills bzw. MCP) laden und
-   * per postCatalog an das auslösende Webview schicken.
+   * Optional: load data for the management modal (skills or MCP) and send
+   * it to the requesting webview via postCatalog.
    */
   openCatalog?(what: CatalogTab, target?: WebviewLike): void | Promise<void>;
-  /** Optional: einen Patch (unified diff) einer Datei anzeigen. */
+  /** Optional: show a file's patch (unified diff). */
   openPatch?(
     file: string,
     patch: string,
     options?: { kind: "session" | "revert" | "tool"; directory?: string }
   ): void | Promise<void>;
-  /** Optional: eine Aktion aus dem Verwaltungs-Modal ausführen. */
+  /** Optional: run an action from the management modal. */
   catalogAction?(action: CatalogAction, target?: WebviewLike): void | Promise<void>;
-  /** Optional: Server-Adresse manuell setzen (Eingabefeld der Extension). */
+  /** Optional: set the server address manually (extension input box). */
   setServerUrl?: () => void | Promise<void>;
-  /** Optional: Suchleiste offen/zu (Kontext-Schlüssel für Tastenkürzel). */
+  /** Optional: search bar open/closed (context key for keybindings). */
   setSearchOpen?: (open: boolean) => void;
-  /** Optional: Aufgabenliste (`experimental.todo`) in opencode.json schalten. */
+  /** Optional: toggle the todo list (`experimental.todo`) in opencode.json. */
   setTodoEnabled?: (enabled: boolean) => void | Promise<void>;
-  /** Optional: Aktion aus dem Einrichtungs-Banner (src/setup.ts). */
+  /** Optional: action from the setup banner (src/setup.ts). */
   setupAction?: (action: SetupAction) => void | Promise<void>;
 }
 
-/** Strukturiertes Minimum der ConfigService (Settings + SecretStorage). */
+/** Structural minimum of ConfigService (settings + SecretStorage). */
 export interface ConfigSource {
   get(): Promise<ServerConfig>;
   onDidChange(cb: () => void): DisposableLike;
   dispose(): void;
 }
 
-/** Strukturiertes Minimum der LocalTitleStore. */
+/** Structural minimum of LocalTitleStore. */
 export interface TitleStore {
   titleOf(sessionID: string): string | undefined;
   set(sessionID: string, title: string): Promise<void>;
   clear(sessionID: string): Promise<void>;
 }
 
-/** Strukturiertes Minimum von vscode.Memento (update(key, undefined) löscht). */
+/** Structural minimum of vscode.Memento (update(key, undefined) deletes). */
 export interface MementoLike {
   get<T>(key: string): T | undefined;
   update(key: string, value: unknown): Thenable<void>;
@@ -156,55 +155,55 @@ export interface ChatControllerOptions {
   titles: TitleStore;
   workspaceState: MementoLike;
   actions: ChatControllerActions;
-  /** Liefert den ersten Workspace-Ordner (Name + Pfad) oder null. */
+  /** Returns the first workspace folder (name + path) or null. */
   getWorkspace?: () => WorkspaceInfo | null;
-  /** Statusbar-Aktualisierung (Status, Detail, aktive Session busy?). */
+  /** Status bar update (status, detail, active session busy?). */
   onStatus?: (status: ConnectionStatus, detail: string | undefined, busy: boolean) => void;
-  /** Session-Liste wurde aktualisiert (für Titel-Pflege der Editor-Tabs). */
+  /** Session list updated (keeps editor tab titles current). */
   onSessionsChanged?: (sessions: SessionSummary[]) => void;
-  /** Ein Webview wurde an eine andere Session gebunden (Tab-Titel). */
+  /** A webview was bound to a different session (tab title). */
   onWebviewSessionChanged?: (webview: WebviewLike, sessionID: string | null) => void;
-  /** Nutzerhinweise (Fehlermeldungen als Info/Toast). */
+  /** User notifications (errors as info/toast). */
   notify: (text: string, kind: "info" | "error") => void;
-  /** Diagnose-Logging (Kanal "OpenCode Chat"); optional. */
+  /** Diagnostic logging (channel "OpenCode Chat"); optional. */
   log?: (message: string) => void;
-  /** Override für Tests: Client-Factory statt buildClient. */
+  /** Test override: client factory instead of buildClient. */
   makeClient?: (baseUrl: string, password?: string) => OpencodeClient;
-  /** Override für Tests: eigener Event-Stream statt client.v2.event.subscribe. */
+  /** Test override: custom event stream instead of client.v2.event.subscribe. */
   subscribe?: (client: OpencodeClient) => (signal: AbortSignal) => Promise<SseStream<V2Event>>;
-  /** Override für Tests: Stuck-Check-Verzögerung (Standard 15000). */
+  /** Test override: stuck-check delay (default 15000). */
   stuckCheckDelayMs?: number;
-  /** Override für Tests: Entprellung des Katalog-Re-Fetches (Standard 500). */
+  /** Test override: catalog re-fetch debounce (default 500). */
   catalogRefreshDelayMs?: number;
-  /** Locale für lokalisierte Meldungen (Default Deutsch). */
+  /** Locale for localized messages (default German). */
   locale?: Locale;
 }
 
 const MAX_STATES = 30;
 const META_REFRESH_DELAY_MS = 500;
-/** agent/model/command.updated: der Server schickt die Benachrichtigungen
- * gebündelt; ein gemeinsamer Re-Fetch-Timeout reicht. */
+/** agent/model/command.updated: the server sends these in bursts; one shared
+ * re-fetch timeout is enough. */
 const CATALOG_REFRESH_DELAY_MS = 500;
-// Stuck-Check: eine busy-Session ohne Frage-/Permission-Karte wartet vermutlich
-// auf eine unsichtbare Anfrage; nach dieser Zeit aktiv beim Server nachfragen.
+// Stuck check: a busy session without a question/permission card is probably
+// waiting on an invisible request; after this delay, actively ask the server.
 const STUCK_CHECK_DELAY_MS = 15000;
 const SELECTED_MODEL_KEY = "opencodeChat.selectedModel";
 const ACTIVE_SESSION_KEY = "opencodeChat.activeSession";
-/** Wie viele beendete Hintergrund-Aufgaben die Liste noch zeigt. */
+/** How many finished background jobs the list still shows. */
 const MAX_FINISHED_JOBS = 30;
-/** Text für „Weiter“ nach einer Unterbrechung (Abbruch, Zeitüberschreitung). */
+/** Text for "Continue" after an interruption (abort, timeout). */
 const CONTINUE_PROMPT = "Continue where you left off.";
 
-/** Ergebnis-Zustand eines Subagenten → Status. */
+/** Subagent result state → status. */
 function toSubagentStatus(state: string): SubagentJobStatus {
   if (state === "completed" || state === "running" || state === "cancelled") return state;
   return "failed";
 }
-/** Entwürfe des Eingabefelds pro Chat ("" = neuer Chat), überleben Reloads. */
+/** Composer drafts per chat ("" = new chat), survive reloads. */
 const DRAFTS_KEY = "opencodeChat.drafts";
-/** Höchstzahl gespeicherter Entwürfe (älteste fallen weg). */
+/** Maximum stored drafts (oldest are dropped). */
 const MAX_DRAFTS = 200;
-/** Zuletzt gesendete Prompts des Projekts (neueste zuerst). */
+/** Recently sent prompts of the project (newest first). */
 const PROMPT_HISTORY_KEY = "opencodeChat.promptHistory";
 const MAX_PROMPT_HISTORY = 100;
 const PANEL_TABS_KEY = "opencodeChat.panelTabs";
@@ -224,17 +223,17 @@ function isNonEmptyStringValue(x: unknown): x is string {
   return typeof x === "string" && x.length > 0;
 }
 
-/** Chat-Tab im Panel-Webview (rechte Fläche). */
+/** Chat tab in the panel webview (right-hand area). */
 export interface PanelTab {
   id: string;
-  /** An den Tab gebundene Session (null = neuer Chat). */
+  /** Session bound to the tab (null = new chat). */
   sessionID: string | null;
 }
 
 /**
- * Dekodiert die persistierten Panel-Tabs (workspaceState) defensiv.
- * Liefert null, wenn der Wert unbrauchbar ist – dann legt der Aufrufer
- * einen frischen Tab-Satz an.
+ * Defensively decodes the persisted panel tabs (workspaceState).
+ * Returns null if the value is unusable – the caller then creates a
+ * fresh tab set.
  */
 function parseStoredPanelTabs(
   raw: unknown
@@ -267,18 +266,17 @@ function parseStoredPanelTabs(
 }
 
 /**
- * Liest die `cause`-Kette eines (möglicherweise verschachtelten) Fehlers
- * bis zum tiefsten Fehler und gibt eine kurze, logbare Beschreibung zurück.
- * Wichtig, weil Fetch-/Network-Fehler (z. B. proxy-agent) das eigentliche
- * Problem oft erst in der tiefsten `cause` tragen
- * (z. B. "fetch failed" -> "ECONNREFUSED 127.0.0.1:4096").
+ * Follows an error's `cause` chain to the deepest error and returns a short,
+ * loggable description. Fetch/network errors (e.g. proxy-agent) often carry
+ * the real problem only in the deepest `cause`
+ * (e.g. "fetch failed" -> "ECONNREFUSED 127.0.0.1:4096").
  */
 function describeCause(err: unknown): string {
   let current: unknown = (err as { cause?: unknown } | null)?.cause;
   let deepest: unknown;
   for (let depth = 0; depth < 5 && current !== undefined && current !== null; depth++) {
     deepest = current;
-    // Solange die cause selbst ein Error mit eigener cause ist: tiefer gehen.
+    // Descend while the cause is itself an Error with its own cause.
     if (current instanceof Error) {
       const next = (current as { cause?: unknown }).cause;
       if (next !== undefined && next !== null) {
@@ -288,7 +286,7 @@ function describeCause(err: unknown): string {
     }
     break;
   }
-  if (deepest === undefined || deepest === null) return "keine";
+  if (deepest === undefined || deepest === null) return "none";
   if (deepest instanceof Error) return `${deepest.name}: ${deepest.message}`;
   if (typeof deepest === "string") return deepest;
   try {
@@ -333,9 +331,9 @@ export class ChatController {
 
   private readonly webviews = new Set<WebviewLike>();
   /**
-   * Pro Webview die gebundene Session (null = leerer Chat). Ein Webview
-   * zeigt immer genau diese Session; globale Operationen (ohne Ziel-Webview)
-   * verschieben nur die Webviews, die auf der alten Global-Session saßen.
+   * Bound session per webview (null = empty chat). A webview always shows
+   * exactly this session; global operations (no target webview) only move
+   * webviews that were on the old global session.
    */
   private readonly webviewSessions = new Map<WebviewLike, string | null>();
   private imageSeq = 0;
@@ -345,107 +343,105 @@ export class ChatController {
   private readonly pendingEvents = new Map<string, ChatEvent[]>();
   private sessionList: SessionSummary[] = [];
   private searchQuery = "";
-  /** Umfang der Chat-Liste (pro Workspace gespeichert, Default: Projekt). */
+  /** Chat list scope (stored per workspace, default: project). */
   private sessionScope: SessionScope = "project";
   private metaTimer: ReturnType<typeof setTimeout> | null = null;
-  /** model/command.updated -> entprellter Katalog-Re-Fetch. */
+  /** model/command.updated -> debounced catalog re-fetch. */
   private catalogTimer: ReturnType<typeof setTimeout> | null = null;
   private catalogPending = new Set<"models" | "commands" | "skills">();
   private models: ModelChoice[] = [];
-  /** Einrichtungs-Zustand (Ersteinrichtung, Dienst-Start, Provider). */
+  /** Setup state (first-run setup, service start, provider). */
   private setupIssue: SetupIssue | null = null;
   /**
-   * Status der Subagenten (Kind-Session-ID → Status) aus Jobs-API,
-   * `experimental.job.updated` und `Session.outcome`.
+   * Subagent status (child session ID → status) from the jobs API,
+   * `experimental.job.updated` and `Session.outcome`.
    */
   private readonly subagentStatus = new Map<string, SubagentJobStatus>();
-  /** Server-Funktionen aus der Konfiguration (undefined = unbekannt). */
+  /** Server features from the configuration (undefined = unknown). */
   private todoEnabled: boolean | undefined;
-  /** Session → Modus, dessen Server-Regeln zuletzt gesetzt wurden. */
+  /** Session → mode whose server rules were last applied. */
   private readonly appliedRules = new Map<string, PermissionMode>();
-  /** Kind-Session (Subagent) → Eltern-Session; für Weiterleitung und Modus. */
+  /** Child session (subagent) → parent session; for forwarding and mode. */
   private readonly childParent = new Map<string, string>();
-  /** Vom Nutzer gestoppte Jobs (zählen nicht als „unterbrochen“). */
+  /** Jobs stopped by the user (do not count as "interrupted"). */
   private readonly userStopped = new Set<string>();
-  /** Hintergrund-Aufgaben (Job-ID → Job), laufend und zuletzt beendet. */
+  /** Background jobs (job ID → job), running and recently finished. */
   private readonly jobs = new Map<string, JobView>();
-  /** Webviews mit offener Suchleiste (Kontext-Schlüssel für Esc). */
+  /** Webviews with an open search bar (context key for Esc). */
   private readonly searchOpenWebviews = new Set<WebviewLike>();
-  /** Zuletzt geladene Dateiänderungen pro Session (Änderungs-Panel). */
+  /** Last loaded file changes per session (changes panel). */
   private readonly changes = new Map<string, SessionFileDiff[]>();
   private selectedModel: ModelRef | null = null;
   /**
-   * Permission-Modus pro Session (Default "ask"). Extension-seitig,
-   * überlebt Webview-Reloads über den chatState-Snapshot; beim
-   * Extension-Host-Neustart fällt er auf "ask" zurück.
+   * Permission mode per session (default "ask"). Extension-side; survives
+   * webview reloads via the chatState snapshot, falls back to "ask" on
+   * extension host restart.
    */
   private readonly permissionModes = new Map<string, PermissionMode>();
   /**
-   * Agent vor dem Betreten des Plan-Modus (pro Session). Beim Verlassen
-   * des Plans (Wahl von Ask/Auto/Bypass) wird dieser wiederhergestellt;
-   * ohne Eintrag (Plan z. B. per TUI betreten) ist "build" der
-   * Standard-Agent des Servers.
+   * Agent before entering plan mode (per session), restored when leaving
+   * plan (choosing Ask/Auto/Bypass); without an entry (e.g. plan entered
+   * via TUI) the server's default agent "build" is used.
    */
   private readonly planReturnAgents = new Map<string, string>();
   /**
-   * Webviews mit leerem Chat, in denen Plan gewählt wurde: die nächste
-   * von diesem Webview erstellte Session wird direkt auf dem
-   * Plan-Agenten erzeugt (session.create mit agent).
+   * Empty-chat webviews where plan was chosen: the next session created
+   * from this webview starts directly on the plan agent (session.create
+   * with agent).
    */
   private readonly pendingPlanWebviews = new Set<WebviewLike>();
-  /** Leerer Chat: gewählter (nicht-Plan-)Agent für die nächste Session. */
+  /** Empty chat: chosen (non-plan) agent for the next session. */
   private readonly pendingAgents = new Map<WebviewLike, string>();
   /**
-   * Permission-Modus, der in einem leeren Chat gewählt wurde: gilt für
-   * die nächste von diesem Webview erstellte Session (vorher wurde die
-   * Wahl ohne Session still verworfen).
+   * Permission mode chosen in an empty chat: applies to the next session
+   * created from this webview (previously silently dropped without a
+   * session).
    */
   private readonly pendingModes = new Map<WebviewLike, PermissionMode>();
-  /** Verfügbare Slash-Befehle des Servers (Name + Beschreibung). */
+  /** Server's available slash commands (name + description). */
   private commands: CommandItem[] = [];
-  /** Skills des Servers (Slash-Menü + Skill-Verwaltung). */
+  /** Server skills (slash menu + skill management). */
   private skills: SkillItem[] = [];
-  /** Roh-Revert-Zustand je Session (`Session.Revert` inkl. Patches). */
+  /** Raw revert state per session (`Session.Revert` incl. patches). */
   private readonly reverts = new Map<string, unknown>();
-  /** Modal-Öffnung, die auf das "ready" der Seitenleiste wartet. */
+  /** Modal open request waiting for the sidebar's "ready". */
   private pendingCatalog: CatalogTab | null = null;
   private readonly attachments = new Map<string, AttachmentRef[]>();
   /**
-   * Editor-Kontext der Extension (aktive Datei + aktuelle Auswahl):
-   * Quelle der automatisch angehängten Composer-Chips. Gesendet werden
-   * die Anhänge wie bisher erst mit der Nachricht – die Erkennung läuft
-   * unabhängig davon immer weiter.
+   * Editor context (active file + current selection): source of the
+   * auto-attached composer chips. Attachments are only sent with the
+   * message; detection keeps running regardless.
    */
   private editorContext: { file: AttachmentRef | null; selection: AttachmentRef | null } = {
     file: null,
     selection: null
   };
   /**
-   * Verworfene Auto-Anhänge (× am Chip), pro Chip-Key (Session oder ""
-   * für leere Chats): Quelle-Schlüssel wie "file:<uri>" bzw.
-   * "sel:<uri>" (Datei-Granularität). Bleibt, bis die zugehörige Webview
-   * wieder angezeigt wird (onWebviewShown leert den Eintrag).
+   * Dismissed auto attachments (× on the chip), per chip key (session or ""
+   * for empty chats): source keys like "file:<uri>" or "sel:<uri>" (file
+   * granularity). Kept until the webview is shown again (onWebviewShown
+   * clears the entry).
    */
   private readonly dismissedAuto = new Map<string, Set<string>>();
-  /** IDs automatisch angehängter Chips, pro Chip-Key – zur Unterscheidung
-   * von manuell angehängten Chips mit derselben ID. */
+  /** IDs of auto-attached chips per chip key – to tell them apart from
+   * manually attached chips with the same ID. */
   private readonly autoChipIds = new Map<string, Set<string>>();
   private activeSessionID: string | null = null;
-  /** Chat-Tabs im Panel-Webview (rechte Fläche); Invariante: mindestens 1. */
+  /** Chat tabs in the panel webview (right-hand area); invariant: at least 1. */
   private panelTabs: PanelTab[] = [];
   private activePanelTabId: string | null = null;
   private panelTabSeq = 1;
-  /** Aktuell registriertes Panel-Webview (null = Panel nicht offen). */
+  /** Currently registered panel webview (null = panel not open). */
   private panelWebview: WebviewLike | null = null;
   private focusRequested = false;
-  /** Unbekannte Event-Typen, die bereits einmal in die Diagnose-Logs kamen. */
+  /** Unknown event types already logged once to diagnostics. */
   private readonly unmappedLogged = new Set<string>();
   private readonly stuckCheckDelayMs: number;
-  /** Entprellung für agent/model/command.updated (Test-Override). */
+  /** Debounce for agent/model/command.updated (test override). */
   private readonly catalogRefreshDelayMs: number;
-  /** Locale für lokalisierte Meldungen (Default Deutsch). */
+  /** Locale for localized messages (default German). */
   private readonly locale: Locale;
-  /** Aktive Stuck-Checks pro Session (sessionID -> Timer). */
+  /** Active stuck checks per session (sessionID -> timer). */
   private readonly stuckChecks = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor(options: ChatControllerOptions) {
@@ -477,32 +473,31 @@ export class ChatController {
       this.activePanelTabId = storedTabs.activeId;
       this.panelTabSeq = storedTabs.next;
     } else {
-      // Erster Start: ein Tab, der – wie bisher – die persistierte globale
-      // Session öffnet.
+      // First start: one tab that opens the persisted global session.
       this.panelTabs = [{ id: "tab-1", sessionID: this.activeSessionID }];
       this.activePanelTabId = "tab-1";
       this.panelTabSeq = 2;
     }
   }
 
-  /** Protokolliert eine Diagnose-Zeile (wirft nie, wenn Callback fehlt/bricht). */
+  /** Logs a diagnostic line (never throws if the callback is missing/fails). */
   private logLine(message: string): void {
     if (!this.log) return;
     try {
       this.log(message);
     } catch {
-      // Logging darf die Chat-Logik nicht stören.
+      // Logging must not disrupt chat logic.
     }
   }
 
   // -------------------------------------------------------------------------
-  // Verbindung
+  // Connection
   // -------------------------------------------------------------------------
 
   /**
-   * (Neu) verbindet: Health-Check (ping), danach SSE-Stream, Modelle und
-   * Session-Liste laden. Concurrente Aufrufe werden entprellt; ältere
-   * Generationen verwerfen ihre Ergebnisse.
+   * (Re)connects: health check (ping), then SSE stream, models and session
+   * list. Concurrent calls are coalesced; older generations discard their
+   * results.
    */
   async reconnect(): Promise<void> {
     if (this.disposed) return;
@@ -516,8 +511,7 @@ export class ChatController {
       this.resetSessionData();
       await this.connect();
       if (this.status !== "connected") return;
-      // Historie der global aktiven Session und aller an Webviews
-      // gebundenen Sessions neu laden.
+      // Reload history of the global active session and all webview-bound sessions.
       const toLoad = new Set<string>(this.boundSessionIDs());
       if (this.activeSessionID) toLoad.add(this.activeSessionID);
       for (const id of toLoad) {
@@ -547,10 +541,10 @@ export class ChatController {
     this.cfg = cfg;
     if (generation !== this.connectGeneration) return;
     this.logLine(
-      `Verbindungsversuch: ${cfg.baseUrl}` +
-        (cfg.discoveredService ? " [erkannter Service]" : "") +
-        ` (Timeout ${cfg.timeoutMs} ms, ` +
-        `Passwort: ${cfg.password ? "vorhanden" : "keins"})`
+      `Connecting: ${cfg.baseUrl}` +
+        (cfg.discoveredService ? " [discovered service]" : "") +
+        ` (timeout ${cfg.timeoutMs} ms, ` +
+        `password: ${cfg.password ? "set" : "none"})`
     );
     this.setStatus("connecting");
     const client = this.makeClient(cfg.baseUrl, cfg.password);
@@ -569,7 +563,7 @@ export class ChatController {
       if (generation !== this.connectGeneration) return;
       const e = err instanceof ChatServerError ? err : classifyError(err, cfg.baseUrl, this.locale);
       this.logLine(
-        `Ping Fehlschlag nach ${Date.now() - t0} ms: code=${e.code}, ` +
+        `Ping failed after ${Date.now() - t0} ms: code=${e.code}, ` +
           `message="${e.message}", cause=${describeCause(err)}`
       );
       if (e.code === "auth") this.setStatus("auth-error", e.message);
@@ -596,10 +590,10 @@ export class ChatController {
       onUnmapped: (type) => {
         if (this.unmappedLogged.has(type)) return;
         this.unmappedLogged.add(type);
-        this.logLine(`Unbekannter Event-Typ (einmalig gemeldet): ${type}`);
+        this.logLine(`Unknown event type (reported once): ${type}`);
       },
       onState: (st, detail) => {
-        this.logLine(`Stream-Zustand: ${st}${detail ? ` (Detail: ${detail})` : ""}`);
+        this.logLine(`Stream state: ${st}${detail ? ` (detail: ${detail})` : ""}`);
         if (this.disposed || generation !== this.connectGeneration) return;
         if (st === "open") {
           this.setStatus("connected");
@@ -635,7 +629,7 @@ export class ChatController {
   }
 
   private setStatus(status: ConnectionStatus, detail?: string): void {
-    this.logLine(`Status: ${this.status} -> ${status}${detail ? ` (Detail: ${detail})` : ""}`);
+    this.logLine(`Status: ${this.status} -> ${status}${detail ? ` (detail: ${detail})` : ""}`);
     this.status = status;
     this.statusDetail = detail;
     this.emitStatus();
@@ -646,7 +640,7 @@ export class ChatController {
     try {
       this.onStatus?.(this.status, this.statusDetail, this.activeBusy());
     } catch {
-      // Ein Fehler im Status-Callback darf die Chat-Logik nicht brechen.
+      // An error in the status callback must not break chat logic.
     }
   }
 
@@ -661,12 +655,11 @@ export class ChatController {
   // -------------------------------------------------------------------------
 
   /**
-   * Registriert einen Webview; das zurückgegebene Disposable meldet ihn
-   * ab (im Extension-Code auf onDidDispose von Panel/View aufrufen).
-   * `sessionID` wählt die Start-Sitzung: undefined = folgt der global
-   * aktiven Session, null = leerer Chat, string = genau diese Session.
-   * `kind` markiert das Panel-Webview, dessen Bindung nicht der
-   * Global-Session, sondern dem aktiven Chat-Tab folgt.
+   * Registers a webview; the returned disposable unregisters it (call on
+   * the panel/view's onDidDispose). `sessionID` picks the initial session:
+   * undefined = follow the global active session, null = empty chat,
+   * string = exactly this session. `kind` marks the panel webview, whose
+   * binding follows the active chat tab instead of the global session.
    */
   registerWebview(
     wv: WebviewLike,
@@ -686,8 +679,8 @@ export class ChatController {
       if (isWebviewMessage(raw)) void this.handleWebviewMessage(raw, wv);
     });
     this.sendSnapshot(wv);
-    // Ein neu registrierter Webview (z. B. nach Window-Restore) soll
-    // sofort die aktuellen Auto-Chips sehen.
+    // A newly registered webview (e.g. after window restore) should see the
+    // current auto chips immediately.
     this.refreshAutoChips();
     this.ensureHistoryLoaded(bound);
     return {
@@ -705,9 +698,8 @@ export class ChatController {
   }
 
   /**
-   * Suchleiste je Webview: Der Kontext-Schlüssel (Esc stoppt nicht) gilt,
-   * solange irgendein Webview die Suche offen hat; geschlossene oder neu
-   * geladene Webviews zählen nicht mehr.
+   * Search bar per webview: the context key (Esc does not stop) holds while
+   * any webview has search open; closed or reloaded webviews no longer count.
    */
   private setSearchOpenFor(wv: WebviewLike | undefined, open: boolean): void {
     if (!wv) return;
@@ -719,12 +711,11 @@ export class ChatController {
   }
 
   /**
-   * Lädt die Historie einer an einen Webview gebundenen Session nach,
-   * falls sie noch fehlt: Beim Window-Restore kann die Verbindung (und
-   * damit der Historie-Reload in reconnect) fertig sein, bevor der Tab
-   * registriert wird – ohne diesen Aufruf bliebe der Tab leer. Der
-   * Zustand wird danach an die gebundenen Webviews gesendet, falls das
-   * initiale Snapshot bereits ohne Historie ging.
+   * Loads the history of a webview-bound session if missing: on window
+   * restore the connection (and thus the history reload in reconnect) can
+   * finish before the tab registers – without this the tab stays empty.
+   * The state is then sent to bound webviews, in case the initial snapshot
+   * went out without history.
    */
   private ensureHistoryLoaded(sessionID: string | null): void {
     if (sessionID === null || this.status !== "connected") return;
@@ -734,32 +725,32 @@ export class ChatController {
       .catch((err) => this.notifyError(err));
   }
 
-  /** Session eines registrierten Webviews (null = leerer Chat). */
+  /** Session of a registered webview (null = empty chat). */
   webviewSession(wv: WebviewLike): string | null | undefined {
     return this.webviewSessions.get(wv);
   }
 
-  /** Global aktive Session (Statusleiste, Extension-Befehle). */
+  /** Global active session (status bar, extension commands). */
   getActiveSessionID(): string | null {
     return this.activeSessionID;
   }
 
   /**
-   * Ziel-Session einer Webview-Nachricht: Bindung des Ziel-Webviews,
-   * ohne Ziel-Webview die global aktive Session.
+   * Target session of a webview message: the target webview's binding,
+   * or the global active session without a target.
    */
   private sessionOf(target?: WebviewLike): string | null {
     if (target === undefined) return this.activeSessionID;
     const bound = this.webviewSessions.get(target);
-    // null = leere Chat-Bindung (bewusst) – keine Rückfall auf Global.
+    // null = deliberate empty-chat binding – no fallback to global.
     return bound === undefined ? this.activeSessionID : bound;
   }
 
-  /** Bindet ein Webview an eine Session; ruft onWebviewSessionChanged. */
+  /** Binds a webview to a session; calls onWebviewSessionChanged. */
   private setWebviewSession(wv: WebviewLike, sessionID: string | null): void {
     if (this.webviewSessions.get(wv) === sessionID) return;
     this.webviewSessions.set(wv, sessionID);
-    // Eine echte Bindung hebt die gemerkten Wahlen für den leeren Chat auf.
+    // A real binding clears the remembered empty-chat choices.
     if (sessionID !== null) {
       this.pendingPlanWebviews.delete(wv);
       this.pendingAgents.delete(wv);
@@ -768,11 +759,11 @@ export class ChatController {
     try {
       this.onWebviewSessionChanged?.(wv, sessionID);
     } catch {
-      // Ein Fehler im Callback darf die Chat-Logik nicht stören.
+      // A callback error must not disrupt chat logic.
     }
   }
 
-  /** Alle an Webviews gebundenen Session-IDs (ohne leere Chats). */
+  /** All webview-bound session IDs (excluding empty chats). */
   private boundSessionIDs(): Set<string> {
     const out = new Set<string>();
     for (const id of this.webviewSessions.values()) if (id !== null) out.add(id);
@@ -780,12 +771,12 @@ export class ChatController {
   }
 
   /**
-   * Verschiebt die Webviews, die genau an previousGlobal gebunden sind,
-   * auf newID (Follower-Regel für globale Operationen ohne Ziel).
+   * Moves webviews bound exactly to previousGlobal to newID (follower rule
+   * for global operations without a target).
    */
   private rebindGlobalFollowers(previousGlobal: string | null, newID: string | null): void {
     for (const [wv, bound] of this.webviewSessions) {
-      // Das Panel-Webview folgt seinem aktiven Tab, nicht der Global-Session.
+      // The panel webview follows its active tab, not the global session.
       if (wv === this.panelWebview) continue;
       if (bound === previousGlobal) this.setWebviewSession(wv, newID);
     }
@@ -796,12 +787,12 @@ export class ChatController {
     return false;
   }
 
-  /** Fokussiert das Eingabefeld im nächsten bereit gemeldeten Webview. */
+  /** Focuses the input in the next webview that reports ready. */
   requestFocusInput(): void {
     this.focusRequested = true;
   }
 
-  /** Fokussiert das Eingabefeld im angegebenen Webview (direkt, ohne das Einmal-Flag). */
+  /** Focuses the input in the given webview (directly, without the one-shot flag). */
   focusWebviewInput(target: WebviewLike): void {
     this.postTo(target, { type: "focusInput" });
   }
@@ -813,7 +804,7 @@ export class ChatController {
         (r as Promise<void>).catch(() => undefined);
       }
     } catch {
-      // Webview ist unterwegs entsorgt – ignorieren.
+      // Webview was disposed meanwhile – ignore.
     }
   }
 
@@ -825,7 +816,7 @@ export class ChatController {
     for (const m of msgs) this.broadcast(m);
   }
 
-  /** Vollständiger Zustand für ein (neu geladenes) Webview. */
+  /** Full state for a (re)loaded webview. */
   private sendSnapshot(target: WebviewLike): void {
     const sessionID = this.sessionOf(target);
     this.postTo(target, { type: "connection", status: this.status, detail: this.statusDetail });
@@ -845,7 +836,7 @@ export class ChatController {
     this.postTo(target, { type: "commands", commands: this.commands });
     this.postTo(target, { type: "skills", skills: this.skills });
     this.postTo(target, this.chatStateFor(sessionID, target));
-    // Nur das Panel-Webview rendert den Tab-Strip.
+    // Only the panel webview renders the tab strip.
     if (target === this.panelWebview) this.postTo(target, this.chatTabsMessage());
     if (this.focusRequested) {
       this.focusRequested = false;
@@ -872,9 +863,8 @@ export class ChatController {
       models: this.models,
       permissionMode: this.modeFor(sessionID, target),
       agent: this.agentOf(sessionID, target),
-      // Snapshot aus derselben Funktion, die auch das Webview live nutzt
-      // (src/usage.ts) – dort wird der Wert nach jedem Schritt selbst
-      // neu berechnet, hier dient er als konsistenter Startwert.
+      // Same function the webview uses live (src/usage.ts), which recomputes
+      // after each step; here it serves as a consistent initial value.
       usage: st ? usageFor(messages, this.effectiveModelRef(), this.models) : undefined,
       ...(sessionID && this.reverts.has(sessionID)
         ? { revert: toRevertView(this.reverts.get(sessionID)) }
@@ -884,8 +874,8 @@ export class ChatController {
   }
 
   /**
-   * Permission-Modus der Session; ohne Eintrag ist "ask" der Default.
-   * Leerer Chat: die gemerkte Moduswahl des Ziel-Webviews.
+   * Session's permission mode; "ask" by default.
+   * Empty chat: the target webview's remembered mode choice.
    */
   private modeFor(sessionID: string | null, target?: WebviewLike): PermissionMode {
     if (sessionID) return this.permissionModes.get(sessionID) ?? "ask";
@@ -893,15 +883,15 @@ export class ChatController {
   }
 
   /**
-   * Aktueller Agent der Session aus der Session-Liste (Server-Wahrheit).
-   * Ohne Session: gemerkte Plan-Wahl für den leeren Chat des Ziel-Webviews.
+   * Session's current agent from the session list (server truth).
+   * Without a session: the remembered choice for the target webview's empty chat.
    */
   private agentOf(sessionID: string | null, target?: WebviewLike): string | undefined {
     if (sessionID) return this.sessionList.find((s) => s.id === sessionID)?.agent;
     return this.pendingAgentFor(target);
   }
 
-  /** Im leeren Chat gemerkter Agent (Plan hat Vorrang). */
+  /** Agent remembered in an empty chat (plan takes precedence). */
   private pendingAgentFor(target?: WebviewLike): string | undefined {
     if (target === undefined) return undefined;
     if (this.pendingPlanWebviews.has(target)) return "plan";
@@ -909,9 +899,9 @@ export class ChatController {
   }
 
   /**
-   * Wechselt den Agenten der Session des Webviews (Agenten-Tab im Modal).
-   * Plan läuft über enterPlan (Rückkehr-Agent); im leeren Chat gilt die
-   * Wahl für die nächste Session. Optimistisch wie enterPlan.
+   * Switches the agent of the webview's session (agents tab in the modal).
+   * Plan goes through enterPlan (return agent); in an empty chat the choice
+   * applies to the next session. Optimistic like enterPlan.
    */
   useAgent(agent: string, target?: WebviewLike): void {
     if (agent === "plan") {
@@ -925,7 +915,7 @@ export class ChatController {
       if (agent === "build") this.pendingAgents.delete(target);
       else this.pendingAgents.set(target, agent);
       this.postTo(target, this.chatStateFor(null, target));
-      this.logLine(`Agent gemerkt (leerer Chat): ${agent}`);
+      this.logLine(`Agent remembered (empty chat): ${agent}`);
       return;
     }
     const id = this.sessionOf(target);
@@ -936,26 +926,26 @@ export class ChatController {
     this.setSessionAgent(id, agent);
     void s.switchAgent(id, agent).catch((err) => {
       this.setSessionAgent(id, previous);
-      this.logLine(`Agentenwechsel fehlgeschlagen (${id} -> ${agent}): ${describeCause(err)}`);
+      this.logLine(`Agent switch failed (${id} -> ${agent}): ${describeCause(err)}`);
       this.notifyError(err);
     });
   }
 
-  /** Alle sichtbaren Agenten des Servers (Agenten-Tab). */
+  /** All visible server agents (agents tab). */
   async listAgentViews(): Promise<AgentView[]> {
     const s = this.sessions;
     if (!s) return [];
     return s.listAgentViews(this.catalogLocation());
   }
 
-  /** Sendet jedem Webview den chatState seiner eigenen Session. */
+  /** Sends each webview the chatState of its own session. */
   private broadcastChatStates(): void {
     for (const wv of this.webviews) {
       this.postTo(wv, this.chatStateFor(this.sessionOf(wv), wv));
     }
   }
 
-  /** Sendet jedem Webview die Session-Liste mit seiner eigenen aktiven ID. */
+  /** Sends each webview the session list with its own active ID. */
   private broadcastSessionLists(): void {
     for (const wv of this.webviews) {
       this.postTo(wv, this.sessionListMessage(this.sessionOf(wv)));
@@ -978,16 +968,16 @@ export class ChatController {
   }
 
   /**
-   * Projektordner für den Listen-Filter: derselbe Pfad, mit dem neue
-   * Sessions angelegt werden (erster Workspace-Ordner). undefined bei
-   * Umfang "alle" oder ohne Workspace.
+   * Project folder for the list filter: the same path new sessions are
+   * created with (first workspace folder). undefined for scope "all" or
+   * without a workspace.
    */
   private sessionListDirectory(): string | undefined {
     if (this.sessionScope !== "project") return undefined;
     return this.getWorkspace?.()?.path;
   }
 
-  /** Nur Webviews, die genau an sessionID gebunden sind, bekommen den chatState. */
+  /** Only webviews bound exactly to sessionID get the chatState. */
   private notifyWebviewsOf(sessionID: string | null): void {
     for (const wv of this.webviews) {
       if (this.sessionOf(wv) === sessionID) this.postTo(wv, this.chatStateFor(sessionID, wv));
@@ -995,16 +985,16 @@ export class ChatController {
   }
 
   // -------------------------------------------------------------------------
-  // Chat-Tabs (Panel-Webview, rechte Fläche)
+  // Chat tabs (panel webview, right-hand area)
   // -------------------------------------------------------------------------
 
-  /** Der aktive Panel-Tab (Fallback: erster Tab; null = keine Tabs). */
+  /** The active panel tab (fallback: first tab; null = no tabs). */
   private activePanelTab(): PanelTab | null {
     if (this.panelTabs.length === 0) return null;
     return this.panelTabs.find((t) => t.id === this.activePanelTabId) ?? this.panelTabs[0] ?? null;
   }
 
-  /** Aktueller Tab-Zustand als Nachricht für das Panel-Webview. */
+  /** Current tab state as a message for the panel webview. */
   private chatTabsMessage(): ExtensionToWebview {
     return {
       type: "chatTabs",
@@ -1013,7 +1003,7 @@ export class ChatController {
     };
   }
 
-  /** Persistiert den Tab-Zustand und sendet ihn an das Panel-Webview. */
+  /** Persists the tab state and sends it to the panel webview. */
   private persistPanelTabs(): void {
     void this.state.update(PANEL_TABS_KEY, {
       tabs: this.panelTabs,
@@ -1023,14 +1013,14 @@ export class ChatController {
     this.broadcastChatTabs();
   }
 
-  /** Sendet den aktuellen Tab-Zustand an das Panel-Webview (wenn vorhanden). */
+  /** Sends the current tab state to the panel webview (if any). */
   private broadcastChatTabs(): void {
     if (this.panelWebview) this.postTo(this.panelWebview, this.chatTabsMessage());
   }
 
   /**
-   * Setzt den aktiven Tab; Panel-Webview und global aktive Session (für
-   * Statusleiste & Co.) folgen dem Tab.
+   * Sets the active tab; the panel webview and the global active session
+   * (status bar etc.) follow the tab.
    */
   private setActivePanelTab(id: string): void {
     const tab = this.panelTabs.find((t) => t.id === id);
@@ -1041,9 +1031,8 @@ export class ChatController {
   }
 
   /**
-   * Legt einen neuen Chat-Tab an ("+" im Panel, Strg+Alt+N). Ist
-   * sessionID nicht null und in einem anderen Tab bereits offen, wird
-   * dieser Tab stattdessen aktiviert.
+   * Creates a new chat tab ("+" in the panel, Ctrl+Alt+N). If sessionID is
+   * non-null and already open in another tab, that tab is activated instead.
    */
   createPanelTab(sessionID: string | null): void {
     if (sessionID !== null) {
@@ -1067,7 +1056,7 @@ export class ChatController {
     }
   }
 
-  /** Aktiviert einen Tab (Nachricht des Panel-Webviews). */
+  /** Activates a tab (panel webview message). */
   selectPanelTab(id: string): void {
     const tab = this.panelTabs.find((t) => t.id === id);
     if (!tab || this.activePanelTabId === id) return;
@@ -1078,8 +1067,8 @@ export class ChatController {
   }
 
   /**
-   * Schließt einen Tab (Nachricht des Panel-Webviews). War es der letzte
-   * Tab, übernimmt ein neuer, leerer Tab seinen Platz.
+   * Closes a tab (panel webview message). If it was the last tab, a new
+   * empty tab takes its place.
    */
   closePanelTab(id: string): void {
     const idx = this.panelTabs.findIndex((t) => t.id === id);
@@ -1106,8 +1095,8 @@ export class ChatController {
   }
 
   /**
-   * Ordnet eine neu erstellte Server-Session dem aktiven (leeren) Panel-Tab
-   * zu – die Server-Session entsteht erst mit dem ersten Prompt.
+   * Assigns a newly created server session to the active (empty) panel tab –
+   * the server session only comes into being with the first prompt.
    */
   private promotePanelTab(sessionID: string): void {
     const tab = this.activePanelTab();
@@ -1118,9 +1107,9 @@ export class ChatController {
   }
 
   /**
-   * Synchronisiert die Panel-Tabs, nachdem das Panel-Webview an eine
-   * Session gebunden wurde (openSession aus dem Panel): Der vorhandene
-   * Tab der Session wird aktiviert, sonst entsteht ein neuer Tab.
+   * Syncs panel tabs after the panel webview was bound to a session
+   * (openSession from the panel): activates the session's existing tab,
+   * otherwise creates a new one.
    */
   private syncPanelTabTo(sessionID: string | null): void {
     const existing = this.panelTabs.find((t) => t.sessionID === sessionID);
@@ -1134,14 +1123,14 @@ export class ChatController {
     this.persistPanelTabs();
   }
 
-  /** Fokussiert das Eingabefeld im Panel-Webview (falls es schon offen ist). */
+  /** Focuses the input in the panel webview (if already open). */
   focusPanelInput(): void {
     this.focusRequested = true;
     if (this.panelWebview) this.postTo(this.panelWebview, { type: "focusInput" });
   }
 
   // -------------------------------------------------------------------------
-  // Event-Routing
+  // Event routing
   // -------------------------------------------------------------------------
 
   private handleEvent(ev: ChatEvent): void {
@@ -1156,7 +1145,7 @@ export class ChatController {
         this.permissionModes.delete(deletedID);
         this.planReturnAgents.delete(deletedID);
         this.cancelStuckCheck(deletedID);
-        // Betroffene Webviews auf einen leeren Chat umbinden.
+        // Rebind affected webviews to an empty chat.
         for (const wv of this.webviews) {
           if (this.webviewSessions.get(wv) === deletedID) {
             this.setWebviewSession(wv, null);
@@ -1164,8 +1153,8 @@ export class ChatController {
           }
         }
         if (this.activeSessionID === deletedID) this.setActive(null);
-        // Panel-Tabs aufräumen: aktiver Tab der Session schließt sich,
-        // Hintergrund-Tabs dieser Session werden zu leeren Tabs.
+        // Clean up panel tabs: the session's active tab closes, background
+        // tabs of this session become empty tabs.
         if (this.panelTabs.some((t) => t.sessionID === deletedID)) {
           const active = this.activePanelTab();
           if (active && active.sessionID === deletedID) {
@@ -1181,9 +1170,9 @@ export class ChatController {
       this.scheduleSessionListRefresh();
       return;
     }
-    // Agent-Wechsel (TUI, CLI oder Extension): Anzeigedaten der
-    // Session-Liste aktuell halten; Webviews der Session erhalten den
-    // neuen Agenten im chatState (Modus-Pill zeigt dann "Plan").
+    // Agent switch (TUI, CLI or extension): keep session list data current;
+    // the session's webviews get the new agent in chatState (mode pill then
+    // shows "Plan").
     if (ev.kind === "agentSwitched") {
       const entry = this.sessionList.find((x) => x.id === ev.sessionID);
       if (entry) {
@@ -1193,19 +1182,18 @@ export class ChatController {
       }
       return;
     }
-    // Katalog-Benachrichtigung (model/command.updated): die Payload ist
-    // leer, nur das Location. Die Liste kann sich geändert haben, daher
-    // entprellt neu laden. ("agents" wird ignoriert – es gibt kein
-    // Agenten-Menü mehr, s. 0.6.0.)
+    // Catalog notification (model/command.updated): empty payload, only the
+    // location. The list may have changed, so reload debounced. ("agents" is
+    // ignored – there is no agent menu anymore, see 0.6.0.)
     if (ev.kind === "catalogChanged") {
       if (ev.what !== "agents") this.scheduleCatalogRefresh(ev.what);
       return;
     }
-    // Kompaktierung abgeschlossen: der Server hat die Historie asynchron
-    // umgeschrieben. Neu laden und alle Webviews benachrichtigen, damit
-    // Nachrichtenliste und Nutzungsanzeige die Zusammenfassung zeigen.
-    // Zurückspulen (Server-Events, auch aus anderen Clients): Zustand
-    // übernehmen; nach dem commit sind Nachrichten weg → Historie neu.
+    // Compaction finished: the server rewrote the history asynchronously.
+    // Reload and notify all webviews so the message list and usage display
+    // show the summary.
+    // Revert (server events, also from other clients): adopt the state;
+    // after commit messages are gone → reload history.
     if (ev.kind === "revertStaged") {
       this.reverts.set(ev.sessionID, ev.revert);
       this.postRevert(ev.sessionID);
@@ -1227,8 +1215,8 @@ export class ChatController {
       this.upsertJobs([ev.job]);
       return;
     }
-    // Ergebnis eines Subagenten (auch nach „Weiter“ ein zweites): der
-    // neueste Zustand gilt für Karte und Hintergrund-Liste.
+    // Subagent result (a second one after "Continue"): the latest state
+    // applies to the card and the background list.
     if (ev.kind === "synthetic") {
       const result = subagentResultOf(ev.metadata, ev.description);
       if (result) this.setSubagentStatus([[result.childID, toSubagentStatus(result.state)]]);
@@ -1239,7 +1227,7 @@ export class ChatController {
         .catch((err) => this.notifyError(err));
       return;
     }
-    // Ein Session-Fehler ohne sessionID trifft jede gerade aktive Session.
+    // A session error without sessionID hits every currently busy session.
     const targets: string[] =
       ev.kind === "sessionError"
         ? ev.sessionID === undefined
@@ -1278,9 +1266,9 @@ export class ChatController {
   }
 
   /**
-   * Setzt die Server-Regeln passend zum Permission-Modus (Subagenten: Modus
-   * des Haupt-Chats). Nur bei Änderung; ältere Server ohne Session-Regeln
-   * lehnen ab – dann bleibt es bei der Auto-Freigabe der Extension.
+   * Sets server rules matching the permission mode (subagents: the main
+   * chat's mode). Only on change; older servers without session rules
+   * reject – then the extension's auto-approval remains.
    */
   private async applySessionRules(sessionID: string): Promise<void> {
     const s = this.sessions;
@@ -1290,13 +1278,13 @@ export class ChatController {
     this.appliedRules.set(sessionID, mode);
     try {
       await s.setSessionPermissions(sessionID, sessionRulesFor(mode));
-      this.logLine(`Server-Regeln für ${sessionID}: ${mode}`);
+      this.logLine(`Server rules for ${sessionID}: ${mode}`);
     } catch (err) {
-      this.logLine(`Server-Regeln für ${sessionID} nicht gesetzt: ${describeCause(err)}`);
+      this.logLine(`Server rules for ${sessionID} not set: ${describeCause(err)}`);
     }
   }
 
-  /** Oberste Session eines Subagenten-Baums (die Session selbst, wenn keine Kind-Session). */
+  /** Root session of a subagent tree (the session itself if not a child). */
   private rootOf(sessionID: string): string {
     let id = sessionID;
     for (let i = 0; i < 20; i++) {
@@ -1307,17 +1295,17 @@ export class ChatController {
     return id;
   }
 
-  /** Anzeigename eines Subagenten (Agent · Aufgabe) für weitergeleitete Karten. */
+  /** Subagent display name (agent · task) for forwarded cards. */
   private subagentLabel(childID: string): string {
     const job = this.jobs.get(childID);
     return [job?.agent, job?.description ?? job?.title].filter(Boolean).join(" · ") || childID;
   }
 
   /**
-   * Berechtigungs-Anfragen eines Subagenten erscheinen auch im Haupt-Chat:
-   * Kind-Sessions sind an kein Webview gebunden, ohne Weiterleitung warteten
-   * sie unbemerkt (live beobachtet). Die Karte behält die Kind-Session (die
-   * Antwort geht dorthin) und trägt den Subagenten als Hinweis.
+   * Subagent permission requests also show in the main chat: child sessions
+   * are not bound to any webview, so without forwarding they waited unnoticed
+   * (observed live). The card keeps the child session (the reply goes there)
+   * and carries the subagent as a hint.
    */
   private forwardToRoot(sessionID: string, emitted: ExtensionToWebview[]): void {
     const root = this.rootOf(sessionID);
@@ -1335,7 +1323,7 @@ export class ChatController {
     }
   }
 
-  /** Offene Anfragen der Subagenten eines Chats (für den Snapshot). */
+  /** Pending subagent requests of a chat (for the snapshot). */
   private childPermissions(rootID: string): PermissionCard[] {
     const out: PermissionCard[] = [];
     for (const [id, st] of this.sessionStates) {
@@ -1348,11 +1336,10 @@ export class ChatController {
   }
 
   /**
-   * Auto-Freigabe nach dem Permission-Modus: Neuaufgetretene
-   * Permission-Karten, die der Modus der Session automatisch freigibt,
-   * werden (noch vor dem Broadcast) als `autoApproved` markiert und die
-   * Freigabe wird an den Server gesendet. Das Webview rendert solche
-   * Karten gedimmt mit Badge statt Aktionsknöpfen.
+   * Auto-approval by permission mode: new permission cards the session's
+   * mode approves are marked `autoApproved` (before the broadcast) and the
+   * approval is sent to the server. The webview renders such cards dimmed
+   * with a badge instead of action buttons.
    */
   private maybeAutoApproveEmit(
     sessionID: string,
@@ -1377,15 +1364,14 @@ export class ChatController {
   }
 
   /**
-   * Markiert die übergebenen (bereits im Session-Zustand vorhandenen)
-   * Karten, deren Aktion der aktuelle Modus automatisch freigibt, als
-   * `autoApproved` und sendet die Freigaben. Liefert die freigegebenen
-   * Request-IDs (leer, wenn keine passt).
+   * Marks the given cards (already in session state) whose action the
+   * current mode auto-approves as `autoApproved` and sends the approvals.
+   * Returns the approved request IDs (empty if none match).
    */
   private markAutoApproved(sessionID: string, cards: PermissionCard[]): string[] {
     const st = this.sessionStates.get(sessionID);
     if (!st) return [];
-    // Subagenten folgen dem Modus ihres Haupt-Chats.
+    // Subagents follow their main chat's mode.
     const mode = this.modeFor(this.rootOf(sessionID));
     const auto = cards.filter((c) => shouldAutoApprove(mode, c.action));
     if (auto.length === 0) return [];
@@ -1398,18 +1384,17 @@ export class ChatController {
   }
 
   /**
-   * Sendet die Auto-Freigabe (reply "once") an den Server und löst den
-   * Request lokal auf. Schlägt die Antwort fehl (z. B. Request wurde
-   * woanders bereits beantwortet), wird die Karte wieder actionierbar –
-   * der Modus darf den Nutzer nicht blockieren.
+   * Sends the auto-approval (reply "once") to the server and resolves the
+   * request locally. If the reply fails (e.g. already answered elsewhere),
+   * the card becomes actionable again – the mode must not block the user.
    */
   private async autoApprovePermission(sessionID: string, card: PermissionCard): Promise<void> {
     const s = this.sessions;
     if (!s || this.disposed) return;
     try {
       await s.replyPermission(sessionID, card.id, "once");
-      // Lokale Auflösung, damit die Karte verschwindet, falls das
-      // Server-Echo (permission.v2.replied) nicht oder spät kommt.
+      // Resolve locally so the card disappears even if the server echo
+      // (permission.v2.replied) is missing or late.
       this.applyEvent(sessionID, {
         kind: "permissionReplied",
         sessionID,
@@ -1419,12 +1404,12 @@ export class ChatController {
     } catch (err) {
       this.unmarkAutoApproved(sessionID, card.id);
       this.logLine(
-        `Auto-Freigabe fehlgeschlagen (${card.id}, Aktion ${card.action}): ${describeCause(err)}`
+        `Auto-approval failed (${card.id}, action ${card.action}): ${describeCause(err)}`
       );
     }
   }
 
-  /** Entmarkiert eine Karte nach fehlgeschlagener Auto-Freigabe. */
+  /** Unmarks a card after a failed auto-approval. */
   private unmarkAutoApproved(sessionID: string, requestID: string): void {
     const st = this.sessionStates.get(sessionID);
     const card = st ? st.pendingPermissions.get(requestID) : undefined;
@@ -1438,8 +1423,8 @@ export class ChatController {
   }
 
   /**
-   * Begrenzt den Zustands-Cache; älteste inaktive Session wird verworfen.
-   * Die globale Session und alle an Webviews gebundenen bleiben erhalten.
+   * Bounds the state cache by dropping the oldest inactive session.
+   * The global session and all webview-bound sessions are kept.
    */
   private evictStates(): void {
     const protectedIDs = this.boundSessionIDs();
@@ -1464,14 +1449,14 @@ export class ChatController {
   }
 
   // -------------------------------------------------------------------------
-  // Stuck-Check (Rettung bei unsichtbar ausstehenden Requests)
+  // Stuck check (rescue for invisibly pending requests)
   // -------------------------------------------------------------------------
 
   /**
-   * Stuck-Rettung: eine busy-Session ohne Karte wartet vermutlich auf eine
-   * Anfrage, die die Extension nie erhalten hat (Events kommen nach einem
-   * Reconnect nicht erneut). Setzt einen Einweg-Timer, der `syncPendingRequests`
-   * auslöst; bei Cards oder Idle wird ein laufender Timer storniert.
+   * Stuck rescue: a busy session without a card is probably waiting on a
+   * request the extension never received (events are not replayed after a
+   * reconnect). Sets a one-shot timer that triggers `syncPendingRequests`;
+   * cards or idle cancel a running timer.
    */
   private maybeScheduleStuckCheck(sessionID: string): void {
     const st = this.sessionStates.get(sessionID);
@@ -1502,12 +1487,11 @@ export class ChatController {
   }
 
   /**
-   * Holt ausstehende Frage-/Permission-Requests der Session vom Server und
-   * zeigt neue Karten in den Webviews (nur neue Karten werden ergänzt,
-   * vorhandene bleiben unangetastet). Läuft der Session-Zustand während
-   * des Abrufs weg, wird verworfen. Solange die Session busy ohne Karten
-   * bleibt, wiederholt sich der Check; schlägt der Abruf selbst fehl,
-   * wird nicht erneut geplant (nächste Events triggern ihn wieder).
+   * Fetches the session's pending question/permission requests from the
+   * server and shows new cards (existing ones stay untouched). Discarded if
+   * the session state goes away during the fetch. Repeats while the session
+   * stays busy without cards; if the fetch itself fails, it is not
+   * rescheduled (the next events trigger it again).
    */
   private async syncPendingRequests(sessionID: string): Promise<void> {
     if (this.disposed || this.loading.has(sessionID)) return;
@@ -1539,10 +1523,9 @@ export class ChatController {
       next = { ...next, pendingQuestions: qs, pendingPermissions: ps };
       this.sessionStates.set(sessionID, next);
       this.logLine(
-        `Stuck-Check: ${added} ausstehende ${added === 1 ? "Anfrage" : "Anfragen"} für ${sessionID} nachgeladen`
+        `Stuck check: loaded ${added} pending ${added === 1 ? "request" : "requests"} for ${sessionID}`
       );
-      // Nachgeladene Karten, die der Modus automatisch freigibt, genauso
-      // behandeln wie live aufgetretene.
+      // Treat late-loaded cards the mode auto-approves like live ones.
       this.markAutoApproved(sessionID, newPerms);
       this.notifyWebviewsOf(sessionID);
     }
@@ -1557,7 +1540,7 @@ export class ChatController {
     }
   }
 
-  /** session.created/updated/deleted -> entprellte Aktualisierung der Liste. */
+  /** session.created/updated/deleted -> debounced list refresh. */
   private scheduleSessionListRefresh(): void {
     if (this.metaTimer) return;
     this.metaTimer = setTimeout(() => {
@@ -1575,10 +1558,7 @@ export class ChatController {
     this.catalogPending.clear();
   }
 
-  /**
-   * model/command.updated -> entprellte Aktualisierung der betroffenen
-   * Kataloge.
-   */
+  /** model/command.updated -> debounced refresh of the affected catalogs. */
   private scheduleCatalogRefresh(what: "models" | "commands" | "skills"): void {
     this.catalogPending.add(what);
     if (this.catalogTimer) return;
@@ -1612,15 +1592,15 @@ export class ChatController {
       } catch {
         active = new Set();
       }
-      // Leere Sessions (nie beantwortet) ausblenden – außer sie sind gerade
-      // in Benutzung (aktiv, geöffnet, laufend) oder lokal benannt.
+      // Hide empty sessions (never answered) – unless in use (active, open,
+      // running) or locally named.
       const inUse = new Set<string>(
         [this.activeSessionID, ...this.webviewSessions.values()].filter(
           (id): id is string => typeof id === "string"
         )
       );
       list = infos
-        // Kind-Sessions (Subagenten) erscheinen als Karte im Eltern-Chat.
+        // Child sessions (subagents) appear as a card in the parent chat.
         .filter((info) => typeof info.parentID !== "string" || inUse.has(info.id))
         .filter(
           (info) =>
@@ -1636,7 +1616,7 @@ export class ChatController {
           })
         );
     } catch {
-      return; // Server gerade nicht erreichbar: alte Liste behalten.
+      return; // Server currently unreachable: keep the old list.
     }
     if (this.searchQuery.length > 0) {
       const q = this.searchQuery.toLowerCase();
@@ -1646,22 +1626,22 @@ export class ChatController {
     try {
       this.onSessionsChanged?.(list);
     } catch {
-      // Ein Fehler im Callback darf die Chat-Logik nicht stören.
+      // A callback error must not disrupt chat logic.
     }
     this.broadcastSessionLists();
   }
 
   /**
-   * Öffnet eine Session (Historie laden); null = leerer Chat. Mit `target`
-   * wird nur dieses Webview umgebunden; ohne Ziel wandern die Webviews,
-   * die auf der alten Global-Session saßen, mit (Follower-Regel).
+   * Opens a session (loads history); null = empty chat. With `target` only
+   * that webview is rebound; without, webviews on the old global session
+   * follow (follower rule).
    */
   async openSession(sessionID: string | null, target?: WebviewLike): Promise<void> {
     const previousGlobal = this.activeSessionID;
     this.setActive(sessionID);
     if (target !== undefined) {
       this.setWebviewSession(target, sessionID);
-      // Panel: Tab für diese Session aktivieren oder neu anlegen.
+      // Panel: activate or create the tab for this session.
       if (target === this.panelWebview) this.syncPanelTabTo(sessionID);
     } else {
       this.rebindGlobalFollowers(previousGlobal, sessionID);
@@ -1672,8 +1652,8 @@ export class ChatController {
   }
 
   /**
-   * Lädt die Historie einer Session (ohne Bindung oder Broadcast).
-   * Werft, wenn die Abrufe fehlschlagen.
+   * Loads a session's history (no binding or broadcast).
+   * Throws if the fetches fail.
    */
   private async loadHistory(sessionID: string): Promise<void> {
     const s = this.sessions;
@@ -1690,12 +1670,12 @@ export class ChatController {
           .activeSessions()
           .then((set) => set.has(sessionID))
           .catch(() => false),
-        // Ausstehende Requests nachladen: SSE-Events kommen nach einem
-        // Reconnect nicht erneut, ohne diesen Abruf bleiben verpasste
-        // Fragen/Permissions unsichtbar (Session hängt "busy").
+        // Load pending requests: SSE events are not replayed after a
+        // reconnect; without this, missed questions/permissions stay
+        // invisible (session hangs "busy").
         s.listPendingQuestions(sessionID).catch(() => null),
         s.listPendingPermissions(sessionID).catch(() => null),
-        // Vorgemerktes Zurückspulen (überlebt Neuladen/Reconnect).
+        // Staged revert (survives reload/reconnect).
         s
           .getRevertRaw(sessionID)
           .then((raw) => {
@@ -1708,8 +1688,8 @@ export class ChatController {
       const old = this.sessionStates.get(sessionID);
       const known = new Set(views.map((v) => v.id));
       const all = [...views];
-      // Live-Nachrichten, die der Server noch nicht persistiert hat
-      // (z. B. laufende Antwort), behalten ihren Platz am Ende.
+      // Live messages not yet persisted by the server (e.g. a running
+      // reply) keep their place at the end.
       if (old) {
         for (const id of old.messageOrder) {
           const m = old.messages.get(id);
@@ -1724,9 +1704,8 @@ export class ChatController {
       st.messages = new Map(all.map((v) => [v.id, v]));
       st.busy = busy;
       st.status = busy ? "busy" : "idle";
-      // Ausstehende Karten: der Server gewinnt (seine Liste ist aktuell);
-      // nur wenn der Abruf fehlgeschlagen ist, überleben die Karten, die
-      // wir lokal kennen.
+      // Pending cards: the server wins (its list is current); only if the
+      // fetch failed do locally known cards survive.
       if (questions !== null) {
         st.pendingQuestions = new Map(questions.map((q) => [q.id, q]));
       } else if (old && old.pendingQuestions.size > 0) {
@@ -1753,8 +1732,8 @@ export class ChatController {
   }
 
   /**
-   * Leerer Chat; die Server-Session entsteht erst mit dem ersten Prompt.
-   * Mit `target` wird nur dieses Webview geleert.
+   * Empty chat; the server session only comes into being with the first
+   * prompt. With `target` only that webview is cleared.
    */
   async newSession(target?: WebviewLike): Promise<void> {
     const previousGlobal = this.activeSessionID;
@@ -1774,9 +1753,9 @@ export class ChatController {
   }
 
   /**
-   * Umbenennen: zuerst auf dem Server (PATCH, sichtbar für alle Clients);
-   * gelingt das nicht (älterer Server, offline), bleibt es beim lokalen
-   * Anzeigetitel wie bisher. Ein Server-Titel ersetzt einen alten lokalen.
+   * Rename: on the server first (PATCH, visible to all clients); if that
+   * fails (older server, offline), fall back to the local display title.
+   * A server title replaces an old local one.
    */
   async renameSession(sessionID: string, title: string): Promise<void> {
     const t = title.trim();
@@ -1788,9 +1767,7 @@ export class ChatController {
         await s.renameSession(sessionID, t);
         onServer = true;
       } catch (err) {
-        this.logLine(
-          `Umbenennen auf dem Server fehlgeschlagen (${sessionID}): ${describeCause(err)}`
-        );
+        this.logLine(`Rename on server failed (${sessionID}): ${describeCause(err)}`);
       }
     }
     if (onServer) {
@@ -1804,14 +1781,14 @@ export class ChatController {
   }
 
   /**
-   * Session endgültig löschen (inkl. Kind-Sessions). Das Server-Event
-   * `session.deleted` räumt Zustand, Tabs und die aktive Session auf.
+   * Permanently deletes a session (incl. child sessions). The server event
+   * `session.deleted` cleans up state, tabs and the active session.
    */
   async deleteSession(sessionID: string): Promise<void> {
     const s = this.sessions;
     if (!s) return;
     await s.deleteSession(sessionID);
-    this.logLine(`Session gelöscht: ${sessionID}`);
+    this.logLine(`Session deleted: ${sessionID}`);
     if (this.titles.titleOf(sessionID) !== undefined) await this.titles.clear(sessionID);
     void this.refreshSessions();
   }
@@ -1825,13 +1802,13 @@ export class ChatController {
     if (scope === this.sessionScope) return;
     this.sessionScope = scope;
     void this.state.update(SESSION_SCOPE_KEY, scope === "all" ? "all" : undefined);
-    // Sofort umschalten (Umschalter-Zustand), Liste folgt vom Server.
+    // Switch immediately (toggle state); the list follows from the server.
     this.broadcastSessionLists();
     await this.refreshSessions();
   }
 
   // -------------------------------------------------------------------------
-  // Senden / Stoppen / Wiederholen
+  // Send / stop / retry
   // -------------------------------------------------------------------------
 
   async send(
@@ -1843,19 +1820,19 @@ export class ChatController {
     const trimmed = text.trim();
     if (trimmed.length === 0 && chips.length === 0) return;
     if (this.status === "auth-error") {
-      this.logLine("Senden abgelehnt: status=auth-error");
+      this.logLine("Send rejected: status=auth-error");
       this.notify(t(this.locale, "notifyAuth"), "error");
       return;
     }
     if (this.status === "unreachable" || this.status === "disconnected") {
-      this.logLine(`Senden abgelehnt: status=${this.status}`);
+      this.logLine(`Send rejected: status=${this.status}`);
       this.notify(t(this.locale, "notifyNoConnection"), "error");
       return;
     }
     const s = this.sessions;
     if (!s || !this.cfg) {
       this.logLine(
-        `Senden abgebrochen: ${!s ? "keine SessionService" : "keine Konfiguration"} ` +
+        `Send aborted: ${!s ? "no SessionService" : "no configuration"} ` +
           `(status=${this.status})`
       );
       return;
@@ -1868,59 +1845,58 @@ export class ChatController {
         const info = await s.createSession(
           this.effectiveModelRef() ?? undefined,
           ws ? { directory: ws.path } : undefined,
-          // Leerer Chat mit Agenten-Wahl (Plan oder anderer): Session direkt darauf.
+          // Empty chat with an agent choice (plan or other): create the session on it.
           this.pendingAgentFor(target)
         );
         sessionID = info.id;
-        this.logLine(`Session erstellt: ${sessionID}`);
-        // NOCH VOR der Bindung aufräumen: setWebviewSession hebt die
-        // gemerkten Wahlen für den leeren Chat auf.
+        this.logLine(`Session created: ${sessionID}`);
+        // Clean up BEFORE binding: setWebviewSession clears the remembered
+        // empty-chat choices.
         this.applyPendingCreation(sessionID, target);
         if (target !== undefined) {
           this.setWebviewSession(target, sessionID);
         } else {
           this.rebindGlobalFollowers(previousGlobal, sessionID);
         }
-        // Panel: der leere Tab wird zum Tab der neuen Session.
+        // Panel: the empty tab becomes the new session's tab.
         if (target === this.panelWebview) this.promotePanelTab(sessionID);
         this.sessionStates.set(sessionID, createChatSessionState(sessionID));
-        // Die Chips des leeren Chats wandern in die neue Session; solange
-        // noch ein Webview auf "" hängt, bleiben deren Chips dort.
+        // The empty chat's chips move to the new session; while a webview is
+        // still on "", its chips stay there.
         if (!this.hasEmptyWebview()) this.attachments.delete("");
       }
       this.setActive(sessionID);
       this.attachments.set(sessionID, chips);
       this.broadcast({ type: "attachments", sessionID, attachments: chips });
-      // Vorgemerktes Zurückspulen gilt mit der neuen Nachricht als bestätigt.
+      // A staged revert counts as confirmed with the new message.
       await this.commitPendingRevert(sessionID);
-      // Server-Regeln zum Modus (auch für ältere Sessions ohne Regeln).
+      // Server rules for the mode (also for older sessions without rules).
       await this.applySessionRules(sessionID);
       const input = toPromptInput(trimmed, this.collectSendAttachments(chips));
-      // „Stoppen und senden“: laufende Antwort erst unterbrechen.
+      // "Stop and send": interrupt the running reply first.
       if (delivery === "interrupt" && this.sessionStates.get(sessionID)?.busy) {
         await s.interrupt(sessionID);
       } else if (delivery === "steer" || delivery === "queue") {
         input.delivery = delivery;
       }
       await s.sendPrompt(sessionID, input);
-      // Der Prompt ist angenommen: die Composer-Chips wandern jetzt in der
-      // Nutzernachricht mit und werden verbraucht. Ohne Leeren klebt der Chip
-      // und ein leeres Enter versendet dieselben Anhänge erneut.
+      // Prompt accepted: the composer chips went with the user message and
+      // are consumed. Without clearing, the chip sticks and an empty Enter
+      // resends the same attachments.
       this.attachments.set(sessionID, []);
       this.broadcast({ type: "attachments", sessionID, attachments: [] });
-      // Auto-Chips (aktive Datei/Auswahl) erscheinen danach wieder: die
-      // Erkennung läuft immer weiter, gesendet wurden sie nur mit
-      // dieser einen Nachricht.
+      // Auto chips (active file/selection) reappear: detection keeps
+      // running, they were only sent with this one message.
       this.refreshAutoChips();
       this.logLine(
-        `Prompt gesendet: session=${sessionID}, Zeichen=${trimmed.length}, Anhänge=${chips.length}`
+        `Prompt sent: session=${sessionID}, chars=${trimmed.length}, attachments=${chips.length}`
       );
-      // Die Nutzernachricht erscheint per Server-Echo (session.inbox.enqueued).
+      // The user message appears via server echo (session.inbox.enqueued).
       this.notifyWebviewsOf(sessionID);
       this.broadcastSessionLists();
     } catch (err) {
       this.logLine(
-        `Senden Fehlschlag: ${err instanceof Error ? err.message : String(err)}, ` +
+        `Send failed: ${err instanceof Error ? err.message : String(err)}, ` +
           `cause=${describeCause(err)}`
       );
       this.notifyError(err);
@@ -1928,27 +1904,26 @@ export class ChatController {
   }
 
   /**
-   * Führt einen Slash-Befehl in der Session des Ziel-Webviews aus
-   * (Status-Wächter und Session-Erstellung wie bei `send`). Die
-   * Composer-Chips des leeren Chats werden mitgesendet und danach
-   * geleert – der Befehl-Body selbst nimmt keine Anhänge auf.
+   * Runs a slash command in the target webview's session (status guards
+   * and session creation as in `send`). The composer chips are consumed –
+   * the command body itself takes no attachments.
    */
   async runCommand(name: string, text: string | undefined, target?: WebviewLike): Promise<void> {
     const args = (text ?? "").trim();
     if (this.status === "auth-error") {
-      this.logLine("Befehl abgelehnt: status=auth-error");
+      this.logLine("Command rejected: status=auth-error");
       this.notify(t(this.locale, "notifyAuth"), "error");
       return;
     }
     if (this.status === "unreachable" || this.status === "disconnected") {
-      this.logLine(`Befehl abgelehnt: status=${this.status}`);
+      this.logLine(`Command rejected: status=${this.status}`);
       this.notify(t(this.locale, "notifyNoConnection"), "error");
       return;
     }
     const s = this.sessions;
     if (!s || !this.cfg) {
       this.logLine(
-        `Befehl abgebrochen: ${!s ? "keine SessionService" : "keine Konfiguration"} ` +
+        `Command aborted: ${!s ? "no SessionService" : "no configuration"} ` +
           `(status=${this.status})`
       );
       return;
@@ -1958,49 +1933,49 @@ export class ChatController {
       if (!sessionID) {
         const previousGlobal = this.activeSessionID;
         const ws = this.getWorkspace?.() ?? null;
-        // Die Location ist Pflicht: der Command-Endpunkt antwortet ohne
-        // Location der Session mit 404.
+        // The location is required: without the session's location the
+        // command endpoint returns 404.
         const info = await s.createSession(
           this.effectiveModelRef() ?? undefined,
           ws ? { directory: ws.path } : undefined,
-          // Leerer Chat mit Agenten-Wahl (Plan oder anderer): Session direkt darauf.
+          // Empty chat with an agent choice (plan or other): create the session on it.
           this.pendingAgentFor(target)
         );
         sessionID = info.id;
-        this.logLine(`Session erstellt: ${sessionID}`);
-        // NOCH VOR der Bindung aufräumen: setWebviewSession hebt die
-        // gemerkten Wahlen für den leeren Chat auf.
+        this.logLine(`Session created: ${sessionID}`);
+        // Clean up BEFORE binding: setWebviewSession clears the remembered
+        // empty-chat choices.
         this.applyPendingCreation(sessionID, target);
         if (target !== undefined) {
           this.setWebviewSession(target, sessionID);
         } else {
           this.rebindGlobalFollowers(previousGlobal, sessionID);
         }
-        // Panel: der leere Tab wird zum Tab der neuen Session.
+        // Panel: the empty tab becomes the new session's tab.
         if (target === this.panelWebview) this.promotePanelTab(sessionID);
         this.sessionStates.set(sessionID, createChatSessionState(sessionID));
       }
       this.setActive(sessionID);
-      // Composer-Chips verbrauchen (Befehl-Body nimmt keine Anhänge auf).
+      // Consume composer chips (the command body takes no attachments).
       this.attachments.set(sessionID, []);
       this.broadcast({ type: "attachments", sessionID, attachments: [] });
-      // Auto-Chips erscheinen danach wie bei `send` wieder.
+      // Auto chips reappear afterwards, as with `send`.
       this.refreshAutoChips();
       await s.runCommand(sessionID, name, args);
-      this.logLine(`Befehl gesendet: session=${sessionID}, name=${name}, Argumente=${args.length}`);
-      // Der neue Turn erscheint wie üblich per Server-Events (SSE).
+      this.logLine(`Command sent: session=${sessionID}, name=${name}, args=${args.length}`);
+      // The new turn appears via server events (SSE) as usual.
       this.notifyWebviewsOf(sessionID);
       this.broadcastSessionLists();
     } catch (err) {
       this.logLine(
-        `Befehl Fehlschlag: ${err instanceof Error ? err.message : String(err)}, ` +
+        `Command failed: ${err instanceof Error ? err.message : String(err)}, ` +
           `cause=${describeCause(err)}`
       );
       this.notifyError(err);
     }
   }
 
-  /** Optionaler Workspace-Kontext (Name + Pfad) vor die Eingabe setzen. */
+  /** Adds optional workspace context (name + path) to the input. */
   private collectSendAttachments(chips: AttachmentRef[]): AttachmentRef[] {
     const out = [...chips];
     if (this.cfg?.includeWorkspace) {
@@ -2023,11 +1998,10 @@ export class ChatController {
   }
 
   /**
-   * Kompaktiert die Session (serverseitige Zusammenfassung, 204). Nur
-   * möglich, wenn die Session gerade nicht arbeitet – sonst würde die
-   * Kompaktierung mit dem laufenden Lauf kollidieren. Der Server revidiert
-   * die Historie anschließend asynchron; wir laden sie nach dem Aufruf
-   * direkt neu und schicken allen betroffenen Webviews frischen chatState.
+   * Compacts the session (server-side summary, 204). Only while the session
+   * is idle – otherwise compaction would collide with the running turn. The
+   * server rewrites history asynchronously; we reload it right after the
+   * call and send fresh chatState to all affected webviews.
    */
   async compact(target?: WebviewLike): Promise<void> {
     const id = this.sessionOf(target);
@@ -2053,7 +2027,7 @@ export class ChatController {
     this.notifyWebviewsOf(id);
   }
 
-  /** Letzten User-Prompt (mit seinen Anhängen) als neuen Prompt senden. */
+  /** Resends the last user prompt (with its attachments) as a new prompt. */
   async retry(target?: WebviewLike): Promise<void> {
     const id = this.sessionOf(target);
     if (target !== undefined && id) this.setActive(id);
@@ -2088,7 +2062,7 @@ export class ChatController {
     return null;
   }
 
-  /** Letzter Antworten-Text (Text-Parts), für die Copy-/Insert-Befehle. */
+  /** Last assistant reply text (text parts), for the copy/insert commands. */
   getLastAssistantText(): string | null {
     const st = this.activeSessionID ? this.sessionStates.get(this.activeSessionID) : undefined;
     if (!st) return null;
@@ -2108,7 +2082,7 @@ export class ChatController {
   }
 
   // -------------------------------------------------------------------------
-  // Modelle
+  // Models
   // -------------------------------------------------------------------------
 
   private effectiveModelRef(): ModelRef | null {
@@ -2127,25 +2101,25 @@ export class ChatController {
       models = location ? await s.listModels(location) : await s.listModels();
     } catch (err) {
       if (!location) {
-        this.logLine(`Modell-Liste fehlgeschlagen: ${describeCause(err)}`);
+        this.logLine(`Model list failed: ${describeCause(err)}`);
         return;
       }
       try {
         models = await s.listModels();
       } catch (err2) {
-        this.logLine(`Modell-Liste fehlgeschlagen (mit und ohne Location): ${describeCause(err2)}`);
+        this.logLine(`Model list failed (with and without location): ${describeCause(err2)}`);
         return;
       }
     }
     this.models = models;
     this.broadcast({ type: "modelChanged", model: this.effectiveModelRef(), models });
-    // Kein einziges Modell = kein Provider angemeldet → Hinweis mit Aktion.
+    // No models at all = no provider logged in → hint with action.
     if (models.length === 0) this.setSetupIssue({ kind: "no-models" });
     else if (this.setupIssue?.kind === "no-models") this.setSetupIssue(null);
   }
 
   // -------------------------------------------------------------------------
-  // Entwürfe und Prompt-Verlauf (workspaceState, überleben Reload/Neustart)
+  // Drafts and prompt history (workspaceState, survive reload/restart)
   // -------------------------------------------------------------------------
 
   private drafts(): Record<string, { t: string; at: number }> {
@@ -2161,12 +2135,12 @@ export class ChatController {
     return out;
   }
 
-  /** Entwurf eines Chats ("" = neuer Chat); undefined = keiner. */
+  /** Draft of a chat ("" = new chat); undefined = none. */
   draftOf(sessionID: string): string | undefined {
     return this.drafts()[sessionID]?.t;
   }
 
-  /** Speichert (oder löscht bei leerem Text) den Entwurf eines Chats. */
+  /** Saves a chat's draft (deletes it on empty text). */
   saveDraft(sessionID: string, text: string): void {
     const all = this.drafts();
     if (text.trim() === "") {
@@ -2191,7 +2165,7 @@ export class ChatController {
     return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : [];
   }
 
-  /** Gesendeten Prompt vorn im Verlauf merken (ohne Dubletten). */
+  /** Records a sent prompt at the front of the history (no duplicates). */
   private recordPrompt(text: string): void {
     const trimmed = text.trim();
     if (trimmed === "") return;
@@ -2203,26 +2177,26 @@ export class ChatController {
     this.broadcast({ type: "promptHistory", items });
   }
 
-  /** Öffnet die Liste der Hintergrund-Aufgaben (Default: Seitenleiste). */
+  /** Opens the background jobs list (default: sidebar). */
   openJobs(target?: WebviewLike): void {
     const wv = target ?? this.panelWebview;
     if (wv) this.postTo(wv, { type: "openJobs" });
   }
 
-  /** Öffnet die Suche im angegebenen Webview (Default: Seitenleiste). */
+  /** Opens search in the given webview (default: sidebar). */
   openSearch(target?: WebviewLike): void {
     const wv = target ?? this.panelWebview;
     if (wv) this.postTo(wv, { type: "openSearch" });
   }
 
-  /** Meldet den Zustand der Aufgabenliste (`experimental.todo`) allen Webviews. */
+  /** Reports the todo list state (`experimental.todo`) to all webviews. */
   setTodoEnabled(enabled: boolean): void {
     if (this.todoEnabled === enabled) return;
     this.todoEnabled = enabled;
     this.broadcast({ type: "features", todo: enabled });
   }
 
-  /** Aktueller Einrichtungs-Zustand (null = in Ordnung). */
+  /** Current setup state (null = OK). */
   getSetupIssue(): SetupIssue | null {
     return this.setupIssue;
   }
@@ -2234,9 +2208,9 @@ export class ChatController {
   }
 
   /**
-   * Lädt die verfügbaren Slash-Befehle des Servers (mit Workspace-Location,
-   * bei Fehlschlag ohne Location). Fehlschläge landen in den Diagnose-Logs;
-   * das Menü fällt dann auf die bisherige (ggf. leere) Liste zurück.
+   * Loads the server's slash commands (with workspace location, falling back
+   * to none). Failures go to the diagnostic log; the menu then keeps the
+   * previous (possibly empty) list.
    */
   private async refreshCommands(): Promise<void> {
     const s = this.sessions;
@@ -2248,15 +2222,13 @@ export class ChatController {
       commands = location ? await s.listCommands(location) : await s.listCommands();
     } catch (err) {
       if (!location) {
-        this.logLine(`Befehls-Liste fehlgeschlagen: ${describeCause(err)}`);
+        this.logLine(`Command list failed: ${describeCause(err)}`);
         return;
       }
       try {
         commands = await s.listCommands();
       } catch (err2) {
-        this.logLine(
-          `Befehls-Liste fehlgeschlagen (mit und ohne Location): ${describeCause(err2)}`
-        );
+        this.logLine(`Command list failed (with and without location): ${describeCause(err2)}`);
         return;
       }
     }
@@ -2265,10 +2237,10 @@ export class ChatController {
   }
 
   // -------------------------------------------------------------------------
-  // Skills / MCP (Katalog-Verwaltung)
+  // Skills / MCP (catalog management)
   // -------------------------------------------------------------------------
 
-  /** Location des ersten Workspace-Ordners (Projekt-Skills/-MCP), sonst undefined. */
+  /** Location of the first workspace folder (project skills/MCP), else undefined. */
   catalogLocation(): { directory: string } | undefined {
     const ws = this.getWorkspace?.() ?? null;
     return ws ? { directory: ws.path } : undefined;
@@ -2279,8 +2251,8 @@ export class ChatController {
   }
 
   /**
-   * Lädt die Skills des Servers neu (mit Workspace-Location). Fehler landen
-   * in den Diagnose-Logs; die bisherige Liste bleibt dann bestehen.
+   * Reloads the server's skills (with workspace location). Errors go to the
+   * diagnostic log; the previous list is kept.
    */
   async refreshSkills(): Promise<SkillItem[]> {
     const s = this.sessions;
@@ -2288,21 +2260,21 @@ export class ChatController {
     try {
       this.skills = await s.listSkills(this.catalogLocation());
     } catch (err) {
-      this.logLine(`Skill-Liste fehlgeschlagen: ${describeCause(err)}`);
+      this.logLine(`Skill list failed: ${describeCause(err)}`);
       return this.skills;
     }
     this.broadcast({ type: "skills", skills: this.skills });
     return this.skills;
   }
 
-  /** MCP-Server-Status (wirft ChatServerError; ohne Verbindung leere Liste). */
+  /** MCP server status (throws ChatServerError; empty list without connection). */
   async listMcp(): Promise<McpServerItem[]> {
     const s = this.sessions;
     if (!s) return [];
     return s.listMcp(this.catalogLocation());
   }
 
-  /** MCP-Server zur Laufzeit verbinden/trennen (wirft ChatServerError). */
+  /** Connects/disconnects an MCP server at runtime (throws ChatServerError). */
   async setMcpConnected(name: string, connected: boolean): Promise<void> {
     const s = this.sessions;
     if (!s) return;
@@ -2311,8 +2283,8 @@ export class ChatController {
   }
 
   /**
-   * Hängt einen Skill als Chip an den Composer des Webviews an; er geht
-   * mit der nächsten Nachricht als `skills: [{ id }]` an den Server.
+   * Attaches a skill as a composer chip; it goes to the server with the
+   * next message as `skills: [{ id }]`.
    */
   attachSkill(skillID: string, target?: WebviewLike): void {
     const skill = this.skills.find((x) => x.id === skillID);
@@ -2323,10 +2295,10 @@ export class ChatController {
   }
 
   // -------------------------------------------------------------------------
-  // Zurückspulen (Revert)
+  // Rewind (revert)
   // -------------------------------------------------------------------------
 
-  /** Allen Webviews der Session den Revert-Zustand schicken (inkl. Dimmen). */
+  /** Sends the revert state to all of the session's webviews (incl. dimming). */
   private postRevert(sessionID: string): void {
     const revert = toRevertView(this.reverts.get(sessionID)) ?? null;
     for (const wv of this.webviews) {
@@ -2336,25 +2308,24 @@ export class ChatController {
   }
 
   /**
-   * Zurückspulen bis vor `messageID` (eine Nutzernachricht): Dateien sofort
-   * auf den damaligen Stand, Nachricht zum Bearbeiten ins Eingabefeld.
-   * Bestätigt wird mit rewindConfirm oder der nächsten Nachricht.
+   * Rewinds to before `messageID` (a user message): files revert immediately,
+   * the message goes into the input for editing. Confirmed by rewindConfirm
+   * or the next message.
    */
   async rewind(messageID: string, target?: WebviewLike): Promise<void> {
     const s = this.sessions;
     const id = this.sessionOf(target);
     if (!s || !id) return;
-    // Ein bereits vorgemerkter Punkt wird erst bestätigt bzw. ersetzt –
-    // der Server erlaubt genau einen.
+    // An already staged point is replaced – the server allows exactly one.
     const raw = await s.revertStageRaw(id, messageID);
     if (raw !== undefined) this.reverts.set(id, raw);
     this.postRevert(id);
     const text = this.sessionStates.get(id)?.messages.get(messageID)?.text;
     if (text) this.setComposerText(text, target);
-    this.logLine(`Zurückgespult: ${id} vor ${messageID}`);
+    this.logLine(`Rewound: ${id} before ${messageID}`);
   }
 
-  /** Vorgemerktes Zurückspulen zurücknehmen: Dateien wieder wie vorher. */
+  /** Undoes a staged rewind: files back as before. */
   async rewindUndo(target?: WebviewLike): Promise<void> {
     const s = this.sessions;
     const id = this.sessionOf(target);
@@ -2364,7 +2335,7 @@ export class ChatController {
     this.postRevert(id);
   }
 
-  /** Zurückspulen bestätigen: Nachrichten ab dem Punkt endgültig entfernen. */
+  /** Confirms a rewind: permanently removes messages from that point. */
   async rewindConfirm(target?: WebviewLike): Promise<void> {
     const id = this.sessionOf(target);
     if (!id) return;
@@ -2380,7 +2351,7 @@ export class ChatController {
     this.notifyWebviewsOf(sessionID);
   }
 
-  /** Patch einer wiederhergestellten Datei anzeigen (aus dem Revert-Zustand). */
+  /** Shows the patch of a restored file (from the revert state). */
   openRevertFile(file: string, target?: WebviewLike): void {
     const id = this.sessionOf(target);
     const patch = id ? revertPatchOf(this.reverts.get(id), file) : undefined;
@@ -2395,8 +2366,8 @@ export class ChatController {
   }
 
   /**
-   * Lädt die Dateiänderungen des Chats im Webview (seit der ersten
-   * Nachricht) und schickt sie an genau dieses Webview.
+   * Loads the chat's file changes (since the first message) and sends them
+   * to exactly this webview.
    */
   async loadChanges(target: WebviewLike): Promise<void> {
     const id = this.sessionOf(target);
@@ -2424,7 +2395,7 @@ export class ChatController {
       this.changes.set(id, diffs);
       send(diffs);
     } catch (err) {
-      this.logLine(`Änderungen laden fehlgeschlagen: ${describeCause(err)}`);
+      this.logLine(`Loading changes failed: ${describeCause(err)}`);
       const e =
         err instanceof ChatServerError
           ? err
@@ -2433,7 +2404,7 @@ export class ChatController {
     }
   }
 
-  /** Geänderte Datei im Diff-Editor öffnen (vorher ↔ jetzt). */
+  /** Opens a changed file in the diff editor (before ↔ now). */
   openChange(file: string, target: WebviewLike): void {
     const id = this.sessionOf(target);
     const diff = id ? this.changes.get(id)?.find((d) => d.file === file) : undefined;
@@ -2446,16 +2417,16 @@ export class ChatController {
     );
   }
 
-  /** Arbeitsverzeichnis einer Session (Location, sonst der Workspace). */
+  /** Working directory of a session (location, else the workspace). */
   private sessionDirectory(sessionID: string): string | undefined {
     const loc = this.sessionList.find((x) => x.id === sessionID)?.location;
     return loc || this.getWorkspace?.()?.path;
   }
 
   /**
-   * Bricht einen laufenden Subagenten ab: über die Jobs-API (Job-ID =
-   * Kind-Session; der Server meldet danach `cancelled`), bei älteren
-   * Servern ohne Jobs-Route per Interrupt der Kind-Session.
+   * Cancels a running subagent via the jobs API (job ID = child session; the
+   * server then reports `cancelled`); on older servers without the jobs
+   * route, by interrupting the child session.
    */
   async stopSubagent(sessionID: string): Promise<void> {
     const s = this.sessions;
@@ -2463,23 +2434,23 @@ export class ChatController {
     this.userStopped.add(sessionID);
     try {
       await s.cancelJob(sessionID);
-      this.logLine(`Subagent ${sessionID} abgebrochen (Job)`);
+      this.logLine(`Subagent ${sessionID} cancelled (job)`);
       return;
     } catch (err) {
-      this.logLine(`Job-Abbruch nicht möglich (${describeCause(err)}) – Interrupt`);
+      this.logLine(`Job cancel not possible (${describeCause(err)}) – interrupt`);
     }
     try {
       await s.interrupt(sessionID);
-      this.logLine(`Subagent ${sessionID} abgebrochen`);
+      this.logLine(`Subagent ${sessionID} cancelled`);
     } catch (err) {
       this.notifyError(err);
     }
   }
 
   /**
-   * Hintergrund-Aufgaben übernehmen (Event oder Jobs-API) und melden;
-   * Subagenten setzen zugleich den Karten-Status. Beendete Jobs bleiben
-   * (begrenzt) sichtbar, damit die Liste zeigt, was gerade fertig wurde.
+   * Adopts and reports background jobs (event or jobs API); subagents also
+   * set the card status. Finished jobs stay visible (bounded) so the list
+   * shows what just completed.
    */
   private upsertJobs(jobs: JobView[]): void {
     if (jobs.length === 0) return;
@@ -2488,7 +2459,7 @@ export class ChatController {
       this.jobs.set(job.id, { ...this.jobs.get(job.id), ...job, ...(byUser ? { byUser } : {}) });
       if (job.childSessionID) {
         this.childParent.set(job.childSessionID, job.sessionID);
-        // Neuer Subagent: Regeln des Haupt-Chats übernehmen.
+        // New subagent: adopt the main chat's rules.
         if (job.status === "running") void this.applySessionRules(job.childSessionID);
       }
     }
@@ -2510,7 +2481,7 @@ export class ChatController {
     return { type: "jobs", jobs: [...this.jobs.values()] };
   }
 
-  /** Laufende Aufgaben einer Session samt Unter-Sessions nachladen (nach Reload). */
+  /** Reloads a session's running jobs incl. sub-sessions (after reload). */
   private async refreshJobs(sessionID: string): Promise<void> {
     const s = this.sessions;
     if (!s) return;
@@ -2518,9 +2489,9 @@ export class ChatController {
     try {
       running = await s.listJobs(sessionID);
     } catch {
-      return; // ältere Server ohne Jobs-Route
+      return; // older servers without jobs route
     }
-    // Was wir als laufend kannten, aber nicht mehr läuft, ist beendet.
+    // What we knew as running but no longer runs is finished.
     const ids = new Set(running.map((j) => j.id));
     const stale = [...this.jobs.values()].filter(
       (j) => j.status === "running" && !ids.has(j.id) && j.sessionID === sessionID
@@ -2528,7 +2499,7 @@ export class ChatController {
     for (const j of stale) this.jobs.delete(j.id);
     if (running.length > 0) this.upsertJobs(running);
     else if (stale.length > 0) this.broadcast(this.jobsMessage());
-    // Offene Anfragen laufender Subagenten nachladen (Events nach Reload weg).
+    // Reload pending requests of running subagents (events lost after reload).
     for (const job of running) {
       const child = job.kind === "subagent" ? job.childSessionID : undefined;
       if (!child) continue;
@@ -2547,23 +2518,23 @@ export class ChatController {
     }
   }
 
-  /** Hintergrund-Aufgabe abbrechen. */
+  /** Cancels a background job. */
   async cancelJob(id: string): Promise<void> {
     const s = this.sessions;
     if (!s) return;
     this.userStopped.add(id);
     try {
       await s.cancelJob(id);
-      this.logLine(`Job ${id} abgebrochen`);
+      this.logLine(`Job ${id} cancelled`);
     } catch (err) {
       this.notifyError(err);
     }
   }
 
   /**
-   * „Weiter“: Prompt an eine unterbrochene Session. Bei einer Kind-Session
-   * (Subagent) erhält die Eltern-Session danach automatisch ein neues
-   * Ergebnis und arbeitet weiter (live verifiziert 2.4.3).
+   * "Continue": prompt to an interrupted session. For a child session
+   * (subagent) the parent then automatically gets a new result and carries
+   * on (live verified 2.4.3).
    */
   async continueSession(sessionID: string, target?: WebviewLike): Promise<void> {
     const s = this.sessions;
@@ -2575,13 +2546,13 @@ export class ChatController {
     try {
       await s.sendPrompt(sessionID, { text: CONTINUE_PROMPT });
       this.setSubagentStatus([[sessionID, "running"]]);
-      this.logLine(`Session ${sessionID} fortgesetzt`);
+      this.logLine(`Session ${sessionID} continued`);
     } catch (err) {
       this.notifyError(err);
     }
   }
 
-  /** Übernimmt Subagent-Status und meldet die Änderungen allen Webviews. */
+  /** Adopts subagent status and reports changes to all webviews. */
   private setSubagentStatus(entries: Iterable<[string, SubagentJobStatus]>): void {
     let changed = false;
     let jobsChanged = false;
@@ -2589,8 +2560,8 @@ export class ChatController {
       if (this.subagentStatus.get(id) === status) continue;
       this.subagentStatus.set(id, status);
       changed = true;
-      // Job-Eintrag mitziehen (z. B. nach „Weiter“ wieder „läuft“, nach dem
-      // neuen Ergebnis „fertig“) – sonst zählte er weiter als unterbrochen.
+      // Update the job entry too (e.g. "running" again after "Continue",
+      // "done" after the new result) – otherwise it still counts as interrupted.
       const job = this.jobs.get(id);
       if (job && job.status !== status) {
         if (status === "running") this.userStopped.delete(id);
@@ -2611,10 +2582,10 @@ export class ChatController {
   }
 
   /**
-   * Status der Subagenten einer Session nach dem Laden der Historie: Ohne
-   * Ergebnis-Nachricht wäre eine Karte sonst dauerhaft „läuft“ (z. B. nach
-   * Reload, Abbruch oder Fehler). Laufend = in der Jobs-Liste (die nur
-   * laufende Jobs enthält); sonst entscheidet `outcome` der Kind-Session.
+   * Subagent status of a session after loading history: without a result
+   * message a card would stay "running" forever (e.g. after reload, abort
+   * or error). Running = in the jobs list (which only holds running jobs);
+   * otherwise the child session's `outcome` decides.
    */
   private async refreshSubagentStatus(sessionID: string): Promise<void> {
     const s = this.sessions;
@@ -2633,7 +2604,7 @@ export class ChatController {
     try {
       running = new Set(await s.runningSubagents(sessionID));
     } catch {
-      return; // ältere Server ohne Jobs-Route: Karten bleiben wie bisher
+      return; // older servers without jobs route: cards stay as they are
     }
     const updates: [string, SubagentJobStatus][] = [];
     for (const id of open) {
@@ -2649,15 +2620,15 @@ export class ChatController {
     this.setSubagentStatus(updates);
   }
 
-  /** Schickt Daten an das Verwaltungs-Modal des Webviews (Default: Seitenleiste). */
+  /** Sends data to the webview's management modal (default: sidebar). */
   postCatalog(data: CatalogData, target?: WebviewLike): void {
     const wv = target ?? this.panelWebview;
     if (wv) this.postTo(wv, { type: "catalog", data });
   }
 
   /**
-   * Öffnet das Verwaltungs-Modal in der Seitenleiste (Befehlspalette).
-   * Ist sie noch nicht geladen, folgt das Öffnen nach ihrem "ready".
+   * Opens the management modal in the sidebar (command palette). If the
+   * sidebar isn't loaded yet, it opens after its "ready".
    */
   showCatalog(what: CatalogTab): void {
     if (this.panelWebview) {
@@ -2668,8 +2639,8 @@ export class ChatController {
   }
 
   /**
-   * Hängt einen Agenten-Chip an (Subagent ansprechen); er geht mit der
-   * nächsten Nachricht als `agents: [{ name }]` an den Server.
+   * Attaches an agent chip (address a subagent); it goes to the server with
+   * the next message as `agents: [{ name }]`.
    */
   attachAgent(name: string, target?: WebviewLike): void {
     this.addChips(
@@ -2678,12 +2649,12 @@ export class ChatController {
     );
   }
 
-  /** Agent der Session des Webviews (bzw. im leeren Chat gemerkt). */
+  /** Agent of the webview's session (or remembered in an empty chat). */
   currentAgentOf(target?: WebviewLike): string | undefined {
     return this.agentOf(this.sessionOf(target), target);
   }
 
-  /** Setzt den Text des Eingabefelds (z. B. vorbereiteter Skill-Prompt). */
+  /** Sets the input text (e.g. a prepared skill prompt). */
   setComposerText(text: string, target?: WebviewLike): void {
     const wv = target ?? this.panelWebview;
     if (wv) this.postTo(wv, { type: "setInput", text });
@@ -2707,14 +2678,14 @@ export class ChatController {
   }
 
   // -------------------------------------------------------------------------
-  // Anhänge
+  // Attachments
   // -------------------------------------------------------------------------
 
   private chipKeyOf(target?: WebviewLike): string {
     return this.sessionOf(target) ?? "";
   }
 
-  /** Fügt Anhänge hinzu und sendet die neue Liste (auch für leere Chats). */
+  /** Adds attachments and sends the new list (also for empty chats). */
   private addChips(newOnes: AttachmentRef[], target?: WebviewLike): void {
     const key = this.chipKeyOf(target);
     const list = [...(this.attachments.get(key) ?? [])];
@@ -2741,9 +2712,9 @@ export class ChatController {
     const removed = list.find((a) => a.id === id);
     const next = list.filter((a) => a.id !== id);
     if (next.length === list.length) return;
-    // × an einem Datei-/Auswahl-Chip: Quelle für diese Session verwerfen,
-    // damit die Auto-Erkennung sie nicht sofort wieder anhängt. Bis zur
-    // erneuten Anzeige der Webview (onWebviewShown) bleibt es entfernt.
+    // × on a file/selection chip: dismiss the source for this session so
+    // auto-detection does not re-attach it right away. Stays removed until
+    // the webview is shown again (onWebviewShown).
     if (removed) {
       const source = this.autoSourceOf(removed);
       if (source) {
@@ -2765,10 +2736,9 @@ export class ChatController {
   }
 
   /**
-   * Editor-Kontext der Extension (aktive Datei + aktuelle Auswahl) setzen:
-   * die Quelle der automatisch angehängten Composer-Chips. Rufen die
-   * Auto-Chips in allen Session-Chip-Listen neu an (Broadcast nur bei
-   * tatsächlicher Änderung).
+   * Sets the editor context (active file + current selection), the source
+   * of auto-attached composer chips. Refreshes the auto chips in all chip
+   * lists (broadcast only on actual change).
    */
   setEditorContext(file: AttachmentRef | null, selection: AttachmentRef | null): void {
     this.editorContext = { file, selection };
@@ -2776,10 +2746,9 @@ export class ChatController {
   }
 
   /**
-   * Webview wurde (wieder) angezeigt (Panel/Tab geöffnet): verworfene
-   * Auto-Anhänge der Session zurücksetzen und neu erkennen – die
-   * Auto-Attach-Entscheidung beginnt von vorn. Fokussiert außerdem das
-   * Eingabefeld (bisheriger Sichtbarkeits-Verhalten).
+   * Webview shown (again) (panel/tab opened): resets the session's dismissed
+   * auto attachments and re-detects – the auto-attach decision starts over.
+   * Also focuses the input.
    */
   onWebviewShown(target: WebviewLike): void {
     this.dismissedAuto.delete(this.chipKeyOf(target));
@@ -2788,8 +2757,8 @@ export class ChatController {
   }
 
   /**
-   * Quellen-Schlüssel eines auto-erkennbaren Anhangs (Datei bzw. Auswahl
-   * pro Datei) oder null (Bilder, lokale Dateien, Workspace …).
+   * Source key of an auto-detectable attachment (file, or selection per
+   * file) or null (images, local files, workspace …).
    */
   private autoSourceOf(ref: AttachmentRef): string | null {
     if (ref.kind === "file" && ref.uri) return "file:" + ref.uri;
@@ -2798,24 +2767,23 @@ export class ChatController {
   }
 
   /**
-   * Hält die Auto-Chips (aktive Datei + Auswahl) in allen Chip-Listen
-   * aktuell: neue Kandidaten anhängen, veraltete entfernen, verworfene
-   * (×) auslassen. Manuell angehängte Chips bleiben unberührt.
+   * Keeps the auto chips (active file + selection) current in all chip
+   * lists: add new candidates, remove stale ones, skip dismissed (×).
+   * Manually attached chips stay untouched.
    */
   private refreshAutoChips(): void {
     const keys = new Set<string>([
       ...this.attachments.keys(),
       ...Array.from(this.webviewSessions.values()).filter((k): k is string => k !== null)
     ]);
-    // Leere Chats haben den Chip-Key "", der sonst nur existiert, wenn
-    // bereits Chips angehängt wurden – aber genau dort sollen die
-    // Auto-Chips zuerst erscheinen.
+    // Empty chats use chip key "", which otherwise only exists once chips
+    // were attached – but that is exactly where auto chips should appear first.
     if (this.hasEmptyWebview()) keys.add("");
     for (const key of keys) {
       const current = this.attachments.get(key) ?? [];
       const auto = this.autoChipIds.get(key) ?? new Set<string>();
       const dismissed = this.dismissedAuto.get(key);
-      // Veraltete Auto-Chips herausfiltern; der Rest (manuelle Chips) bleibt.
+      // Filter out stale auto chips; the rest (manual chips) stays.
       const base = current.filter((a) => !auto.has(a.id));
       const next = [...base];
       const nextAuto = new Set<string>();
@@ -2824,8 +2792,8 @@ export class ChatController {
         const source = this.autoSourceOf(candidate);
         if (source !== null && dismissed?.has(source)) continue;
         if (next.some((a) => a.id === candidate.id)) {
-          // Gleiche ID bereits vorhanden (ggf. manuell angehängt) –
-          // nur als auto markieren, keinen Duplikat.
+          // Same ID already present (possibly manual) – only mark as auto,
+          // no duplicate.
           nextAuto.add(candidate.id);
           continue;
         }
@@ -2843,7 +2811,7 @@ export class ChatController {
     }
   }
 
-  /** Bilder (z. B. per Zwischenablage) als Chips anhängen. */
+  /** Attaches images (e.g. from the clipboard) as chips. */
   attachImages(images: FilePayload[], target?: WebviewLike): void {
     const refs: AttachmentRef[] = images.map((img) => ({
       id: `img:${++this.imageSeq}`,
@@ -2855,10 +2823,10 @@ export class ChatController {
   }
 
   /**
-   * Aus dem System-Dateidialog des Webviews gewählte Dateien anhängen.
-   * Der Extension-Host entscheidet über die Darstellung: Bilder inline
-   * (data-URL), alle anderen Dateien als temporäre Datei auf dem Host
-   * (der OpenCode-Server liest file://-URIs von der Platte).
+   * Attaches files chosen in the webview's system file dialog. The extension
+   * host decides the representation: images inline (data URL), all other
+   * files as a temp file on the host (the OpenCode server reads file:// URIs
+   * from disk).
    */
   async attachLocalFiles(files: FilePayload[], target?: WebviewLike): Promise<void> {
     const result = await this.actions.saveLocalFiles(files);
@@ -2867,7 +2835,7 @@ export class ChatController {
   }
 
   // -------------------------------------------------------------------------
-  // Permissions / Fragen
+  // Permissions / questions
   // -------------------------------------------------------------------------
 
   async approvePermission(
@@ -2879,8 +2847,8 @@ export class ChatController {
     if (!s) return;
     try {
       await s.replyPermission(sessionID, requestID, reply);
-      // Lokale Auflösung, damit die Karte sofort verschwindet, falls das
-      // Server-Echo (permission.v2.replied) nicht oder spät kommt.
+      // Resolve locally so the card disappears immediately even if the server
+      // echo (permission.v2.replied) is missing or late.
       this.applyEvent(sessionID, { kind: "permissionReplied", sessionID, requestID, reply });
     } catch (err) {
       this.notifyError(err);
@@ -2888,33 +2856,32 @@ export class ChatController {
   }
 
   /**
-   * Setzt den Permission-Modus der dem Webview zugeordneten Session.
-   * Bestehende ausstehende Karten, die den neuen Modus automatisch
-   * freigibt, werden sofort freigegeben; die Webviews der Session
-   * erhalten den aktualisierten chatState (Pill + Karten).
+   * Sets the permission mode of the webview's session. Pending cards the new
+   * mode auto-approves are approved immediately; the session's webviews get
+   * the updated chatState (pill + cards).
    */
   setPermissionMode(mode: PermissionMode, target?: WebviewLike): void {
-    // Leerer Chat: die Wahl gilt für die nächste Session; ein Arbeitsmodus
-    // hebt außerdem eine gemerkte Plan-Wahl auf.
+    // Empty chat: the choice applies to the next session; a work mode also
+    // clears a remembered plan choice.
     if (target !== undefined && this.webviewSessions.get(target) === null) {
       const hadPlan = this.pendingPlanWebviews.delete(target);
       if (!hadPlan && this.pendingModes.get(target) === mode) return;
       this.pendingModes.set(target, mode);
       this.postTo(target, this.chatStateFor(null, target));
-      this.logLine(`Permission-Modus für die nächste Session gewählt: ${mode}`);
+      this.logLine(`Permission mode chosen for the next session: ${mode}`);
       return;
     }
     const id = this.sessionOf(target);
     if (!id) return;
-    // Ein Arbeitsmodus verlässt den Plan-Agenten – auch wenn sich der
-    // Permission-Modus selbst nicht ändert.
+    // A work mode leaves the plan agent – even if the permission mode itself
+    // does not change.
     if (this.agentOf(id) === "plan") this.exitPlan(id);
     const prev = this.modeFor(id);
     if (prev === mode) return;
     this.permissionModes.set(id, mode);
-    this.logLine(`Permission-Modus für ${id}: ${prev} -> ${mode}`);
+    this.logLine(`Permission mode for ${id}: ${prev} -> ${mode}`);
     void this.applySessionRules(id);
-    // Laufende Subagenten folgen dem Modus ihres Haupt-Chats.
+    // Running subagents follow their main chat's mode.
     for (const [child] of this.childParent) {
       if (child !== id && this.rootOf(child) === id) void this.applySessionRules(child);
     }
@@ -2927,17 +2894,16 @@ export class ChatController {
   }
 
   /**
-   * Stellt die dem Webview zugeordnete Session auf den Plan-Agenten um
-   * (Server-seitig, read-only – der Agent plant, ohne etwas zu ändern).
-   * Der vorherige Agent wird gemerkt, damit die Rückkehr per
-   * Moduswahl (Ask/Auto/Bypass) zum Ausgangspunkt führt. Ohne aktive
-   * Session (leerer Chat) wird die Wahl gemerkt und die nächste
-   * erstellte Session direkt auf dem Plan-Agenten erzeugt.
+   * Switches the webview's session to the plan agent (server-side,
+   * read-only – the agent plans without changing anything). The previous
+   * agent is remembered so choosing a mode (Ask/Auto/Bypass) returns to it.
+   * Without a session (empty chat) the choice is remembered and the next
+   * created session starts on the plan agent.
    *
-   * Optimistisch: die UI wird sofort aktualisiert; das Server-Echo
-   * (session.next.agent.switched) ist message-scoped und kommt erst mit
-   * der nächsten Nachricht – ohne das sofortige Update würde sich die
-   * Pill erst dann umschalten.
+   * Optimistic: the UI updates immediately; the server echo
+   * (session.next.agent.switched) is message-scoped and only arrives with
+   * the next message – without the immediate update the pill would only
+   * switch then.
    */
   enterPlan(target?: WebviewLike): void {
     const s = this.sessions;
@@ -2946,7 +2912,7 @@ export class ChatController {
       if (this.pendingPlanWebviews.has(target)) return;
       this.pendingPlanWebviews.add(target);
       this.postTo(target, this.chatStateFor(null, target));
-      this.logLine("Plan-Modus gemerkt (leerer Chat): gilt für die nächste Session");
+      this.logLine("Plan mode remembered (empty chat): applies to the next session");
       return;
     }
     const id = this.sessionOf(target);
@@ -2957,12 +2923,12 @@ export class ChatController {
     void s.switchAgent(id, "plan").catch((err) => {
       this.planReturnAgents.delete(id);
       this.setSessionAgent(id, previous);
-      this.logLine(`Plan-Modus betreten fehlgeschlagen (${id}): ${describeCause(err)}`);
+      this.logLine(`Entering plan mode failed (${id}): ${describeCause(err)}`);
       this.notifyError(err);
     });
   }
 
-  /** Verlässt den Plan-Modus: stellt den vorherigen Agenten wieder her. */
+  /** Leaves plan mode: restores the previous agent. */
   private exitPlan(id: string): void {
     const s = this.sessions;
     const back = this.planReturnAgents.get(id) || "build";
@@ -2970,29 +2936,28 @@ export class ChatController {
     if (!s) return;
     this.setSessionAgent(id, back);
     void s.switchAgent(id, back).catch((err) => {
-      // Server ist weiterhin auf Plan: UI und Merk-Eintrag wiederherstellen.
+      // Server is still on plan: restore UI and the remembered entry.
       this.planReturnAgents.set(id, back);
       this.setSessionAgent(id, "plan");
-      this.logLine(`Plan-Modus verlassen fehlgeschlagen (${id} -> ${back}): ${describeCause(err)}`);
+      this.logLine(`Leaving plan mode failed (${id} -> ${back}): ${describeCause(err)}`);
       this.notifyError(err);
     });
   }
 
   /**
-   * Uebertraegt die im leeren Chat gemerkten Wahlen (Plan-Agent,
-   * Permission-Modus) auf die gerade erstellte Session und räumt sie
-   * auf. Nur bei erfolgreicher Erstellung: scheitert die Session, bleibt
-   * der Zustand für den erneuten Versuch erhalten.
+   * Transfers the choices remembered in the empty chat (plan agent,
+   * permission mode) to the just-created session and clears them. Only on
+   * successful creation: if it fails, the state is kept for the retry.
    */
   private applyPendingCreation(sessionID: string, target?: WebviewLike): void {
     if (target === undefined) return;
     if (this.pendingPlanWebviews.delete(target)) {
-      this.logLine(`Session ${sessionID} startet auf dem Plan-Agenten`);
+      this.logLine(`Session ${sessionID} starts on the plan agent`);
     }
     const agent = this.pendingAgents.get(target);
     if (agent !== undefined) {
       this.pendingAgents.delete(target);
-      this.logLine(`Session ${sessionID} startet auf dem Agenten ${agent}`);
+      this.logLine(`Session ${sessionID} starts on agent ${agent}`);
     }
     const mode = this.pendingModes.get(target);
     if (mode) {
@@ -3002,8 +2967,8 @@ export class ChatController {
   }
 
   /**
-   * Setzt den Agenten in der lokalen Session-Liste und informiert die
-   * gebundenen Webviews sofort (Optimistic Update – siehe enterPlan).
+   * Sets the agent in the local session list and notifies bound webviews
+   * immediately (optimistic update – see enterPlan).
    */
   private setSessionAgent(sessionID: string, agent: string): void {
     const entry = this.sessionList.find((x) => x.id === sessionID);
@@ -3017,8 +2982,8 @@ export class ChatController {
     const s = this.sessions;
     if (!s) return;
     try {
-      // Server 2.3.2: Karten aus Frage-Forms (alle Fragen mit Feld-Key)
-      // werden über den Form-Reply-Endpunkt beantwortet; sonst Legacy.
+      // Server 2.3.2: cards from question forms (all questions keyed) are
+      // answered via the form reply endpoint; otherwise legacy.
       const st = this.sessionStates.get(sessionID);
       const card = st ? st.pendingQuestions.get(requestID) : undefined;
       const isForm =
@@ -3029,8 +2994,8 @@ export class ChatController {
         const answer: Record<string, string | string[]> = {};
         card.questions.forEach((q, i) => {
           const vals = answers[i] ?? [];
-          // Bei Einzelwahl kann ein eigener Text die Option ersetzen –
-          // der letzte Eintrag des Arrays hat Vorrang.
+          // For single choice a custom text may replace the option – the
+          // last array entry wins.
           answer[q.key as string] = q.multiple ? vals : (vals[vals.length - 1] ?? "");
         });
         await s.answerForm(sessionID, requestID, answer);
@@ -3044,7 +3009,7 @@ export class ChatController {
   }
 
   // -------------------------------------------------------------------------
-  // Webview-Nachrichten
+  // Webview messages
   // -------------------------------------------------------------------------
 
   private async handleWebviewMessage(msg: WebviewToExtension, target: WebviewLike): Promise<void> {
@@ -3061,8 +3026,8 @@ export class ChatController {
   ): Promise<void> {
     switch (msg.type) {
       case "ready":
-        this.logLine(`Webview bereit (aktueller Status: ${this.status})`);
-        // Neu geladenes Webview: eine vorher offene Suche ist weg.
+        this.logLine(`Webview ready (current status: ${this.status})`);
+        // Reloaded webview: a previously open search is gone.
         this.setSearchOpenFor(target, false);
         this.sendSnapshot(target);
         if (this.pendingCatalog && target === this.panelWebview) {
@@ -3071,15 +3036,15 @@ export class ChatController {
         }
         return;
       case "webviewError":
-        this.logLine(`Webview-Fehler: ${msg.message}`);
+        this.logLine(`Webview error: ${msg.message}`);
         return;
       case "newSession":
-        // Panel: "+" legt einen neuen leeren Tab an, sonst neue globale Session.
+        // Panel: "+" creates a new empty tab, otherwise a new global session.
         if (target === this.panelWebview) this.createPanelTab(null);
         else await this.newSession(target);
         return;
       case "newChatTab":
-        // Panel: neuer Tab im Tab-Strip; Editor-Webview: echter VS-Code-Chat-Tab.
+        // Panel: new tab in the tab strip; editor webview: a real VS Code chat tab.
         if (target === this.panelWebview) {
           this.createPanelTab(null);
           this.focusWebviewInput(target);
@@ -3191,12 +3156,12 @@ export class ChatController {
         return;
       case "setPermissionMode":
         if (msg.mode === "bypass" && this.actions.confirmBypassMode) {
-          // Nur fragen, wenn sich tatsächlich etwas ändert.
+          // Only ask if something actually changes.
           if (
             this.modeFor(this.sessionOf(target), target) !== "bypass" &&
             !(await this.actions.confirmBypassMode())
           ) {
-            this.logLine("Bypass-Modus vom Nutzer abgelehnt");
+            this.logLine("Bypass mode declined by user");
             return;
           }
         }
@@ -3236,7 +3201,7 @@ export class ChatController {
         this.safeRun(() => this.actions.catalogAction?.(msg.action, target));
         return;
       case "openSubagent":
-        // Kind-Session als eigener Editor-Tab (live mitlesen, nachfragen).
+        // Child session as its own editor tab (follow live, ask follow-ups).
         this.actions.openEditorPanel?.(msg.sessionID);
         return;
       case "stopSubagent":

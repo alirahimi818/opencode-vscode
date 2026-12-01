@@ -26,7 +26,7 @@ function newSession(): ChatSessionState {
   return createChatSessionState("s");
 }
 
-const prompt = (messageID = "u1", text = "Hallo", ts = 1000): ChatEvent => ({
+const prompt = (messageID = "u1", text = "Hello", ts = 1000): ChatEvent => ({
   kind: "prompted",
   sessionID: "s",
   messageID,
@@ -53,20 +53,20 @@ const stepEnded = (messageID: string, cost: number, ts = 3000): ChatEvent => ({
   timestamp: ts
 });
 
-describe("chatState: Prompt", () => {
-  it("fuegt User-Nachricht mit Anhaengte hinzu", () => {
+describe("chatState: prompt", () => {
+  it("adds a user message with attachments", () => {
     const ev: ChatEvent = {
       kind: "prompted",
       sessionID: "s",
       messageID: "u1",
-      text: "Schau",
+      text: "Look",
       files: [{ uri: "file:///w/a.ts", name: "a.ts", mime: "text/typescript" }],
       timestamp: 42
     };
     const { state, emitted } = apply(newSession(), ev);
     const msgs = messagesOf(state);
     expect(msgs).toHaveLength(1);
-    expect(msgs[0]).toMatchObject({ id: "u1", role: "user", text: "Schau", timestamp: 42 });
+    expect(msgs[0]).toMatchObject({ id: "u1", role: "user", text: "Look", timestamp: 42 });
     expect(msgs[0]?.attachments).toEqual([
       { id: "file:file:///w/a.ts", kind: "file", label: "a.ts", uri: "file:///w/a.ts" }
     ]);
@@ -74,14 +74,14 @@ describe("chatState: Prompt", () => {
     expect(emitted[0]?.type).toBe("messageAdded");
   });
 
-  it("ignoriert duplizierte messageID", () => {
+  it("ignores a duplicate messageID", () => {
     const { state } = apply(newSession(), prompt("u1"), prompt("u1"));
     expect(messagesOf(state)).toHaveLength(1);
   });
 });
 
-describe("chatState: Steps und Streaming", () => {
-  it("stepStarted erstellt streamende Assistentennachricht und setzt busy", () => {
+describe("chatState: steps and streaming", () => {
+  it("stepStarted creates a streaming assistant message and sets busy", () => {
     const { state, emitted } = apply(newSession(), stepStarted());
     expect(state.busy).toBe(true);
     expect(state.status).toBe("busy");
@@ -95,7 +95,7 @@ describe("chatState: Steps und Streaming", () => {
     expect(emitted.map((e) => e.type)).toEqual(["messageAdded", "busyChanged"]);
   });
 
-  it("stepStarted auf bestehende nicht-streamende Nachricht setzt streaming", () => {
+  it("stepStarted on an existing non-streaming message sets streaming", () => {
     const base = apply(newSession(), stepStarted("a1"), stepEnded("a1", 1), {
       kind: "idle",
       sessionID: "s"
@@ -106,7 +106,7 @@ describe("chatState: Steps und Streaming", () => {
     expect(emitted.map((e) => e.type)).toContain("messageUpdated");
   });
 
-  it("Text-Lebenszyklus: started, delta, ended; ended ersetzt den Text", () => {
+  it("text lifecycle: started, delta, ended; ended replaces the text", () => {
     const { state, emitted } = apply(
       newSession(),
       stepStarted(),
@@ -122,25 +122,25 @@ describe("chatState: Steps und Streaming", () => {
         sessionID: "s",
         assistantMessageID: "a1",
         partID: "t1",
-        delta: "Hallo "
+        delta: "Hello "
       },
-      { kind: "textDelta", sessionID: "s", assistantMessageID: "a1", partID: "t1", delta: "Welt" },
+      { kind: "textDelta", sessionID: "s", assistantMessageID: "a1", partID: "t1", delta: "world" },
       {
         kind: "textEnded",
         sessionID: "s",
         assistantMessageID: "a1",
         partID: "t1",
-        text: "Hallo Welt",
+        text: "Hello world",
         timestamp: 2200
       }
     );
     const part = state.messages.get("a1")?.parts?.find((p) => p.id === "t1");
-    expect(part).toMatchObject({ kind: "text", text: "Hallo Welt", streaming: false });
+    expect(part).toMatchObject({ kind: "text", text: "Hello world", streaming: false });
     const deltas = emitted.filter((e) => e.type === "textDelta");
-    expect(deltas.map((e) => (e as { delta: string }).delta)).toEqual(["Hallo ", "Welt"]);
+    expect(deltas.map((e) => (e as { delta: string }).delta)).toEqual(["Hello ", "world"]);
   });
 
-  it("Delta ohne vorheriges started erstellt Teil und Nachricht", () => {
+  it("delta without prior started creates part and message", () => {
     const { state } = apply(newSession(), {
       kind: "textDelta",
       sessionID: "s",
@@ -152,7 +152,7 @@ describe("chatState: Steps und Streaming", () => {
     expect(part).toMatchObject({ kind: "text", text: "Plotsch", streaming: true });
   });
 
-  it("Reasoning-Teile arbeiten analog und bleiben eigenstaendig", () => {
+  it("reasoning parts work the same way and stay separate", () => {
     const { state } = apply(
       newSession(),
       stepStarted(),
@@ -175,32 +175,32 @@ describe("chatState: Steps und Streaming", () => {
         sessionID: "s",
         assistantMessageID: "a1",
         partID: "r1",
-        text: "Hm, gut",
+        text: "Hm, good",
         timestamp: 2200
       }
     );
     const parts = state.messages.get("a1")?.parts ?? [];
     expect(parts.find((p) => p.id === "r1")).toMatchObject({
       kind: "reasoning",
-      text: "Hm, gut",
+      text: "Hm, good",
       streaming: false
     });
   });
 
-  it("ended ohne bekanntes Teil ist ein No-op", () => {
+  it("ended without a known part is a no-op", () => {
     const base = newSession();
     const { state } = apply(base, {
       kind: "textEnded",
       sessionID: "s",
       assistantMessageID: "a1",
       partID: "tX",
-      text: "nichts",
+      text: "nothing",
       timestamp: 1
     });
     expect(state).toBe(base);
   });
 
-  it("stepEnded akkumuliert Kosten und Tokens ueber mehrere Steps", () => {
+  it("stepEnded accumulates cost and tokens across steps", () => {
     const { state } = apply(
       newSession(),
       stepStarted(),
@@ -213,7 +213,7 @@ describe("chatState: Steps und Streaming", () => {
     expect(msg?.finish).toBe("stop");
   });
 
-  it("stepFailed markiert die Nachricht als fehlgeschlagen", () => {
+  it("stepFailed marks the message as failed", () => {
     const { state, emitted } = apply(
       newSession(),
       stepStarted(),
@@ -229,17 +229,17 @@ describe("chatState: Steps und Streaming", () => {
         kind: "stepFailed",
         sessionID: "s",
         assistantMessageID: "a1",
-        message: "Kaputt",
+        message: "Broken",
         timestamp: 5000
       }
     );
     const msg = state.messages.get("a1");
     expect(msg?.streaming).toBe(false);
-    expect(msg?.error).toEqual({ message: "Kaputt", retryable: true });
+    expect(msg?.error).toEqual({ message: "Broken", retryable: true });
     expect(msg?.parts?.[0]?.streaming).toBe(false);
     expect(emitted.at(-1)?.type).toBe("messageUpdated");
-    // Terminaler Fehler finalisiert die Session auf idle (der Server liefert
-    // danach nicht immer ein explizites Idle-Event).
+    // A terminal error finalizes the session to idle (the server does not
+    // always send an explicit idle event afterwards).
     expect(state.busy).toBe(false);
     expect(state.status).toBe("idle");
     expect(emitted).toContainEqual({
@@ -251,8 +251,8 @@ describe("chatState: Steps und Streaming", () => {
   });
 });
 
-describe("chatState: Idle und Finalisierung", () => {
-  it("idle beendet Streaming und setzt busy zurueck", () => {
+describe("chatState: idle and finalization", () => {
+  it("idle ends streaming and resets busy", () => {
     const { state, emitted } = apply(
       newSession(),
       stepStarted(),
@@ -280,14 +280,14 @@ describe("chatState: Idle und Finalisierung", () => {
     ]);
   });
 
-  it("idle ohne aktiven Lauf veraendert nichts", () => {
+  it("idle without an active run changes nothing", () => {
     const base = newSession();
     const { state, emitted } = apply(base, { kind: "idle", sessionID: "s" });
     expect(state).toBe(base);
     expect(emitted).toHaveLength(0);
   });
 
-  it("busyStatus: gleichbleibender Status ist ein No-op", () => {
+  it("busyStatus: unchanged status is a no-op", () => {
     const base = newSession();
     const { state } = apply(base, {
       kind: "busyStatus",
@@ -302,7 +302,7 @@ describe("chatState: Idle und Finalisierung", () => {
     expect(again).toBe(state);
   });
 
-  it("busyStatus retry zeigt Status und setzt busy", () => {
+  it("busyStatus retry shows status and sets busy", () => {
     const { state } = apply(newSession(), {
       kind: "busyStatus",
       sessionID: "s",
@@ -313,8 +313,8 @@ describe("chatState: Idle und Finalisierung", () => {
   });
 });
 
-describe("chatState: Fehler", () => {
-  it("MessageAbortedError erzeugt kein Banner und keine Fehlermarke", () => {
+describe("chatState: errors", () => {
+  it("MessageAbortedError creates no banner and no error mark", () => {
     const { state, emitted } = apply(
       newSession(),
       stepStarted(),
@@ -333,7 +333,7 @@ describe("chatState: Fehler", () => {
     expect(emitted.some((e) => e.type === "messageUpdated")).toBe(false);
   });
 
-  it("anderer Fehler markiert streamende Nachricht und sendet Banner", () => {
+  it("other errors mark the streaming message and send a banner", () => {
     const { state, emitted } = apply(
       newSession(),
       stepStarted(),
@@ -356,19 +356,19 @@ describe("chatState: Fehler", () => {
     expect(state.status).toBe("idle");
   });
 
-  it("Fehler anderer Session wird ignoriert", () => {
+  it("errors of another session are ignored", () => {
     const base = newSession();
     const { state } = apply(base, {
       kind: "sessionError",
       sessionID: "other",
       name: "UnknownError",
-      message: "nein",
+      message: "no",
       retryable: false
     });
     expect(state).toBe(base);
   });
 
-  it("Fehler ohne Meldung nutzt Fallback-Text", () => {
+  it("error without message uses the fallback text", () => {
     const { state } = apply(newSession(), stepStarted(), {
       kind: "sessionError",
       name: "UnknownError",
@@ -378,7 +378,7 @@ describe("chatState: Fehler", () => {
     expect(state.messages.get("a1")?.error?.message).toBe("Unbekannter Serverfehler.");
   });
 
-  it("retried zeigt retry-Status und Banner mit Versuchsnummer", () => {
+  it("retried shows retry status and a banner with the attempt number", () => {
     const { state, emitted } = apply(newSession(), {
       kind: "retried",
       sessionID: "s",
@@ -395,7 +395,7 @@ describe("chatState: Fehler", () => {
   });
 });
 
-describe("chatState: Tools", () => {
+describe("chatState: tools", () => {
   const inputStarted = (callID = "c1", ts = 2100): ChatEvent => ({
     kind: "toolInputStarted",
     sessionID: "s",
@@ -405,7 +405,7 @@ describe("chatState: Tools", () => {
     timestamp: ts
   });
 
-  it("vollstaendiger Tool-Lebenszyklus", () => {
+  it("full tool lifecycle", () => {
     const { state } = apply(
       newSession(),
       stepStarted(),
@@ -432,7 +432,7 @@ describe("chatState: Tools", () => {
         sessionID: "s",
         assistantMessageID: "a1",
         callID: "c1",
-        summary: "lies...",
+        summary: "reading...",
         timestamp: 2250
       },
       {
@@ -440,7 +440,7 @@ describe("chatState: Tools", () => {
         sessionID: "s",
         assistantMessageID: "a1",
         callID: "c1",
-        summary: "42 Zeilen",
+        summary: "42 lines",
         outputPaths: ["/tmp/a.ts"],
         timestamp: 2300
       }
@@ -450,13 +450,13 @@ describe("chatState: Tools", () => {
       kind: "tool",
       toolName: "read",
       toolStatus: "success",
-      toolSummary: "42 Zeilen",
+      toolSummary: "42 lines",
       toolDetail: "/tmp/a.ts",
       streaming: false
     });
   });
 
-  it("toolSuccess ohne outputPaths behaelt Detail", () => {
+  it("toolSuccess without outputPaths keeps the detail", () => {
     const base = apply(newSession(), stepStarted(), inputStarted(), {
       kind: "toolInputEnded",
       sessionID: "s",
@@ -476,22 +476,22 @@ describe("chatState: Tools", () => {
     expect(state.messages.get("a1")?.parts?.find((p) => p.id === "c1")?.toolDetail).toBe("Detail");
   });
 
-  it("toolFailed setzt Fehlermeldung", () => {
+  it("toolFailed sets the error message", () => {
     const base = apply(newSession(), stepStarted(), inputStarted()).state;
     const { state } = apply(base, {
       kind: "toolFailed",
       sessionID: "s",
       assistantMessageID: "a1",
       callID: "c1",
-      error: "Datei fehlt",
+      error: "File missing",
       timestamp: 2300
     });
     const part = state.messages.get("a1")?.parts?.find((p) => p.id === "c1");
     expect(part?.toolStatus).toBe("failed");
-    expect(part?.toolError).toBe("Datei fehlt");
+    expect(part?.toolError).toBe("File missing");
   });
 
-  it("unbekannte callID wird ignoriert", () => {
+  it("unknown callID is ignored", () => {
     const base = newSession();
     const { state } = apply(base, {
       kind: "toolSuccess",
@@ -505,8 +505,8 @@ describe("chatState: Tools", () => {
   });
 });
 
-describe("chatState: Shell", () => {
-  it("shell startet eigene Nachricht (callID als messageID) und endet mit Output", () => {
+describe("chatState: shell", () => {
+  it("shell starts its own message (callID as messageID) and ends with output", () => {
     const { state } = apply(
       newSession(),
       { kind: "shellStarted", sessionID: "s", callID: "sh1", command: "ls", timestamp: 9000 },
@@ -524,8 +524,8 @@ describe("chatState: Shell", () => {
   });
 });
 
-describe("chatState: Permissions und Fragen", () => {
-  it("Permission-Lebenszyklus", () => {
+describe("chatState: permissions and questions", () => {
+  it("permission lifecycle", () => {
     const base = newSession();
     const asked: ChatEvent = {
       kind: "permissionAsked",
@@ -557,7 +557,7 @@ describe("chatState: Permissions und Fragen", () => {
     ]);
   });
 
-  it("permissionReplied ohne offene Anfrage sendet trotzdem das Event", () => {
+  it("permissionReplied without a pending request still emits the event", () => {
     const { state, emitted } = apply(newSession(), {
       kind: "permissionReplied",
       sessionID: "s",
@@ -569,12 +569,12 @@ describe("chatState: Permissions und Fragen", () => {
     expect(emitted[0]?.type).toBe("permissionResolved");
   });
 
-  it("Question-Lebenszyklus mit mehr Fragen", () => {
+  it("question lifecycle with multiple questions", () => {
     const qs = [
-      { header: "Farbe", question: "Welche?", options: [], multiple: false, custom: true },
+      { header: "Color", question: "Which?", options: [], multiple: false, custom: true },
       {
-        header: "Groeße",
-        question: "Wie gross?",
+        header: "Size",
+        question: "How big?",
         options: [{ label: "M", description: "" }],
         multiple: true,
         custom: false
@@ -595,7 +595,7 @@ describe("chatState: Permissions und Fragen", () => {
     expect(done.pendingQuestions.size).toBe(0);
   });
 
-  it("questionResolved ohne offene Anfrage veraendert Zustand nicht", () => {
+  it("questionResolved without a pending request does not change state", () => {
     const base = newSession();
     const { state } = apply(base, { kind: "questionResolved", sessionID: "s", requestID: "qX" });
     expect(state).toBe(base);
@@ -603,7 +603,7 @@ describe("chatState: Permissions und Fragen", () => {
 });
 
 describe("chatState: sessionMeta", () => {
-  it("veraendert den Zustand nicht", () => {
+  it("does not change the state", () => {
     const base = newSession();
     const { state, emitted } = apply(base, {
       kind: "sessionMeta",
@@ -615,12 +615,12 @@ describe("chatState: sessionMeta", () => {
 });
 
 describe("filesToAttachments", () => {
-  it("liefert [] ohne Dateien", () => {
+  it("returns [] without files", () => {
     expect(filesToAttachments()).toEqual([]);
     expect(filesToAttachments([])).toEqual([]);
   });
 
-  it("markiert Auswahl mit Start/Ende als selection", () => {
+  it("marks a selection with start/end as selection", () => {
     const out = filesToAttachments([
       {
         uri: "file:///w/b.ts",
@@ -642,7 +642,7 @@ describe("filesToAttachments", () => {
     ]);
   });
 
-  it("markiert Auswahl im Speicher-Format (data + source.uri + mention) als selection", () => {
+  it("marks a selection in storage format (data + source.uri + mention) as selection", () => {
     const out = filesToAttachments([
       {
         data: "bGluZQ==",
@@ -665,7 +665,7 @@ describe("filesToAttachments", () => {
     ]);
   });
 
-  it("mappt Speicher-Datei (source.uri, ohne mention) auf Datei-Referenz", () => {
+  it("maps a stored file (source.uri, no mention) to a file reference", () => {
     const out = filesToAttachments([
       {
         data: "QUJD",
@@ -679,33 +679,33 @@ describe("filesToAttachments", () => {
     ]);
   });
 
-  it("leitet Label aus URI-Basisnamen ab, wenn kein name da ist", () => {
+  it("derives the label from the URI basename when no name is given", () => {
     const out = filesToAttachments([{ uri: "file:///w/c.ts", mime: "text/typescript" }]);
     expect(out[0]?.label).toBe("c.ts");
   });
 
-  it("mappt gespeichertes Inline-Bild ({data, mime}) auf Bild-Referenz", () => {
+  it("maps a stored inline image ({data, mime}) to an image reference", () => {
     const out = filesToAttachments([
-      { data: "QUJD", mime: "image/png", name: "bild.png", source: { type: "inline" } }
+      { data: "QUJD", mime: "image/png", name: "image.png", source: { type: "inline" } }
     ]);
     expect(out).toEqual([
       {
         id: "img:0",
         kind: "image",
-        label: "bild.png",
+        label: "image.png",
         dataUrl: "data:image/png;base64,QUJD"
       }
     ]);
   });
 
-  it("mappt gespeichertes Inline-File ({data, mime}) auf Datei-Referenz", () => {
+  it("maps a stored inline file ({data, mime}) to a file reference", () => {
     const out = filesToAttachments([{ data: "QUJD", mime: "application/pdf", name: "doc.pdf" }]);
     expect(out).toEqual([
       { id: "file:0", kind: "file", label: "doc.pdf", uri: "data:application/pdf;base64,QUJD" }
     ]);
   });
 
-  it("erkennet data:-URL von Bildern im Live-Echo", () => {
+  it("detects image data: URLs in the live echo", () => {
     const out = filesToAttachments([{ uri: "data:image/png;base64,QUJD", name: "screenshot.png" }]);
     expect(out).toEqual([
       {
@@ -719,18 +719,18 @@ describe("filesToAttachments", () => {
 });
 
 describe("summarizeToolInput", () => {
-  it("beguenstigt bekannte Felder (path vor command)", () => {
+  it("prefers known fields (path before command)", () => {
     expect(summarizeToolInput({ path: "/a/b.ts" })).toBe("/a/b.ts");
     expect(summarizeToolInput({ path: "/x", command: "npm test" })).toBe("/x");
     expect(summarizeToolInput({ command: "npm test" })).toBe("npm test");
     expect(summarizeToolInput({ query: "x" })).toBe("x");
   });
 
-  it("faellt auf JSON zurueck", () => {
+  it("falls back to JSON", () => {
     expect(summarizeToolInput({ a: 1 })).toBe('{"a":1}');
   });
 
-  it("kuerzt sehr lange Werte", () => {
+  it("truncates very long values", () => {
     expect(summarizeToolInput({ path: "x".repeat(500) }).length).toBe(200);
   });
 });

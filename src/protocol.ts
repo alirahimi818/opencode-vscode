@@ -1,7 +1,7 @@
 /**
- * Gemeinsames postMessage-Protokoll zwischen Extension Host und Webview.
- * Alle Nachrichten werden auf der Extension-Seite defensiv dekodiert
- * (isWebviewMessage), da der Webview-Inhalt als nicht vertrauenswürdig gilt.
+ * Shared postMessage protocol between the extension host and the webview.
+ * All messages are decoded defensively on the extension side
+ * (isWebviewMessage), since webview content is not trusted.
  */
 import type { PermissionMode } from "./chat/permissionMode";
 
@@ -17,76 +17,76 @@ export interface ModelChoice {
   ref: ModelRef;
   label: string;
   providerName?: string;
-  /** Verfügbare Varianten (Thinking-Stufen) des Modells, ggf. leer. */
+  /** Available variants (thinking levels) of the model, possibly empty. */
   variants?: string[];
-  /** Kontextfenster in Tokens (wenn der Server es mitliefert). */
+  /** Context window in tokens (when provided by the server). */
   context?: number;
   vision?: boolean;
-  /** Veröffentlichungszeitstempel (Unix-ms), wenn vom Server mitgeliefert. */
+  /** Release timestamp (Unix ms) when provided by the server. */
   released?: number;
 }
 
-/** Ein Slash-Befehl des OpenCode-Servers (z. B. init, review). */
+/** A slash command of the OpenCode server (e.g. init, review). */
 export interface CommandItem {
   name: string;
   description?: string;
 }
 
 /**
- * Ein Skill des OpenCode-Servers (`GET /api/skill`, Server 2.3.x).
- * scope: Herkunft – "project" (im Workspace), "user" (Home-Verzeichnis,
- * z. B. ~/.claude/skills) oder "builtin" (`skill://…`, im Server enthalten).
+ * A skill of the OpenCode server (`GET /api/skill`, server 2.3.x).
+ * scope: origin – "project" (in the workspace), "user" (home directory,
+ * e.g. ~/.claude/skills) or "builtin" (`skill://…`, bundled in the server).
  */
 export interface SkillItem {
   id: string;
   name: string;
   description?: string;
   scope: "project" | "user" | "builtin";
-  /** Absoluter Pfad der SKILL.md (bei builtin `skill://…`). */
+  /** Absolute path of the SKILL.md (for builtin: `skill://…`). */
   path?: string;
 }
 
-/** Ein MCP-Server, wie ihn das Verwaltungs-Modal anzeigt. */
+/** An MCP server as shown in the management modal. */
 export interface McpServerView {
   name: string;
   status: "connected" | "pending" | "disabled" | "failed" | "needs_auth" | "unknown";
   error?: string;
-  /** Wo der Server eingetragen ist (fehlt = nicht in einer bekannten Datei). */
+  /** Where the server is registered (absent = not in a known file). */
   scope?: "project" | "global";
-  /** Dauerhaft deaktiviert (laut Konfigurationsdatei). */
+  /** Persistently disabled (per the config file). */
   disabled?: boolean;
 }
 
-/** Ein Agent des Servers (Agenten-Tab). */
+/** An agent of the server (agents tab). */
 export interface AgentView {
   id: string;
   name: string;
   description?: string;
   mode: "primary" | "subagent" | "all";
-  /** Eigene Agenten-Datei (fehlt = eingebaut bzw. per Konfiguration). */
+  /** Own agent file (absent = built-in or via configuration). */
   scope?: "project" | "global";
 }
 
-/** Tabs des Verwaltungs-Modals. */
+/** Tabs of the management modal. */
 export type CatalogTab = "skills" | "mcp" | "agents";
 
 export interface CatalogData {
   what: CatalogTab;
   agents?: AgentView[];
-  /** Agent der Session des Webviews (Agenten-Tab: "aktiv"). */
+  /** Agent of the webview's session (agents tab: "active"). */
   currentAgent?: string;
   skills?: SkillItem[];
   mcp?: McpServerView[];
-  /** IDs der MCP-Vorlagen (z. B. "playwright"). */
+  /** IDs of the MCP presets (e.g. "playwright"). */
   presets?: string[];
-  /** Ein Workspace ist offen (Projekt-Scope wählbar). */
+  /** A workspace is open (project scope selectable). */
   hasWorkspace: boolean;
-  /** Laufende Aktion (Text) – das Modal zeigt einen Fortschrittshinweis. */
+  /** Running action (text) – the modal shows a progress hint. */
   busy?: string;
   notice?: { text: string; kind: "info" | "error" };
 }
 
-/** Aktionen aus dem Verwaltungs-Modal. */
+/** Actions from the management modal. */
 export type CatalogAction =
   | { kind: "openSkillFile"; id: string }
   | { kind: "useAgent"; id: string }
@@ -96,7 +96,7 @@ export type CatalogAction =
       name: string;
       description: string;
       mode: "primary" | "subagent";
-      /** System-Prompt (leer = Gerüst bzw. vom Agenten schreiben lassen). */
+      /** System prompt (empty = template, or let the agent write it). */
       prompt: string;
       scope: "project" | "global";
       how: "template" | "agent";
@@ -117,7 +117,7 @@ export type CatalogAction =
       kind: "addMcp";
       name: string;
       scope: "project" | "global";
-      /** Vorlage (z. B. "playwright") oder eigener Befehl/URL. */
+      /** Preset (e.g. "playwright") or own command/URL. */
       preset?: string;
       command?: string;
       url?: string;
@@ -135,15 +135,15 @@ export interface AttachmentRef {
   end?: number;
   text?: string;
   description?: string;
-  /** Bildinhalt als data-URL (nur kind "image"). */
+  /** Image content as data URL (only kind "image"). */
   dataUrl?: string;
-  /** Skill-ID (nur kind "skill") – geht als `skills: [{ id }]` an den Prompt. */
+  /** Skill ID (only kind "skill") – goes into the prompt as `skills: [{ id }]`. */
   skillID?: string;
-  /** Agent (nur kind "agent") – geht als `agents: [{ name }]` an den Prompt. */
+  /** Agent (only kind "agent") – goes into the prompt as `agents: [{ name }]`. */
   agentName?: string;
 }
 
-/** Eine lokal (am Rechner der Webview) gewählte Datei als data-URL. */
+/** A file chosen locally (on the webview's machine) as data URL. */
 export interface FilePayload {
   name: string;
   mime: string;
@@ -154,31 +154,31 @@ export type ConnectionStatus =
   "connected" | "connecting" | "disconnected" | "auth-error" | "unreachable";
 
 /**
- * Einrichtungs-Zustand (Ersteinrichtung / Selbstheilung, src/setup.ts):
- * was fehlt bzw. gerade passiert. null = alles in Ordnung.
+ * Setup state (initial setup / self-healing, src/setup.ts):
+ * what is missing or currently happening. null = everything is fine.
  */
 export type SetupIssue =
-  /** Keine OpenCode-CLI gefunden; installCommand = offizieller Installer (falls verfügbar). */
+  /** No OpenCode CLI found; installCommand = official installer (if available). */
   | { kind: "cli-missing"; env: string; installCommand?: string }
-  /** CLI zu alt (OpenCode 1) – die Extension braucht OpenCode 2. */
+  /** CLI too old (OpenCode 1) – the extension needs OpenCode 2. */
   | { kind: "cli-outdated"; version: string }
-  /** Installation/Update läuft im Terminal; die Extension wartet auf die CLI. */
+  /** Install/upgrade running in the terminal; the extension waits for the CLI. */
   | { kind: "installing" }
-  /** Hintergrund-Dienst wird gestartet. */
+  /** Background service is starting. */
   | { kind: "starting" }
-  /** Start fehlgeschlagen (Meldung der CLI). */
+  /** Start failed (CLI message). */
   | { kind: "start-failed"; message: string }
-  /** Verbunden, aber kein Modell verfügbar (kein Provider angemeldet). */
+  /** Connected, but no model available (no provider signed in). */
   | { kind: "no-models" };
 
 /**
- * Hintergrund-Aufgabe (`Job.Info`, Jobs-API/`experimental.job.updated`,
- * Server 2.4.3): Subagent (Job-ID = Kind-Session) oder Shell-Befehl.
+ * Background job (`Job.Info`, Jobs API/`experimental.job.updated`,
+ * server 2.4.3): subagent (job ID = child session) or shell command.
  */
 export interface JobView {
   id: string;
   kind: string;
-  /** Session, in der der Job läuft (Eltern-Session des Subagenten). */
+  /** Session the job runs in (the subagent's parent session). */
   sessionID: string;
   status: SubagentStatus;
   title?: string;
@@ -188,7 +188,7 @@ export interface JobView {
   command?: string;
   started?: number;
   completed?: number;
-  /** Vom Nutzer gestoppt (zählt nicht als „unterbrochen“). */
+  /** Stopped by the user (does not count as "interrupted"). */
   byUser?: boolean;
 }
 
@@ -203,10 +203,10 @@ function isJobView(x: unknown): x is JobView {
   );
 }
 
-/** Zustellart einer Nachricht während einer laufenden Antwort. */
+/** Delivery mode of a message while a response is running. */
 export type SendDelivery = "steer" | "queue" | "interrupt";
 
-/** Status eines Subagenten (Jobs-API bzw. `Session.outcome`). */
+/** Status of a subagent (Jobs API or `Session.outcome`). */
 export type SubagentStatus = "running" | "completed" | "failed" | "cancelled";
 
 const SUBAGENT_STATUSES: ReadonlySet<string> = new Set<SubagentStatus>([
@@ -216,7 +216,7 @@ const SUBAGENT_STATUSES: ReadonlySet<string> = new Set<SubagentStatus>([
   "cancelled"
 ]);
 
-/** Aktionen aus dem Einrichtungs-Banner. */
+/** Actions from the setup banner. */
 export type SetupAction =
   "install" | "upgrade" | "locateCli" | "download" | "login" | "retry" | "showLog";
 
@@ -262,8 +262,8 @@ function isSetupIssue(x: unknown): x is SetupIssue {
 }
 
 /**
- * Umfang der Chat-Liste: nur Chats des geöffneten Projekts (erster
- * Workspace-Ordner) oder alle Chats des Servers.
+ * Scope of the chat list: only chats of the open project (first
+ * workspace folder) or all chats of the server.
  */
 export type SessionScope = "project" | "all";
 
@@ -273,7 +273,7 @@ export interface SessionSummary {
   localTitle?: string;
   updatedAt: number;
   model?: string;
-  /** Aktueller Agent der Session (Server-Wahrheit, z. B. "build"). */
+  /** Current agent of the session (server truth, e.g. "build"). */
   agent?: string;
   location?: string;
   busy?: boolean;
@@ -281,7 +281,7 @@ export interface SessionSummary {
 
 export type ChatPartKind = "text" | "reasoning" | "tool" | "shell";
 
-/** Eine durch das Zurückspulen wiederhergestellte Datei (`FileDiff.Info`). */
+/** A file restored by the rewind (`FileDiff.Info`). */
 export interface RevertFile {
   file: string;
   status: "added" | "deleted" | "modified";
@@ -290,35 +290,35 @@ export interface RevertFile {
 }
 
 /**
- * Vorgemerktes Zurückspulen (`Session.Revert`, Server 2.3.2): ab
- * `messageID` sind die Nachrichten verworfen und die Dateien bereits
- * wiederhergestellt – bis zur Bestätigung (commit) oder Rücknahme (clear).
+ * Pending rewind (`Session.Revert`, server 2.3.2): from
+ * `messageID` on, the messages are discarded and the files already
+ * restored – until confirmed (commit) or undone (clear).
  */
 export interface RevertView {
   messageID: string;
   files: RevertFile[];
 }
 
-/** Vom Agenten gestarteter Subagent (Tool `subagent`, Server 2.3.x). */
+/** Subagent started by the agent (tool `subagent`, server 2.3.x). */
 export interface SubagentInfo {
   agent: string;
   description: string;
-  /** Kind-Session (sobald der Server sie gemeldet hat). */
+  /** Child session (once the server has reported it). */
   sessionID?: string;
 }
 
-/** Eintrag der Aufgabenliste des Agenten (Tool `todowrite`). */
+/** An entry of the agent's todo list (tool `todowrite`). */
 export interface TodoItem {
   content: string;
-  /** pending | in_progress | completed | cancelled (Server-Werte, ggf. weitere). */
+  /** pending | in_progress | completed | cancelled (server values, possibly more). */
   status: string;
 }
 
-/** Ergebnis-Nachricht eines Subagenten (synthetic, `metadata.source = "subagent"`). */
+/** Result message of a subagent (synthetic, `metadata.source = "subagent"`). */
 export interface SubagentResult {
   childID: string;
   agent?: string;
-  /** completed | failed | … (Server-Wert) */
+  /** completed | failed | … (server value) */
   state: string;
   description?: string;
 }
@@ -327,7 +327,7 @@ export interface ChatPart {
   id: string;
   kind: ChatPartKind;
   streaming?: boolean;
-  /** Inhalt für "text"/"reasoning" */
+  /** Content for "text"/"reasoning" */
   text?: string;
   /** "tool" */
   toolName?: string;
@@ -338,24 +338,24 @@ export interface ChatPart {
   /** "shell" */
   command?: string;
   output?: string;
-  /** "tool" = Subagent-Start (Karte statt Tool-Zeile). */
+  /** "tool" = subagent start (card instead of tool line). */
   subagent?: SubagentInfo;
-  /** "tool" = Aufgabenliste (Checkliste statt Tool-Zeile). */
+  /** "tool" = todo list (checklist instead of tool line). */
   todos?: TodoItem[];
-  /** "tool" = geänderte Dateien (edit/patch: `metadata.files`), Patch mit kurzem Kontext. */
+  /** "tool" = changed files (edit/patch: `metadata.files`), patch with short context. */
   fileDiffs?: ToolFileDiff[];
 }
 
 /**
- * Dateiänderung eines Tool-Aufrufs (`metadata.files[]` von edit/patch,
- * live verifiziert 2.4.3 – in Historie und `session.tool.success`).
+ * File change of a tool call (`metadata.files[]` from edit/patch,
+ * live verified 2.4.3 – in history and `session.tool.success`).
  */
 export interface ToolFileDiff {
   file: string;
   status: "added" | "deleted" | "modified";
   additions: number;
   deletions: number;
-  /** Unified Diff (3 Zeilen Kontext); bei sehr großen Patches gekürzt. */
+  /** Unified diff (3 lines of context); shortened for very large patches. */
   patch: string;
   truncated?: boolean;
 }
@@ -370,7 +370,7 @@ export interface ChatMessageView {
   id: string;
   sessionID: string;
   role: "user" | "assistant" | "system";
-  /** Unix-Zeitstempel in ms */
+  /** Unix timestamp in ms */
   timestamp: number;
   text?: string;
   parts?: ChatPart[];
@@ -382,7 +382,7 @@ export interface ChatMessageView {
   tokens?: ChatTokens;
   error?: { message: string; retryable: boolean };
   streaming?: boolean;
-  /** role "system": Ergebnis eines Subagenten (eigene Karte). */
+  /** role "system": result of a subagent (own card). */
   subagentResult?: SubagentResult;
 }
 
@@ -393,14 +393,14 @@ export interface PermissionCard {
   resources: string[];
   metadata?: Record<string, unknown>;
   /**
-   * Von der Extension im Permission-Modus (auto/bypass) automatisch
-   * freigegeben – die Karte wird gedimmt mit Badge statt Aktionsknöpfen
-   * gerendert, bis der Request aufgelöst ist.
+   * Auto-approved by the extension in permission mode (auto/bypass) –
+   * the card is rendered dimmed with a badge instead of action buttons
+   * until the request is resolved.
    */
   autoApproved?: boolean;
   /**
-   * Anfrage eines Subagenten (Kind-Session), im Haupt-Chat angezeigt:
-   * Anzeigename des Subagenten. `sessionID` bleibt die Kind-Session.
+   * Request from a subagent (child session), shown in the main chat:
+   * display name of the subagent. `sessionID` stays the child session.
    */
   subagent?: string;
 }
@@ -408,20 +408,20 @@ export interface PermissionCard {
 export interface QuestionOption {
   label: string;
   description: string;
-  /** Wire-Wert, der bei der Antwort zurückgesendet wird (Forms); fehlt = label. */
+  /** Wire value sent back with the answer (forms); absent = label. */
   value?: string;
 }
 
-/** Eine einzelne Frage; eine Anfrage kann mehrere Fragen enthalten. */
+/** A single question; a request can contain several questions. */
 export interface QuestionInfo {
-  /** Kurze Überschrift (max. 30 Zeichen). */
+  /** Short heading (max. 30 characters). */
   header: string;
   question: string;
   options: QuestionOption[];
   multiple: boolean;
-  /** Freie Antwort neben den Optionen erlaubt. */
+  /** Free-form answer alongside the options allowed. */
   custom: boolean;
-  /** Feld-Key einer Frage-Form (Server 2.3.2); im Legacy-Format abwesend. */
+  /** Field key of a question form (server 2.3.2); absent in the legacy format. */
   key?: string;
 }
 
@@ -437,18 +437,18 @@ export interface ChatErrorView {
 }
 
 /**
- * Nutzungsstatus, von der Extension aus den Nachrichten berechnet (kein
- * separater REST-Aufruf). `contextUsed` = Input-Tokens der letzten
- * Assistant-Nachricht; `sessionTokens`/`sessionCost` = Session-Summen.
+ * Usage status, computed by the extension from the messages (no
+ * separate REST call). `contextUsed` = input tokens of the last
+ * assistant message; `sessionTokens`/`sessionCost` = session totals.
  */
 export interface ChatUsage {
-  /** Tokens im aktiven Kontextfenster (Server-Wert des letzten Schritts). */
+  /** Tokens in the active context window (server value of the last step). */
   contextUsed: number;
-  /** Kontextfenster des Modells in Tokens (falls bekannt). */
+  /** Context window of the model in tokens (if known). */
   contextTotal?: number;
-  /** Gesamt-Tokens (in + out + Reasoning) aller Nachrichten der Session. */
+  /** Total tokens (in + out + reasoning) of all messages of the session. */
   sessionTokens: number;
-  /** Gesamtkosten der Session in USD. */
+  /** Total cost of the session in USD. */
   sessionCost: number;
 }
 
@@ -457,9 +457,9 @@ export type WebviewToExtension =
   | { type: "webviewError"; message: string }
   | { type: "newSession" }
   | { type: "newChatTab" }
-  /** Chat-Tab im Panel (rechte Fläche) aktivieren. */
+  /** Activate a chat tab in the panel (right area). */
   | { type: "selectChatTab"; id: string }
-  /** Chat-Tab im Panel (rechte Fläche) schließen. */
+  /** Close a chat tab in the panel (right area). */
   | { type: "closeChatTab"; id: string }
   | { type: "switchSession"; sessionID: string }
   | { type: "renameSession"; sessionID: string; title: string }
@@ -468,27 +468,27 @@ export type WebviewToExtension =
   | { type: "rewindUndo" }
   | { type: "rewindConfirm" }
   | { type: "openRevertFile"; file: string }
-  /** Aufgabenliste des Agenten (`experimental.todo`) ein-/ausschalten. */
+  /** Toggle the agent's todo list on/off (`experimental.todo`). */
   | { type: "setTodo"; enabled: boolean }
   /**
-   * Entwurf des Eingabefelds für einen Chat speichern ("" = neuer Chat);
-   * leerer Text löscht den Entwurf.
+   * Save the input draft for a chat ("" = new chat);
+   * empty text deletes the draft.
    */
   | { type: "saveDraft"; sessionID: string; text: string }
-  /** Suchleiste geöffnet/geschlossen (Kontext für die Esc-Taste). */
+  /** Search bar opened/closed (context for the Esc key). */
   | { type: "searchState"; open: boolean }
-  /** Hintergrund-Aufgabe abbrechen (Jobs-API). */
+  /** Cancel a background job (Jobs API). */
   | { type: "cancelJob"; id: string }
   /**
-   * Unterbrochene Session weiterlaufen lassen („Weiter“): Prompt an diese
-   * Session (Kind-Session eines Subagenten oder der Chat selbst).
+   * Continue an interrupted session ("Continue"): prompt to this
+   * session (child session of a subagent or the chat itself).
    */
   | { type: "continueSession"; sessionID: string }
-  /** Patch einer Tool-Änderung im Editor zeigen. */
+  /** Show the patch of a tool change in the editor. */
   | { type: "openToolDiff"; file: string; patch: string }
-  /** Dateiänderungen des aktuellen Chats laden (Änderungs-Panel). */
+  /** Load the file changes of the current chat (changes panel). */
   | { type: "loadChanges" }
-  /** Eine geänderte Datei im Diff-Editor öffnen (vorher ↔ jetzt). */
+  /** Open a changed file in the diff editor (before ↔ now). */
   | { type: "openChange"; file: string }
   | { type: "searchSessions"; query: string }
   | { type: "setSessionScope"; scope: SessionScope }
@@ -497,35 +497,35 @@ export type WebviewToExtension =
       text: string;
       attachments: AttachmentRef[];
       /**
-       * Zustellung, während der Agent arbeitet (Server 2.4.3, live
-       * verifiziert): "steer" = vor dem nächsten Modellaufruf (Standard),
-       * "queue" = nach der laufenden Arbeit, "interrupt" = erst stoppen,
-       * dann senden (Extension-seitig).
+       * Delivery while the agent is working (server 2.4.3, live
+       * verified): "steer" = before the next model call (default),
+       * "queue" = after the running work, "interrupt" = stop first,
+       * then send (extension side).
        */
       delivery?: SendDelivery;
     }
   | {
       type: "runCommand";
-      /** Befehlsname ohne Schrägstrich, z. B. "init". */
+      /** Command name without the slash, e.g. "init". */
       name: string;
-      /** Argumente nach dem Befehlsnamen; leer erlaubt. */
+      /** Arguments after the command name; empty allowed. */
       text?: string;
     }
   | { type: "stop" }
-  /** Kompaktiert die Session (serverseitige Zusammenfassung, 204). */
+  /** Compacts the session (server-side summarization, 204). */
   | { type: "compactSession" }
   | { type: "retry" }
   | { type: "editResend"; text: string }
   | { type: "selectModel"; model: ModelRef | null }
   /**
-   * Permission-Modus der aktiven Session setzen (ask/auto/bypass);
-   * steuert, welche Permission-Requests die Extension automatisch
-   * mit "once" beantwortet.
+   * Set the permission mode of the active session (ask/auto/bypass);
+   * controls which permission requests the extension answers
+   * automatically with "once".
    */
   | { type: "setPermissionMode"; mode: PermissionMode }
   /**
-   * Session auf den Plan-Agenten (Server-seitig, read-only) umstellen.
-   * Verlassen des Plan-Modus erfolgt implizit über setPermissionMode.
+   * Switch the session to the plan agent (server-side, read-only).
+   * Leaving plan mode happens implicitly via setPermissionMode.
    */
   | { type: "enterPlan" }
   | { type: "attachActiveFile" }
@@ -533,7 +533,7 @@ export type WebviewToExtension =
   | { type: "attachImages"; images: FilePayload[] }
   | {
       type: "attachLocalFiles";
-      /** Aus dem System-Dateidialog des Webviews gewählte Dateien. */
+      /** Files chosen from the webview's system file dialog. */
       files: FilePayload[];
     }
   | { type: "openInEditor"; sessionID?: string }
@@ -550,8 +550,8 @@ export type WebviewToExtension =
   | { type: "restartServer" }
   | { type: "setPassword" }
   /**
-   * Server-Adresse manuell setzen (Eingabefeld der Extension; leer =
-   * zurück zur automatischen Service-Erkennung).
+   * Set the server address manually (extension input field; empty =
+   * back to automatic service discovery).
    */
   | { type: "setServerUrl" }
   | { type: "setupAction"; action: SetupAction }
@@ -559,33 +559,33 @@ export type WebviewToExtension =
   | { type: "insertAtCursor"; text: string; language?: string }
   | { type: "openCodeFile"; code: string; language: string };
 
-/** Chat-Tab im Panel (rechte Fläche); nur das Panel-Webview erhält diese. */
+/** Chat tab in the panel (right area); only the panel webview receives this. */
 export interface PanelTabInfo {
   id: string;
-  /** An den Tab gebundene Session (null = neuer Chat). */
+  /** Session bound to the tab (null = new chat). */
   sessionID: string | null;
 }
 
 export type ExtensionToWebview =
   | { type: "connection"; status: ConnectionStatus; detail?: string }
-  /** Einrichtungs-Zustand (null = in Ordnung). */
+  /** Setup state (null = fine). */
   | { type: "setupIssue"; issue: SetupIssue | null }
-  /** Liste der Hintergrund-Aufgaben öffnen (Befehl). */
+  /** Open the list of background jobs (command). */
   | { type: "openJobs" }
-  /** Bekannte Hintergrund-Aufgaben (laufend + zuletzt beendet). */
+  /** Known background jobs (running + most recently finished). */
   | { type: "jobs"; jobs: JobView[] }
-  /** Suche im Chat öffnen (Strg+F / Befehl). */
+  /** Open the in-chat search (Ctrl+F / command). */
   | { type: "openSearch" }
-  /** Server-Funktionen aus der Konfiguration (todo = `experimental.todo`). */
+  /** Server features from the configuration (todo = `experimental.todo`). */
   | { type: "features"; todo: boolean }
   /**
-   * Status der Subagenten (Kind-Session-ID → Status), vollständige Tabelle
-   * (Jobs-API / `experimental.job.updated` / `Session.outcome`).
+   * Status of the subagents (child session ID → status), full table
+   * (Jobs API / `experimental.job.updated` / `Session.outcome`).
    */
   | { type: "subagentStatus"; statuses: Record<string, SubagentStatus> }
   /**
-   * Dateiänderungen eines Chats (`GET /api/session/{id}/diff?from=<erste
-   * Nachricht>`); loading = Abruf läuft, error = Abruf fehlgeschlagen.
+   * File changes of a chat (`GET /api/session/{id}/diff?from=<first
+   * message>`); loading = fetch running, error = fetch failed.
    */
   | {
       type: "sessionChanges";
@@ -599,7 +599,7 @@ export type ExtensionToWebview =
       sessions: SessionSummary[];
       activeID: string | null;
       scope: SessionScope;
-      /** False ohne Workspace-Ordner: dann gibt es nur "alle", ohne Umschalter. */
+      /** False without a workspace folder: then only "all" exists, no switcher. */
       projectAvailable: boolean;
     }
   | {
@@ -612,18 +612,18 @@ export type ExtensionToWebview =
       questions: QuestionCard[];
       model: ModelRef | null;
       models: ModelChoice[];
-      /** Permission-Modus der Session (Default: "ask"). */
+      /** Permission mode of the session (default: "ask"). */
       permissionMode: PermissionMode;
-      /** Aktueller Agent der Session (Server-Wahrheit, z. B. "build"/"plan"). */
+      /** Current agent of the session (server truth, e.g. "build"/"plan"). */
       agent?: string;
-      /** Nutzungsstatus (Kontext + Session-Gesamt); ohne Session abwesend. */
+      /** Usage status (context + session totals); absent without a session. */
       usage?: ChatUsage;
-      /** Vorgemerktes Zurückspulen der Session (fehlt = keines). */
+      /** Pending rewind of the session (absent = none). */
       revert?: RevertView;
-      /** Gespeicherter Entwurf des Eingabefelds für diesen Chat (fehlt = leer). */
+      /** Saved input draft for this chat (absent = empty). */
       draft?: string;
     }
-  /** Zuletzt gesendete Prompts des Projekts (neueste zuerst) für ↑/↓. */
+  /** Most recently sent prompts of the project (newest first) for ↑/↓. */
   | { type: "promptHistory"; items: string[] }
   | { type: "revertChanged"; sessionID: string; revert: RevertView | null }
   | { type: "messageAdded"; sessionID: string; message: ChatMessageView }
@@ -649,7 +649,7 @@ export type ExtensionToWebview =
   | { type: "toast"; text: string; kind: "info" | "error" };
 
 // ---------------------------------------------------------------------------
-// Defensives Dekodieren (Extension-Seite)
+// Defensive decoding (extension side)
 // ---------------------------------------------------------------------------
 
 function isRecord(x: unknown): x is Record<string, unknown> {
@@ -811,7 +811,7 @@ export function isWebviewMessage(x: unknown): x is WebviewToExtension {
 }
 
 // ---------------------------------------------------------------------------
-// Defensives Dekodieren (Webview-Seite, eingehende Extension-Nachrichten)
+// Defensive decoding (webview side, incoming extension messages)
 // ---------------------------------------------------------------------------
 
 function isModelChoice(x: unknown): x is ModelChoice {

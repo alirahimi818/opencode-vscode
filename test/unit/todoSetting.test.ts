@@ -1,8 +1,8 @@
 /**
- * Aufgabenliste (`experimental.todo`): welche Datei gilt, wohin wird
- * geschrieben – mit echtem Dateisystem (tmp) und gemocktem vscode-Modul.
- * OpenCode führt Projekt-Dateien zusammen (`.opencode/` mit höherem Vorrang);
- * geschrieben wird in alle Projekt-Dateien, die den Wert setzen.
+ * Todo list (`experimental.todo`): which file applies, where it is written –
+ * with a real file system (tmp) and a mocked vscode module. OpenCode merges
+ * project files (`.opencode/` with higher precedence); all project files
+ * that set the value are written.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as fs from "node:fs/promises";
@@ -37,13 +37,13 @@ const read = async (file: string): Promise<boolean | undefined> =>
   todoFlag(await fs.readFile(file, "utf8"));
 
 describe("readTodoSetting / writeTodoSetting", () => {
-  it("nirgends gesetzt → aus, Schreiben in die globale Datei", async () => {
+  it("set nowhere → off, writes to the global file", async () => {
     expect(await readTodoSetting(project)).toEqual({ enabled: false, files: [globalFile()] });
     await writeTodoSetting(project, true);
     expect(await read(globalFile())).toBe(true);
   });
 
-  it(".opencode/opencode.json schlägt opencode.json; Schreiben in beide", async () => {
+  it(".opencode/opencode.json beats opencode.json; writes to both", async () => {
     const rootCfg = path.join(project, "opencode.json");
     const dotCfg = path.join(project, ".opencode", "opencode.json");
     await fs.writeFile(rootCfg, '{ "experimental": { "todo": true } }');
@@ -55,7 +55,7 @@ describe("readTodoSetting / writeTodoSetting", () => {
     expect(await read(dotCfg)).toBe(true);
   });
 
-  it("Projekt-Datei ohne den Wert (z. B. nur MCP) zählt nicht", async () => {
+  it("project file without the value (e.g. only MCP) does not count", async () => {
     await fs.writeFile(path.join(project, "opencode.json"), '{ "mcp": {} }');
     await fs.writeFile(globalFile(), '{ "experimental": { "todo": true } }');
     expect(await readTodoSetting(project)).toEqual({ enabled: true, files: [globalFile()] });

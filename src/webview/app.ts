@@ -1,7 +1,7 @@
 /**
- * Chat-App des Webviews: Spiegel des Chat-Zustands, rendert die DOM-Bereiche;
- * sämtliche Serverkommunikation läuft über das postMessage-Protokoll
- * (WebviewToExtension) an die Extension.
+ * Chat app of the webview: mirror of the chat state, renders the DOM regions;
+ * all server communication goes to the extension via the postMessage protocol
+ * (WebviewToExtension).
  */
 import type {
   AttachmentRef,
@@ -31,7 +31,7 @@ import type {
   WebviewToExtension
 } from "../protocol";
 
-/** Eintrag des "/"-Menüs: Server-Befehl, Skill oder Verwaltungs-Aktion. */
+/** Entry of the "/" menu: server command, skill, or management action. */
 type SlashEntry =
   | { kind: "command"; name: string; description?: string }
   | { kind: "skill"; name: string; id: string; description?: string }
@@ -60,8 +60,8 @@ import {
 } from "./render";
 
 /**
- * Einträge des Modus-Menüs: die drei Permission-Modi plus Plan-Agent. Die
- * Reihenfolge ist fix – die Indizes tragen Semantik (Plan zuletzt).
+ * Entries of the mode menu: the three permission modes plus the plan agent.
+ * The order is fixed – the indices carry semantics (plan last).
  */
 type ModeMenuItem = PermissionMode | "plan";
 
@@ -84,19 +84,19 @@ interface WebviewState {
   sessions: SessionSummary[];
   activeSessionID: string | null;
   sessionScope: SessionScope;
-  /** False ohne Workspace-Ordner: Umschalter ausgeblendet. */
+  /** False without a workspace folder: toggle hidden. */
   projectAvailable: boolean;
   model: ModelRef | null;
   models: ModelChoice[];
-  /** Permission-Modus der eigenen Session (Default "ask"). */
+  /** Permission mode of the own session (default "ask"). */
   permissionMode: PermissionMode;
-  /** Aktueller Agent der Session (Server-Wahrheit); "plan" = Plan-Modus. */
+  /** Current agent of the session (server truth); "plan" = plan mode. */
   agent?: string;
-  /** Vorgemerktes Zurückspulen der Session (Leiste + gedimmte Nachrichten). */
+  /** Pending rewind of the session (bar + dimmed messages). */
   revert?: RevertView;
-  /** Verfügbare Slash-Befehle des Servers (Befehlsmenü der Eingabe). */
+  /** Available slash commands of the server (command menu of the input). */
   commands: CommandItem[];
-  /** Skills des Servers (im "/"-Menü, Auswahl hängt einen Skill-Chip an). */
+  /** Skills of the server (in the "/" menu; selecting one attaches a skill chip). */
   skills: SkillItem[];
   busy: boolean;
   loading: boolean;
@@ -105,15 +105,15 @@ interface WebviewState {
   permissions: PermissionCard[];
   questions: QuestionCard[];
   errorBanner: ChatErrorView | null;
-  /** Einrichtungs-Zustand (CLI fehlt, Dienst startet, kein Modell, …). */
+  /** Setup state (CLI missing, service starting, no model, …). */
   setupIssue: SetupIssue | null;
   toasts: Toast[];
-  /** Chat-Tabs des Panels (nur im Panel-Webview gefüllt). */
+  /** Chat tabs of the panel (only populated in the panel webview). */
   tabs: PanelTabInfo[];
   activeTabId: string | null;
 }
 
-/** Letztes Segment eines Ordnerpfads ("/a/b/proj" → "proj"); undefined ohne Pfad. */
+/** Last segment of a folder path ("/a/b/proj" → "proj"); undefined without a path. */
 export function folderName(path: string | undefined): string | undefined {
   if (!path) return undefined;
   const parts = path.split(/[\\/]+/).filter((p) => p.length > 0);
@@ -143,10 +143,10 @@ function suggestions(locale: Locale): string[] {
   ];
 }
 
-/** Obergrenze für per Zwischenablage angehängte Bilder. */
+/** Upper limit for images attached via clipboard. */
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 
-/** Obergrenze für Dateien aus dem System-Dateidialog (20 MB pro Datei). */
+/** Upper limit for files from the system file dialog (20 MB per file). */
 const MAX_LOCAL_FILE_BYTES = 20 * 1024 * 1024;
 
 export class ChatApp {
@@ -177,29 +177,29 @@ export class ChatApp {
 
   private root: HTMLElement | null = null;
   private revertBar!: HTMLElement;
-  /** "/"-Button der Aktionszeile (zählt beim Outside-Klick zum Menü). */
+  /** "/" button of the action row (counts toward the menu for outside clicks). */
   private slashBtn!: HTMLButtonElement;
-  /** Gemeinsamer mousedown-Listener: schließt "/"-Menü und Chat-Liste bei Outside-Klick. */
+  /** Shared mousedown listener: closes the "/" menu and chat list on outside click. */
   private outsidePointer: ((e: MouseEvent) => void) | null = null;
-  /** Subagent-Karten → zugehöriger Tool-Part (für Status-Updates). */
+  /** Subagent cards → associated tool part (for status updates). */
   private readonly subagentCards = new WeakMap<HTMLElement, ChatPart>();
-  /** Auf-/zugeklappte Tool-, Shell- und Denk-Zeilen (Part-ID → offen); überlebt das Neuzeichnen (Grundregel: „offen, solange es läuft“). */
+  /** Expanded/collapsed tool, shell, and thinking rows (part ID → open); survives re-render (rule: "open while it runs"). */
   private readonly partOpen = new Map<string, boolean>();
-  /** Hintergrund-Aufgaben (Jobs) aus der Extension. */
+  /** Background tasks (jobs) from the extension. */
   private jobs: JobView[] = [];
   private jobsModal: HTMLElement | null = null;
   private jobsTimer: ReturnType<typeof setInterval> | null = null;
-  /** Abschnitt „Beendet“ aufgeklappt; Subagenten mit aufgeklappten Befehlen. */
+  /** "Finished" section expanded; subagents with expanded commands. */
   private jobsShowFinished = false;
   private readonly jobsExpanded = new Set<string>();
-  /** Schwebende Leiste über dem Eingabefeld (Hintergrund + Aufgabenliste). */
+  /** Floating bar above the input field (background + task list). */
   private floatBar!: HTMLElement;
-  /** Aufgabenliste in der schwebenden Leiste per Klick aufgeklappt. */
+  /** Task list in the floating bar, expanded by click. */
   private todoPopOpen = false;
   private todoPopOutside: ((e: MouseEvent) => void) | null = null;
-  /** Zuletzt gezeichneter Inhalt der schwebenden Leiste. */
+  /** Last rendered content of the floating bar. */
   private floatBarSignature = "";
-  /** Status der Subagenten (Kind-Session → Status) aus der Extension. */
+  /** Status of the subagents (child session → status) from the extension. */
   private subagentStatus: Record<string, SubagentStatus> = {};
   private catalog: CatalogModal | null = null;
   private headerStatus!: HTMLElement;
@@ -207,19 +207,19 @@ export class ChatApp {
   private modelPill!: HTMLButtonElement;
   private modelMenu!: HTMLElement;
   private modelMenuOpen = false;
-  /** Hervorgehobener Eintrag des Modell-Menüs (-1 = keiner). */
+  /** Highlighted entry of the model menu (-1 = none). */
   private modelMenuIndex = -1;
   private modelOutsideClick: ((e: MouseEvent) => void) | null = null;
   private modePill!: HTMLButtonElement;
   private modeMenu!: HTMLElement;
   private modeMenuOpen = false;
-  /** Hervorgehobener Eintrag des Modus-Menüs (-1 = keiner). */
+  /** Highlighted entry of the mode menu (-1 = none). */
   private modeMenuIndex = -1;
   private modeOutsideClick: ((e: MouseEvent) => void) | null = null;
-  /** Re-Positionierung des Modus-Menüs beim Resize (z. B. Sidebar-Ziehen). */
+  /** Re-positioning of the mode menu on resize (e.g. dragging the sidebar). */
   private modeMenuResize: (() => void) | null = null;
   private sessionPanel!: HTMLElement;
-  /** Suche im Chat (Strg+F): Leiste, Treffer (mark-Elemente), aktueller Index. */
+  /** Search in the chat (Ctrl+F): bar, hits (mark elements), current index. */
   private searchToggle!: HTMLElement;
   private searchBar!: HTMLElement;
   private searchInput!: HTMLInputElement;
@@ -227,12 +227,12 @@ export class ChatApp {
   private searchHits: HTMLElement[] = [];
   private searchIndex = -1;
   private findTimer: ReturnType<typeof setTimeout> | null = null;
-  /** Auch im Denken (reasoning) suchen? Gemerkt im Webview (localStorage). */
+  /** Also search in thinking (reasoning)? Remembered in the webview (localStorage). */
   private searchThinking = loadSearchThinking();
   private searchThinkingBtn!: HTMLElement;
-  /** Änderungs-Panel (Dateien, die dieser Chat geändert hat). */
+  /** Changes panel (files this chat has changed). */
   private changesPanel!: HTMLElement;
-  /** Menüpunkt „Aufgabenliste“ (experimental.todo); undefined-Zustand = verborgen. */
+  /** Menu item "Task list" (experimental.todo); undefined state = hidden. */
   private todoItem!: HTMLElement;
   private todoEnabled: boolean | undefined;
   private changesToggle!: HTMLElement;
@@ -252,61 +252,61 @@ export class ChatApp {
   private cardsEl!: HTMLElement;
   private jumpBtn!: HTMLButtonElement;
   private chipsEl!: HTMLElement;
-  /** Composer-Box (position:relative, Anker der Pick-Menüs). */
+  /** Composer box (position:relative, anchor of the pick menus). */
   private composer!: HTMLDivElement;
   private input!: HTMLTextAreaElement;
-  /** Entwurf pro Chat: Schlüssel des Chats, dessen Entwurf im Feld steht ("" = neuer Chat, undefined = keiner geladen). */
+  /** Draft per chat: key of the chat whose draft is in the field ("" = new chat, undefined = none loaded). */
   private draftKey: string | undefined;
   private draftTimer: ReturnType<typeof setTimeout> | null = null;
-  /** Prompt-Verlauf des Projekts (neueste zuerst) aus der Extension. */
+  /** Prompt history of the project (newest first) from the extension. */
   private projectHistory: string[] = [];
-  /** ↑/↓-Verlauf: Position (-1 = eigener Entwurf), Liste und gemerkter Entwurf. */
+  /** ↑/↓ history: position (-1 = own draft), list, and stashed draft. */
   private historyIndex = -1;
   private historyList: string[] = [];
   private historyStash = "";
   private historyNavigating = false;
   private fileInput!: HTMLInputElement;
   private sendBtn!: HTMLButtonElement;
-  /** Kontextmenü des Senden-Buttons (Zustellart). */
+  /** Context menu of the send button (delivery mode). */
   private sendMenu!: HTMLElement;
   private sendMenuOutside: ((e: MouseEvent) => void) | null = null;
   private slashMenu!: HTMLElement;
   private editHint!: HTMLElement;
-  /** Session-Nutzungszeile über dem Nachrichtenbereich (Tokens + Kosten). */
+  /** Session usage row above the message area (tokens + cost). */
   private usageRow!: HTMLElement;
   private usageText!: HTMLElement;
-  /** Inhalt des Usage-Tooltip (Hover): Detail-Zeilen, pro Render neu. */
+  /** Content of the usage tooltip (hover): detail rows, rebuilt per render. */
   private usageDetail!: HTMLElement;
-  /** Ring-Gauge-Wrapper (Trigger + Tooltip) in der Composer-Aktionszeile. */
+  /** Ring gauge wrapper (trigger + tooltip) in the composer action row. */
   private contextTipWrap!: HTMLElement;
-  /** Ring-Gauge als Tooltip-Trigger (role="meter", Icon-Groesse). */
+  /** Ring gauge as tooltip trigger (role="meter", icon size). */
   private contextRing!: HTMLButtonElement;
-  /** Fortschrittskreis des Gauges (dashoffset = Auslastung). */
+  /** Progress circle of the gauge (dashoffset = utilization). */
   private ringProgress!: SVGCircleElement;
-  /** Inhalt des Kontext-Tooltip (Hover): Detail-Zeilen + Kompaktieren. */
+  /** Content of the context tooltip (hover): detail rows + compact. */
   private contextDetail!: HTMLElement;
-  /** Kompaktieren-Button, lebt nur im Kontext-Tooltip (Hover). */
+  /** Compact button, only lives in the context tooltip (hover). */
   private compactBtn!: HTMLButtonElement;
   private toastsEl!: HTMLElement;
   private settingsBtn!: HTMLElement;
   private settingsMenu!: HTMLElement;
   private settingsWrap!: HTMLElement;
   private settingsOutsideClick: ((e: MouseEvent) => void) | null = null;
-  /** Vollbild-Ansicht fuer Nachrichten-Bilder; erst beim ersten Klick gebaut. */
+  /** Fullscreen view for message images; built on first click. */
   private lightboxEl: HTMLDivElement | null = null;
 
   private readonly messageEls = new Map<string, HTMLElement>();
-  /** Lange Chats: nur die letzten `renderLimit` Nachrichten im DOM (Markdown kostet); „Frühere Nachrichten“ lädt blockweise nach, Chat-Wechsel setzt zurück. */
+  /** Long chats: only the last `renderLimit` messages in the DOM (Markdown is expensive); "Earlier messages" loads more in blocks, switching chats resets. */
   private renderLimit = INITIAL_RENDER_LIMIT;
-  /** Nachrichten, die zuletzt mit „letzte Nachricht“-Aktionen gerendert wurden. */
+  /** Messages last rendered by the "latest message" actions. */
   private readonly lastFlagged = new Set<string>();
   private readonly dirty = new Set<string>();
   private rafQueued = false;
   private autoScroll = true;
   private editResendMode = false;
-  /** Aktiver Eintrag des Befehlsmenüs (-1 = keines). */
+  /** Active entry of the command menu (-1 = none). */
   private slashIndex = -1;
-  /** Menü per "/"-Button geöffnet: dann wird auch ohne "/" am Feldanfang gefiltert, damit der Klick ohne Tippvorgang das Menü öffnet. */
+  /** Menu opened via the "/" button: filtering then also works without a "/" at the field start, so the click alone opens the menu. */
   private slashForced = false;
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
   private toastSeq = 0;
@@ -332,11 +332,11 @@ export class ChatApp {
     this.input.focus();
   }
 
-  /** Leitet unbehandelte Webview-Fehler (Exceptions, ungelöste Promises) in die Diagnose-Logs der Extension – im VS-Code-Fenster wären sie unsichtbar. */
+  /** Forwards unhandled webview errors (exceptions, unhandled promises) to the extension's diagnostics logs – in the VS Code window they would be invisible. */
   private installErrorBridge(): void {
     window.addEventListener("error", (event: ErrorEvent) => {
       const ev = event as ErrorEvent & { lineNumber?: number };
-      // event.message trägt bei Skriptfehlern bereits den "Uncaught"-Präfix.
+      // event.message already carries the "Uncaught" prefix for script errors.
       const base = ev.message || "Unbekannter Fehler";
       const loc = ev.filename && ev.lineNumber ? ` (${ev.filename}:${ev.lineNumber})` : "";
       this.post({ type: "webviewError", message: `${base}${loc}` });
@@ -408,7 +408,7 @@ export class ChatApp {
       this.settingsWrap
     );
 
-    // Tab-Leiste (nur im Panel sichtbar; die Extension sendet die Tabs)
+    // Tab strip (only visible in the panel; the extension sends the tabs)
     this.tabStrip = el("div", "tab-strip");
     this.tabStrip.setAttribute("role", "tablist");
     this.tabStrip.setAttribute("aria-label", t(this.locale, "chatTabsLabel"));
@@ -454,7 +454,7 @@ export class ChatApp {
     this.changesPanel.setAttribute("aria-label", t(this.locale, "changesTitle"));
 
     const region = el("div", "message-region");
-    // Nutzungszeile oben im Bereich (Chat-Tokens + Kosten); Tooltip bei Hover zeigt die Details.
+    // Usage row at the top of the region (chat tokens + cost); the hover tooltip shows the details.
     this.usageRow = el("div", "usage-row");
     this.usageRow.hidden = true;
     this.usageText = el("span", "usage-text");
@@ -467,7 +467,7 @@ export class ChatApp {
     this.messagesEl.setAttribute("aria-live", "polite");
     this.messagesEl.addEventListener("scroll", () => this.onScroll());
     this.cardsEl = el("div", "cards");
-    // ↓-Button; Punkt = neue Inhalte, während nach oben gescrollt ist.
+    // ↓ button; dot = new content while scrolled up.
     this.jumpBtn = el("button", "jump-latest");
     this.jumpBtn.type = "button";
     this.jumpBtn.hidden = true;
@@ -492,16 +492,16 @@ export class ChatApp {
     this.editHint = el("div", "edit-hint");
     this.editHint.hidden = true;
 
-    // Ring-Gauge fuer das belegte Kontextfenster; Tooltip bei Hover/Focus zeigt
-    // Details plus den Kompaktieren-Button (serverseitige Zusammenfassung),
-    // der nur im Tooltip sichtbar ist. Ohne Session verborgen.
+    // Ring gauge for the used context window; the hover/focus tooltip shows
+    // details plus the compact button (server-side summarization),
+    // which is only visible in the tooltip. Hidden without a session.
     const gauge = ringGauge();
     this.ringProgress = gauge.progress;
     this.contextRing = el("button", "context-ring", gauge.svg);
     this.contextRing.type = "button";
     this.contextRing.setAttribute("role", "meter");
-    // Klick darf keinen Fokus zurücklassen – sonst bleibt der Tooltip
-    // über :focus-within offen, wenn der Zeiger den Trigger verlässt.
+    // A click must not leave focus behind – otherwise the tooltip stays
+    // open via :focus-within when the pointer leaves the trigger.
     this.contextRing.addEventListener("mousedown", (e) => e.preventDefault());
     this.contextDetail = el("div", "tooltip-content");
     this.compactBtn = el("button", "compact-btn");
@@ -516,7 +516,7 @@ export class ChatApp {
 
     this.chipsEl = el("div", "chips");
 
-    // Denk-Stufe ist ein Punkt-Regler im Modell-Menü selbst.
+    // The thinking level is a dot selector in the model menu itself.
     this.modelPill = el("button", "model-pill");
     this.modelPill.type = "button";
     this.modelPill.setAttribute("aria-haspopup", "listbox");
@@ -553,17 +553,17 @@ export class ChatApp {
     this.input.addEventListener("input", () => {
       this.autogrow();
       this.slashIndex = 0;
-      // Beim Blättern im Verlauf (z. B. „/review“) kein Befehlsmenü öffnen –
-      // sonst übernähmen ↑/↓/Enter das Menü statt des Verlaufs.
+      // While browsing history (e.g. "/review") do not open the command menu –
+      // otherwise ↑/↓/Enter would drive the menu instead of the history.
       if (this.historyNavigating) this.closeSlashMenu();
       else this.updateSlashMenu();
       this.updateComposerDirection();
-      // Eigene Eingabe beendet das Blättern im Verlauf (der Text wird Entwurf).
+      // Own input ends history browsing (the text becomes the draft).
       if (!this.historyNavigating) this.historyIndex = -1;
       this.scheduleDraftSave();
       this.renderInput();
     });
-    // Beim Ausblenden/Schließen den Entwurf sofort sichern (Reload, Tab zu).
+    // Save the draft immediately on hiding/closing (reload, tab closed).
     window.addEventListener("pagehide", () => this.flushDraft());
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "hidden") this.flushDraft();
@@ -580,8 +580,8 @@ export class ChatApp {
     this.sendBtn.appendChild(icon("send", 15));
     this.sendBtn.setAttribute("aria-label", t(this.locale, "send"));
     this.sendBtn.title = t(this.locale, "send");
-    // Ein Button für Senden und Stoppen: arbeitet der Agent und ist das
-    // Eingabefeld leer, stoppt er; sobald Text da ist, sendet er wieder.
+    // One button for send and stop: if the agent is working and the input
+    // is empty it stops; as soon as there is text it sends again.
     this.sendBtn.addEventListener("click", () => {
       if (this.sendBtn.classList.contains("stop-mode")) this.post({ type: "stop" });
       else this.send();
@@ -593,8 +593,8 @@ export class ChatApp {
     this.sendMenu = this.buildSendMenu();
     const actionsSpacer = el("div", "composer-spacer");
     const composerActions = el("div", "composer-actions");
-    // Verstecktes Datei-Feld: öffnet den nativen System-Dateidialog des
-    // Webview (auf dem Rechner des Nutzers, nicht im Extension-Host).
+    // Hidden file input: opens the webview's native system file dialog
+    // (on the user's machine, not in the extension host).
     this.fileInput = document.createElement("input");
     this.fileInput.type = "file";
     this.fileInput.multiple = true;
@@ -603,27 +603,27 @@ export class ChatApp {
     this.fileInput.setAttribute("aria-hidden", "true");
     this.fileInput.addEventListener("change", () => this.onLocalFilesPicked());
     composerActions.appendChild(this.fileInput);
-    // Anhängen (Paperclip): Dateien aus dem System-Dialog; aktive Datei und
-    // Auswahl hängen automatisch an – eigene Buttons dafür gibt es nicht mehr.
+    // Attach (paperclip): files from the system dialog; the active file and
+    // the selection are attached automatically – no dedicated buttons for that anymore.
     composerActions.appendChild(
       iconButton("paperclip", t(this.locale, "attachFiles"), () => this.fileInput.click())
     );
-    // "/"-Button: öffnet das Befehlsmenü ohne Tippen (wie "/" am Feldanfang);
-    // zweiter Klick schließt es.
+    // "/" button: opens the command menu without typing (like a "/" at the field start);
+    // a second click closes it.
     this.slashBtn = iconButton("slash", t(this.locale, "openCommands"), () => this.openSlashMenu());
     composerActions.appendChild(this.slashBtn);
     composerActions.appendChild(this.modelPill);
-    // Ring-Gauge hinter der Modell-Pill.
+    // Ring gauge behind the model pill.
     composerActions.appendChild(this.contextTipWrap);
     composerActions.appendChild(actionsSpacer);
-    // Permission-Modus direkt neben Senden: er bestimmt, was beim Senden
-    // ohne Rückfrage passieren darf.
+    // Permission mode right next to send: it determines what may happen on send
+    // without a confirmation prompt.
     composerActions.appendChild(this.modePill);
     composerActions.appendChild(this.sendBtn);
     const composer = el("div", "composer");
     this.composer = composer;
-    // Die Pick-Menüs (Modell, Permission-Modus) sind Kinder des Composers
-    // (position: relative) und schweben wie das Befehlsmenü über ihm.
+    // The pick menus (model, permission mode) are children of the composer
+    // (position: relative) and float over it like the command menu.
     composer.append(
       this.chipsEl,
       this.slashMenu,
@@ -638,8 +638,8 @@ export class ChatApp {
     this.revertBar.setAttribute("role", "status");
     this.floatBar = el("div", "float-bar");
     this.floatBar.hidden = true;
-    // Eine Zeile über der Eingabe: „arbeitet…“, Hintergrund-Aufgaben und
-    // Aufgabenliste nebeneinander (die frühere eigene „arbeitet“-Zeile entfällt).
+    // One row above the input: "working…", background tasks, and the task
+    // list side by side (the former separate "working" row is gone).
     footer.append(this.editHint, this.floatBar, this.revertBar, composer);
 
     this.toastsEl = el("div", "toasts");
@@ -657,7 +657,7 @@ export class ChatApp {
     root.append(app);
   }
 
-  /** Einstellungen-Menü (Zahnrad): Button am letzten Kopfzeilen-Platz, damit er am rechten Rand liegt (in RTL rückt die CSS-`order` ihn an die erste rechte Position). */
+  /** Settings menu (gear): button at the last header slot so it sits at the right edge (in RTL the CSS `order` moves it to the first right-side position). */
   private buildSettingsMenu(): void {
     this.settingsWrap = el("div", "settings-wrap");
     this.settingsBtn = iconButton("gear", t(this.locale, "settingsLabel"), () =>
@@ -694,8 +694,8 @@ export class ChatApp {
       row.appendChild(text);
       row.addEventListener("click", () => {
         this.closeSettingsMenu();
-        // Erst fokussieren, dann handeln: ein geöffnetes Modal behält den
-        // Fokus und kehrt beim Schließen zum Einstellungs-Button zurück.
+        // Focus first, then act: an opened modal keeps focus and returns to
+        // the settings button when it closes.
         this.settingsBtn.focus();
         action();
       });
@@ -745,7 +745,7 @@ export class ChatApp {
     this.renderTodoItem();
   }
 
-  /** Öffnet das Einstellungen-Menü; der Outside-Click-Listener läuft nur solange es offen ist. */
+  /** Opens the settings menu; the outside-click listener is only active while it is open. */
   private openSettingsMenu(): void {
     this.settingsMenu.hidden = false;
     this.settingsBtn.setAttribute("aria-expanded", "true");
@@ -800,7 +800,7 @@ export class ChatApp {
             this.applySlashEntry(active);
             return;
           }
-          // Kein aktiver Eintrag: Enter sendet normal weiter.
+          // No active entry: Enter sends normally.
           if (e.key === "Enter") {
             this.send();
             return;
@@ -824,12 +824,12 @@ export class ChatApp {
     }
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
-      // Alt+Enter: einreihen (nach der laufenden Arbeit zustellen).
+      // Alt+Enter: enqueue (deliver after the running work).
       this.send(e.altKey ? "queue" : undefined);
     }
   }
 
-  /** Menü „Jetzt senden / Einreihen / Stoppen und senden“ (Rechtsklick). */
+  /** "Send now / Queue / Stop and send" menu (right-click). */
   private buildSendMenu(): HTMLElement {
     const menu = el("div", "send-menu");
     menu.hidden = true;
@@ -873,7 +873,7 @@ export class ChatApp {
     }
     const empty = this.input.value.trim().length === 0 && this.state.attachments.length === 0;
     for (const row of Array.from(this.sendMenu.querySelectorAll<HTMLButtonElement>("button"))) {
-      // Ohne Text gibt es nichts zu senden; „Stoppen und senden“ nur bei laufender Antwort.
+      // Without text there is nothing to send; "Stop and send" only while a response is running.
       row.disabled = empty || (row.dataset.delivery === "interrupt" && !this.state.busy);
     }
     this.sendMenu.hidden = false;
@@ -895,7 +895,7 @@ export class ChatApp {
     }
   }
 
-  /** Entwurf entprellt an die Extension (workspaceState) schicken. */
+  /** Send the debounced draft to the extension (workspaceState). */
   private scheduleDraftSave(): void {
     if (this.draftTimer) clearTimeout(this.draftTimer);
     this.draftTimer = setTimeout(() => this.flushDraft(), 400);
@@ -907,12 +907,12 @@ export class ChatApp {
       this.draftTimer = null;
     }
     if (this.draftKey === undefined) return;
-    // Beim Blättern im Verlauf bleibt der eigene Entwurf der gespeicherte.
+    // While browsing history, the own draft remains the one that is saved.
     const text = this.historyIndex >= 0 ? this.historyStash : this.input.value;
     this.post({ type: "saveDraft", sessionID: this.draftKey, text });
   }
 
-  /** Eingabefeld auf den Entwurf eines (anderen) Chats umstellen. */
+  /** Switch the input field to the draft of (another) chat. */
   private loadDraft(key: string, draft: string | undefined): void {
     if (this.draftKey === key) return;
     this.flushDraft();
@@ -925,10 +925,10 @@ export class ChatApp {
   }
 
   /**
-   * Verlauf: ↑ am Feldanfang holt den vorigen Prompt, ↓ am Feldende den nächsten;
-   * hinter dem neuesten liegt der eigene Entwurf. Reihenfolge: Prompts dieses
-   * Chats (neueste zuerst), dann die des Projekts. false = Taste nicht
-   * verbraucht (normale Cursor-Bewegung im mehrzeiligen Text).
+   * History: ↑ at the field start fetches the previous prompt, ↓ at the field end the next one;
+   * after the latest sits the own draft. Order: prompts of this chat (newest
+   * first), then those of the project. false = key not consumed (normal
+   * cursor movement in the multi-line text).
    */
   private navigateHistory(dir: 1 | -1): boolean {
     if (this.editResendMode) return false;
@@ -944,7 +944,7 @@ export class ChatApp {
       this.historyStash = box.value;
     }
     const next = this.historyIndex + dir;
-    if (next >= this.historyList.length) return true; // ältester erreicht
+    if (next >= this.historyList.length) return true; // oldest reached
     this.historyIndex = next;
     this.historyNavigating = true;
     box.value = next < 0 ? this.historyStash : (this.historyList[next] ?? "");
@@ -970,7 +970,7 @@ export class ChatApp {
     return out;
   }
 
-  /** Sendet die Eingabe; Busy ist keine Sperre – weitere Nachrichten nimmt der Server als Steuereingabe an. */
+  /** Sends the input; busy is no lock – further messages are accepted by the server as steering input. */
   private send(delivery?: SendDelivery): void {
     this.closeSendMenu();
     const text = this.input.value;
@@ -980,8 +980,8 @@ export class ChatApp {
     if (this.editResendMode) {
       this.post({ type: "editResend", text });
     } else if (cmd) {
-      // Befehl-Body nimmt keine Anhänge auf – die Composer-Chips
-      // werden lokal geleert (die Extension bestätigt per attachments).
+      // A command body takes no attachments – the composer chips
+      // are cleared locally (the extension confirms via attachments).
       this.post({ type: "runCommand", name: cmd.name, text: cmd.args });
       this.state.attachments = [];
     } else {
@@ -991,12 +991,12 @@ export class ChatApp {
         attachments: chips,
         ...(delivery && delivery !== "steer" ? { delivery } : {})
       });
-      // Optimistisch leeren – die Extension bestätigt anschließend per attachments-Message.
+      // Clear optimistically – the extension confirms afterwards via an attachments message.
       this.state.attachments = [];
     }
     this.input.value = "";
     this.historyIndex = -1;
-    // Gesendet → Entwurf dieses Chats löschen.
+    // Sent → delete this chat's draft.
     this.flushDraft();
     this.autogrow();
     this.updateComposerDirection();
@@ -1011,10 +1011,10 @@ export class ChatApp {
   }
 
   /**
-   * Treffer des Befehlsmenüs: die Eingabe muss exakt `/\S*` sein
-   * (Präfixfilter, Groß-/Kleinschreibung egal), max. 40 Einträge.
-   * Mit `slashForced` zählt der ganze Inhalt als Filter; passt kein Befehl,
-   * werden alle angezeigt statt das Menü zu schließen.
+   * Matches of the command menu: the input must be exactly `/\S*`
+   * (prefix filter, case-insensitive), max 40 entries.
+   * With `slashForced` the whole content counts as filter; if no command matches,
+   * all are shown instead of closing the menu.
    */
   private slashMatches(): SlashEntry[] {
     const value = this.input.value;
@@ -1036,13 +1036,13 @@ export class ChatApp {
         (e.kind === "skill" && e.id.toLowerCase().startsWith(q))
     );
     if (filtered.length === 0 && this.slashForced) filtered = all;
-    // Verwaltung als letzter Eintrag des ungefilterten Menüs.
+    // Management as the last entry of the unfiltered menu.
     if (q.length > 0) return filtered.slice(0, 40);
     const manage: SlashEntry = { kind: "manageSkills", name: t(this.locale, "manageSkills") };
     return [...filtered.slice(0, 40), manage];
   }
 
-  /** Öffnet das Befehlsmenü per "/"-Button (ohne Tippvorgang); ein zweiter Klick schließt es. */
+  /** Opens the command menu via the "/" button (without typing); a second click closes it. */
   private openSlashMenu(): void {
     if (!this.slashMenu.hidden) {
       this.closeSlashMenu();
@@ -1084,7 +1084,7 @@ export class ChatApp {
         item.appendChild(el("span", "slash-desc", c.description));
       }
       item.addEventListener("mousedown", (e) => {
-        e.preventDefault(); // Fokus im Textfeld behalten
+        e.preventDefault(); // keep focus in the text field
         this.applySlashEntry(c);
       });
       this.slashMenu.appendChild(item);
@@ -1092,7 +1092,7 @@ export class ChatApp {
     this.slashMenu.hidden = false;
   }
 
-  /** Menü-Eintrag ausführen: Befehl → `/name ` ins Feld; Skill → Chip anhängen (getippter `/filter` wird entfernt); Verwaltung → Skill-Verwaltung im Extension Host. */
+  /** Run a menu entry: command → `/name ` into the field; skill → attach a chip (typed `/filter` is removed); management → skill management in the extension host. */
   private applySlashEntry(entry: SlashEntry): void {
     if (entry.kind === "command") {
       this.applySlashCommand(entry.name);
@@ -1123,7 +1123,7 @@ export class ChatApp {
     this.slashMenu.replaceChildren();
   }
 
-  /** Zerlegt `name args` in Befehl und Argumente – nur wenn der Name in der Server-Befehlsliste vorkommt, sonst normale Nachricht. */
+  /** Splits `name args` into command and arguments – only if the name appears in the server command list, otherwise a normal message. */
   private matchSlashCommand(text: string): { name: string; args: string } | null {
     const t = text.trim();
     if (!t.startsWith("/")) return null;
@@ -1140,7 +1140,7 @@ export class ChatApp {
     return this.state.models.find((c) => c.ref.id === m.id && c.ref.providerID === m.providerID);
   }
 
-  /** Modell-Menü (Dropdown der Modell-Pill): "Standard" plus alle Modelle, unten die Denk-Stufen als Punkt-Regler. */
+  /** Model menu (dropdown of the model pill): "Standard" plus all models, the thinking levels at the bottom as a dot selector. */
   private toggleModelMenu(): void {
     if (this.modelMenuOpen) this.closeModelMenu();
     else this.openModelMenu();
@@ -1148,7 +1148,7 @@ export class ChatApp {
 
   private openModelMenu(): void {
     this.closeSlashMenu();
-    const n = this.state.models.length + 1; // +1 = "Standard"-Eintrag
+    const n = this.state.models.length + 1; // +1 = the "Standard" entry
     this.modelMenuIndex = this.state.model
       ? this.state.models.findIndex((c) => this.isModelSelected(c))
       : 0;
@@ -1179,7 +1179,7 @@ export class ChatApp {
     }
   }
 
-  /** Tastatur im geöffneten Modell-Menü: Pfeile = Hervorhebung, Enter wählt, Escape schließt (Fokus bleibt auf der Pill). */
+  /** Keyboard in the open model menu: arrows = highlight, Enter selects, Escape closes (focus stays on the pill). */
   private onModelMenuKey(e: KeyboardEvent): void {
     if (!this.modelMenuOpen) return;
     if (e.key === "Escape") {
@@ -1188,7 +1188,7 @@ export class ChatApp {
       this.modelPill.focus();
       return;
     }
-    const n = this.state.models.length + 1; // +1 = "Standard"-Eintrag
+    const n = this.state.models.length + 1; // +1 = the "Standard" entry
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       const step = e.key === "ArrowDown" ? 1 : -1;
@@ -1202,7 +1202,7 @@ export class ChatApp {
     }
   }
 
-  /** Eintrag i des Menüs: 0 = "Standard", sonst Modelle[i-1]. */
+  /** Menu entry i: 0 = "Standard", otherwise models[i-1]. */
   private modelMenuItemRef(index: number): ModelRef | null {
     if (index === 0) return null;
     const choice = this.state.models[index - 1];
@@ -1217,8 +1217,8 @@ export class ChatApp {
   }
 
   /**
-   * Denk-Stufe wählen: 0 = Standard (keine Variante), sonst Varianten[stufe-1];
-   * Menü bleibt geöffnet, der Punkt-Regler aktualisiert sich per modelChanged-Broadcast.
+   * Select thinking level: 0 = standard (no variant), otherwise variants[level-1];
+   * the menu stays open, the dot selector updates via the modelChanged broadcast.
    */
   private applyThinkingLevel(level: number): void {
     const m = this.state.model;
@@ -1232,13 +1232,13 @@ export class ChatApp {
     this.post({ type: "selectModel", model: ref });
   }
 
-  /** Modell ist aktuell gewählt (Variante zählt nicht). */
+  /** The model is currently selected (the variant does not count). */
   private isModelSelected(choice: ModelChoice): boolean {
     const m = this.state.model;
     return !!m && m.id === choice.ref.id && m.providerID === choice.ref.providerID;
   }
 
-  /** Beschreibungzeile eines Modell-Eintrags aus den Server-Metadaten (Provider · Kontext · Vision · Release-Jahr); leer, wenn nichts da ist. */
+  /** Description line of a model entry from the server metadata (provider · context · vision · release year); empty when nothing is set. */
   private modelDescription(choice: ModelChoice): string {
     const parts: string[] = [];
     if (choice.providerName) parts.push(choice.providerName);
@@ -1253,7 +1253,7 @@ export class ChatApp {
     return parts.join(" · ");
   }
 
-  /** Ist die Session gerade auf dem Plan-Agenten (Server-Wahrheit)? */
+  /** Is the session currently on the plan agent (server truth)? */
   private isPlanActive(): boolean {
     return this.state.agent === "plan";
   }
@@ -1278,7 +1278,7 @@ export class ChatApp {
           : t(this.locale, "modePlanDesc");
   }
 
-  /** Index des aktiven Menü-Eintrags (Plan hat Vorrang vor dem Modus). */
+  /** Index of the active menu entry (plan takes precedence over the mode). */
   private selectedModeIndex(): number {
     if (this.isPlanActive()) return MODE_ITEMS.length - 1;
     return Math.max(0, PERMISSION_MODES.indexOf(this.state.permissionMode));
@@ -1287,7 +1287,7 @@ export class ChatApp {
   private renderModePill(): void {
     const plan = this.isPlanActive();
     const agent = this.state.agent;
-    // Eigener primärer Agent (nicht build/plan): Name vor dem Modus zeigen.
+    // Own primary agent (not build/plan): show its name before the mode.
     const custom = !plan && agent !== undefined && agent !== "build" ? agent + " · " : "";
     const label = plan
       ? this.modeName("plan")
@@ -1301,8 +1301,8 @@ export class ChatApp {
   }
 
   /**
-   * Füllt das Modus-Menü: die drei Permission-Modi plus Plan-Agent (im leeren
-   * Chat gilt er für die nächste Session), Häkchen beim aktiven Eintrag.
+   * Fills the mode menu: the three permission modes plus the plan agent (in an
+   * empty chat it applies to the next session), checkmark on the active entry.
    */
   private renderModeMenu(): void {
     const menu = this.modeMenu;
@@ -1322,13 +1322,13 @@ export class ChatApp {
       text.appendChild(el("span", "mode-item-desc", this.modeDesc(key)));
       opt.appendChild(text);
       if (selected) opt.appendChild(icon("check", 14));
-      // mousedown statt click: der Fokus bleibt auf der Pill (Pfeiltasten).
+      // mousedown instead of click: focus stays on the pill (arrow keys).
       opt.addEventListener("mousedown", (e) => {
         e.preventDefault();
         this.applyModeMenuItem(index);
       });
-      // QuickPick wie im Modell-Menü: nur die „active“-Klasse an den vorhandenen
-      // Zeilen umhängen, nie neu rendern oder scrollIntoView (Wheel-Scrolling).
+      // QuickPick as in the model menu: only toggle the "active" class on the existing
+      // rows, never re-render or scrollIntoView (wheel scrolling).
       opt.addEventListener("mouseenter", () => {
         if (this.modeMenuOpen && this.modeMenuIndex !== index) {
           this.modeMenuIndex = index;
@@ -1396,23 +1396,23 @@ export class ChatApp {
   }
 
   /**
-   * Modus-Menü horizontal über die Modus-Pill legen (bündig an deren
-   * Inline-Startkante in LTR, Endkante in RTL); das Offset hängt von der
-   * Modell-Pill-Breite ab, der Composer begrenzt das Menü.
+   * Lay the mode menu horizontally over the mode pill (flush with its
+   * inline start edge in LTR, end edge in RTL); the offset depends on the
+   * model pill's width, the composer bounds the menu.
    */
   private positionModeMenu(): void {
     const menuW = this.modeMenu.offsetWidth;
     const pillLeft = this.modePill.offsetLeft;
     const pillRight = pillLeft + this.modePill.offsetWidth;
-    // Pill steht rechts neben Senden: Menü endet an ihrer Außenkante
-    // (LTR rechts, RTL links), damit es nicht über den Rand ragt.
+    // The pill sits right next to send: the menu ends at its outer edge
+    // (right in LTR, left in RTL) so it does not protrude past the edge.
     let left = document.documentElement.dir === "rtl" ? pillLeft : pillRight - menuW;
     left = Math.max(0, Math.min(left, this.composer.clientWidth - menuW));
     this.modeMenu.style.left = `${left}px`;
     this.modeMenu.style.right = "auto";
   }
 
-  /** Tastatur im geöffneten Modus-Menü: Pfeile = Hervorhebung, Enter wählt, Escape schließt (Fokus bleibt auf der Pill). */
+  /** Keyboard in the open mode menu: arrows = highlight, Enter selects, Escape closes (focus stays on the pill). */
   private onModeMenuKey(e: KeyboardEvent): void {
     if (!this.modeMenuOpen) return;
     if (e.key === "Escape") {
@@ -1436,8 +1436,8 @@ export class ChatApp {
   }
 
   /**
-   * Wählt Menü-Eintrag i: meldet setPermissionMode bzw. enterPlan (ohne
-   * aktive Session gilt die Wahl für die nächste Session) und schließt das Menü.
+   * Selects menu entry i: posts setPermissionMode or enterPlan (without an
+   * active session the choice applies to the next session) and closes the menu.
    */
   private applyModeMenuItem(index: number): void {
     const key = MODE_ITEMS[index];
@@ -1448,7 +1448,7 @@ export class ChatApp {
     else this.post({ type: "setPermissionMode", mode: key });
   }
 
-  /** Bilder aus der Zwischenablage (Strg+V) einlesen und als Anhänge weiterreichen (max. MAX_IMAGE_BYTES). */
+  /** Read images from the clipboard (Ctrl+V) and pass them on as attachments (max. MAX_IMAGE_BYTES). */
   private onPaste(e: ClipboardEvent): void {
     const items = e.clipboardData?.items;
     if (!items) return;
@@ -1498,13 +1498,13 @@ export class ChatApp {
   }
 
   /**
-   * Dateien aus dem System-Dateidialog einlesen und als Anhänge weiterreichen;
-   * die Extension entscheidet zwischen Bild-Chip (inline) und Datei-Chip
-   * (tmp-Datei auf dem Host), max. MAX_LOCAL_FILE_BYTES pro Datei.
+   * Read files from the system file dialog and pass them on as attachments;
+   * the extension decides between an image chip (inline) and a file chip
+   * (tmp file on the host), max. MAX_LOCAL_FILE_BYTES per file.
    */
   private onLocalFilesPicked(): void {
     const files = Array.from(this.fileInput.files ?? []);
-    // Eingabe zurücksetzen, damit dieselbe Datei erneut gewählt werden kann.
+    // Reset the input so the same file can be picked again.
     this.fileInput.value = "";
     if (files.length === 0) return;
     const payloads: { name: string; mime: string; dataUrl: string }[] = [];
@@ -1554,7 +1554,7 @@ export class ChatApp {
     }, 200);
   }
 
-  /** Klick außerhalb schließt "/"-Menü (Eingabefeld und "/"-Button zählen mit) und Chat-Liste (Listen-Button zählt mit). */
+  /** An outside click closes the "/" menu (input field and "/" button count as inside) and the chat list (the list button counts as inside). */
   private onOutsidePointer(e: MouseEvent): void {
     if (this.disposed) return;
     const node = e.target as Node | null;
@@ -1637,7 +1637,7 @@ export class ChatApp {
       iconButton("chevron-down", t(L, "searchNext"), () => this.stepSearch(1), "search-btn"),
       iconButton("x", t(L, "searchClose"), () => this.closeSearch(), "search-btn")
     );
-    // Strg+F / Cmd+F im Webview (zusätzlich zum VS-Code-Tastenkürzel).
+    // Ctrl+F / Cmd+F in the webview (in addition to the VS Code keybinding).
     window.addEventListener("keydown", (e) => {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "f") {
         e.preventDefault();
@@ -1683,7 +1683,7 @@ export class ChatApp {
     this.input.focus();
   }
 
-  /** Entprellt suchen; `jump` = zum (neuesten) Treffer springen. */
+  /** Debounced search; `jump` = jump to the (latest) hit. */
   private scheduleSearch(jump: boolean): void {
     if (this.findTimer) clearTimeout(this.findTimer);
     this.findTimer = setTimeout(() => {
@@ -1693,9 +1693,9 @@ export class ChatApp {
   }
 
   /**
-   * Sucht im gesamten Chat: liegt ein Treffer in einer nicht gerenderten
-   * älteren Nachricht, wird das Render-Fenster bis dorthin erweitert;
-   * gezählt und markiert wird im DOM (sichtbarer Text).
+   * Search across the whole chat: if a hit lies in an unrendered older
+   * message, the render window is extended up to it; counting and marking
+   * happen in the DOM (visible text).
    */
   private runSearch(jump: boolean): void {
     const q = this.searchInput.value.trim().toLowerCase();
@@ -1710,7 +1710,7 @@ export class ChatApp {
     const first = msgs.findIndex((m) => searchableText(m, this.searchThinking).includes(q));
     if (first >= 0 && first < msgs.length - this.renderLimit) {
       this.renderLimit = msgs.length - first;
-      this.renderMessages(); // setzt die Markierungen selbst
+      this.renderMessages(); // sets the marks itself
       if (jump) this.focusSearchHit(this.searchHits.length - 1);
       return;
     }
@@ -1732,7 +1732,7 @@ export class ChatApp {
     if (jump || previous < 0) {
       this.focusSearchHit(this.searchHits.length - 1);
     } else {
-      // Beim Nachzeichnen (Streaming) den aktuellen Treffer halten, ohne zu scrollen.
+      // When re-rendering (streaming) keep the current hit without scrolling.
       this.searchIndex = Math.min(previous, this.searchHits.length - 1);
       this.searchHits[this.searchIndex]!.classList.add("current");
       this.renderSearchCount();
@@ -1748,7 +1748,7 @@ export class ChatApp {
     }
   }
 
-  /** Vor (+1, neuer) / zurück (−1, älter), mit Umlauf. */
+  /** Forward (+1, newer) / back (−1, older), with wraparound. */
   private stepSearch(delta: number): void {
     if (this.searchHits.length === 0) {
       this.runSearch(true);
@@ -1764,7 +1764,7 @@ export class ChatApp {
     this.searchHits[this.searchIndex]?.classList.remove("current");
     this.searchIndex = index;
     hit.classList.add("current");
-    // Treffer in zugeklappten Tool-Zeilen sichtbar machen.
+    // Make hits inside collapsed tool rows visible.
     for (let n: HTMLElement | null = hit.parentElement; n; n = n.parentElement) {
       if (n instanceof HTMLDetailsElement) n.open = true;
     }
@@ -1781,8 +1781,8 @@ export class ChatApp {
   }
 
   /**
-   * Chat + alle Unter-Sessions (Subagenten, auch verschachtelt) – über die
-   * Kind-Sessions der Jobs und der Subagent-Karten.
+   * The chat + all sub-sessions (subagents, also nested) – via the child
+   * sessions of the jobs and the subagent cards.
    */
   private sessionTree(): Set<string> {
     const tree = new Set<string>();
@@ -1804,7 +1804,7 @@ export class ChatApp {
     return tree;
   }
 
-  /** Jobs dieses Chats: laufende zuerst, dann die zuletzt beendeten. */
+  /** Jobs of this chat: running first, then the most recently finished. */
   private chatJobs(): JobView[] {
     const tree = this.sessionTree();
     return this.jobs
@@ -1816,13 +1816,13 @@ export class ChatApp {
       );
   }
 
-  /** Punkt am Kopfzeilen-Symbol, schwebende Leiste und offenes Modal aktualisieren. */
+  /** Update the dot on the header icon, the floating bar, and the open modal. */
   private renderJobs(): void {
     this.renderFloatBar();
     if (this.jobsModal) this.fillJobsModal();
   }
 
-  /** Neueste Aufgabenliste des Chats (letzter todowrite-Aufruf). */
+  /** Newest task list of the chat (last todowrite call). */
   private latestTodos(): TodoItem[] | undefined {
     for (let i = this.state.messages.length - 1; i >= 0; i--) {
       const parts = this.state.messages[i]?.parts ?? [];
@@ -1835,10 +1835,10 @@ export class ChatApp {
   }
 
   /**
-   * Schwebende Leiste über dem Eingabefeld: „N laufen im Hintergrund“ (Klick
-   * → Liste) und der Fortschritt der Aufgabenliste (Hover/Klick → Liste).
-   * Sichtbar auch, wenn der Haupt-Agent schon fertig ist – sonst sähe es so
-   * aus, als sei alles erledigt, während Subagenten noch arbeiten.
+   * Floating bar above the input field: "N running in the background" (click
+   * → list) and the task list progress (hover/click → list).
+   * Visible even after the main agent is done – otherwise it would look
+   * as if everything were finished while subagents are still working.
    */
   private renderFloatBar(): void {
     const bar = this.floatBar;
@@ -1849,17 +1849,17 @@ export class ChatApp {
     const showTodos =
       todos !== undefined &&
       todos.some((x) => x.status !== "completed" && x.status !== "cancelled");
-    // Nur neu zeichnen, wenn sich der Inhalt geändert hat – sonst ersetzte
-    // jedes Streaming-Update die Leiste (Flackern, offene Liste geht zu).
-    // „arbeitet…“ auch, wenn nur noch Subagenten laufen (Haupt-Agent fertig).
+    // Only re-render when the content changed – otherwise every streaming
+    // update would replace the bar (flicker, open list closes).
+    // "working…" also when only subagents are running (main agent done).
     const working = this.state.busy || running > 0;
-    // Unterbrochene/fehlgeschlagene Subagenten (nicht selbst gestoppt) –
-    // brauchen eine Entscheidung (Weiter/Öffnen).
+    // Interrupted/failed subagents (not stopped by the user) –
+    // need a decision (continue/open).
     const stopped = this.chatJobs().filter(
       (j) =>
         j.kind === "subagent" && (j.status === "failed" || (j.status === "cancelled" && !j.byUser))
     ).length;
-    // Offene (nicht automatisch freigegebene) Anfragen – auch von Subagenten.
+    // Open (not auto-approved) requests – also from subagents.
     const waiting = this.state.permissions.filter((p) => !p.autoApproved).length;
     const signature = JSON.stringify([
       working,
@@ -1882,7 +1882,7 @@ export class ChatApp {
       const chip = el("button", "float-chip waiting-chip");
       chip.type = "button";
       chip.append(icon("alert", 13), el("span", "", t(L, "permWaitingChip", { count: waiting })));
-      // Zu den Karten springen (sie stehen über der Eingabe).
+      // Jump to the cards (they sit above the input).
       chip.addEventListener("click", () => {
         this.cardsEl.scrollIntoView?.({ block: "nearest" });
         this.cardsEl.querySelector<HTMLButtonElement>(".card-btn")?.focus();
@@ -1892,7 +1892,7 @@ export class ChatApp {
     if (running > 0) {
       const chip = el("button", "float-chip jobs-chip");
       chip.type = "button";
-      // Kurz in der Leiste (passt auch in eine schmale Seitenleiste), voll als Tooltip.
+      // Short in the bar (fits a narrow sidebar too), full as tooltip.
       const long =
         running === 1 ? t(L, "jobsRunningOne") : t(L, "jobsRunningChip", { count: running });
       chip.title = long;
@@ -1909,7 +1909,7 @@ export class ChatApp {
       chip.setAttribute("aria-label", title);
       chip.append(icon("stop", 12), ...chipCount(stopped, t(L, "jobsStoppedWord")));
       chip.addEventListener("click", () => {
-        // Direkt den Abschnitt mit den beendeten Aufgaben zeigen.
+        // Show the section with the finished tasks directly.
         this.jobsShowFinished = true;
         this.openJobsModal();
       });
@@ -1928,7 +1928,7 @@ export class ChatApp {
       pop.appendChild(this.buildTodoPart(todos));
       if (this.todoPopOpen) wrap.classList.add("open");
       chip.setAttribute("aria-expanded", String(this.todoPopOpen));
-      // Nur per Klick: Chip öffnet/schließt, Klick außerhalb schließt.
+      // Only via click: the chip toggles, an outside click closes.
       chip.addEventListener("click", () => this.setTodoPopOpen(!this.todoPopOpen));
       wrap.append(chip, pop);
       bar.appendChild(wrap);
@@ -1936,7 +1936,7 @@ export class ChatApp {
     bar.hidden = bar.children.length === 0;
   }
 
-  /** Aufgabenliste der schwebenden Leiste öffnen/schließen. */
+  /** Open/close the task list of the floating bar. */
   private setTodoPopOpen(open: boolean): void {
     if (this.todoPopOpen === open) return;
     this.todoPopOpen = open;
@@ -1975,7 +1975,7 @@ export class ChatApp {
     this.root?.appendChild(overlay);
     this.fillJobsModal();
     overlay.querySelector<HTMLElement>("button")?.focus();
-    // Laufzeit-Anzeige sekündlich aktualisieren, solange das Modal offen ist.
+    // Refresh the runtime display every second while the modal is open.
     this.jobsTimer = setInterval(() => this.fillJobsModal(), 1000);
   }
 
@@ -1988,10 +1988,10 @@ export class ChatApp {
   }
 
   /**
-   * Liste der Hintergrund-Aufgaben. Damit sie nicht mit jedem kurzen
-   * Shell-Befehl wächst: oben nur Agenten und Befehle des Chats selbst,
-   * Befehle eines Subagenten eingerückt darunter (beendete nur als Zahl,
-   * aufklappbar), Beendetes in einem zugeklappten Abschnitt.
+   * List of background tasks. So it does not grow with every short shell
+   * command: at the top only agents and commands of the chat itself,
+   * commands of a subagent indented below (finished ones only as a count,
+   * expandable), finished items in a collapsed section.
    */
   private fillJobsModal(): void {
     const overlay = this.jobsModal;
@@ -2010,7 +2010,7 @@ export class ChatApp {
     );
     const commandsOf = (sessionID: string): JobView[] =>
       jobs.filter((j) => j.kind !== "subagent" && j.sessionID === sessionID);
-    // Befehle, die keinem bekannten Subagenten gehören (Chat selbst).
+    // Commands that belong to no known subagent (the chat itself).
     const topLevel = [
       ...agents,
       ...jobs.filter((j) => j.kind !== "subagent" && !agentSessions.has(j.sessionID))
@@ -2053,7 +2053,7 @@ export class ChatApp {
     if (focused) box.querySelector<HTMLElement>("button")?.focus();
   }
 
-  /** Eine Zeile (+ ggf. die Befehle des Subagenten eingerückt darunter). */
+  /** One row (+ optionally the subagent's commands indented below). */
   private appendJobRow(
     list: HTMLElement,
     j: JobView,
@@ -2116,7 +2116,7 @@ export class ChatApp {
     list.appendChild(li);
 
     if (j.kind !== "subagent" || !child) return;
-    // Befehle des Subagenten: laufende sichtbar, beendete nur als Zahl.
+    // Commands of the subagent: running ones shown, finished ones only as a count.
     const commands = commandsOf(child);
     for (const c of commands.filter((x) => x.status === "running")) {
       this.appendJobRow(list, c, commandsOf, true);
@@ -2169,7 +2169,7 @@ export class ChatApp {
       this.renderChanges();
       return;
     }
-    // Sofort „lädt…“ zeigen (bisherige Liste bleibt sichtbar).
+    // Show "loading…" immediately (the previous list stays visible).
     const sid = this.state.activeSessionID;
     this.changes = {
       sessionID: sid,
@@ -2280,7 +2280,7 @@ export class ChatApp {
         this.renderTodoItem();
         break;
       case "sessionChanges":
-        // Verspätete Antwort für einen anderen Chat (nach Chat-Wechsel) verwerfen.
+        // Discard a late reply for a different chat (after a chat switch).
         if ((raw.sessionID || null) !== this.state.activeSessionID) break;
         this.changes = {
           sessionID: raw.sessionID,
@@ -2317,12 +2317,12 @@ export class ChatApp {
           this.requestChanges();
         }
         this.state.activeSessionID = raw.sessionID === "" ? null : raw.sessionID;
-        // Jeder Chat hat seinen eigenen Entwurf (auch nach Reload/Neustart).
+        // Every chat has its own draft (also after reload/restart).
         this.loadDraft(raw.sessionID, raw.draft);
         this.state.messages = raw.messages;
         this.state.busy = raw.busy;
         this.state.attachments = raw.attachments;
-        // Kopien: Listen werden lokal verändert (push/filter) – nie die Nachricht selbst.
+        // Copies: the lists are mutated locally (push/filter) – never the message itself.
         this.state.permissions = [...raw.permissions];
         this.state.questions = [...raw.questions];
         this.state.model = raw.model;
@@ -2330,8 +2330,8 @@ export class ChatApp {
         this.state.permissionMode = raw.permissionMode;
         this.state.agent = raw.agent;
         this.state.revert = raw.revert;
-        // Das `usage`-Feld im chatState wird nicht übernommen – renderUsage()
-        // berechnet es live aus den Nachrichten (src/usage.ts).
+        // The `usage` field of chatState is not adopted – renderUsage()
+        // computes it live from the messages (src/usage.ts).
         this.state.loading = false;
         this.state.errorBanner = null;
         this.setEditResendMode(false);
@@ -2342,7 +2342,7 @@ export class ChatApp {
         this.state.model = raw.model;
         this.state.models = raw.models;
         this.renderModelControls();
-        // Kontextfenster (und damit Ring + Usage-Zeile) hängt am gewählten Modell.
+        // The context window (and thus ring + usage row) depends on the selected model.
         this.renderUsage();
         break;
       case "commands":
@@ -2399,8 +2399,8 @@ export class ChatApp {
           if (idx >= 0) this.state.messages[idx] = raw.message;
           else this.state.messages.push(raw.message);
           this.scheduleMessageRender(raw.message.id);
-          // Am Schrittende trägt die Nachricht neue Tokens/Kosten – Ring und
-          // Usage-Zeile sofort aktualisieren (sonst erst beim nächsten chatState).
+          // At the end of a step the message carries new tokens/cost – update
+          // ring and usage row immediately (otherwise only at the next chatState).
           this.renderUsage();
         }
         break;
@@ -2414,17 +2414,17 @@ export class ChatApp {
             node.remove();
             this.messageEls.delete(raw.messageID);
           }
-          // Entfernte Nachrichten könnten Tokens/Kosten getragen haben – Summen neu berechnen.
+          // Removed messages may have carried tokens/cost – recompute the sums.
           this.renderUsage();
         }
         break;
       case "busyChanged":
         if (raw.sessionID !== this.key()) break;
-        // Runde beendet → offenes Änderungs-Panel aktualisieren.
+        // Turn finished → refresh the open changes panel.
         if (this.state.busy && !raw.busy) this.requestChanges();
         this.state.busy = raw.busy;
-        // Kein Neuaufbau der Nachrichtenliste (teuer in langen Chats): nur
-        // Rahmen + die Nachrichten, deren Aktionen vom Busy-Zustand abhängen.
+        // No rebuild of the message list (expensive in long chats): only the
+        // chrome + the messages whose actions depend on the busy state.
         this.renderChrome();
         this.refreshLastMessages();
         this.afterContentChange();
@@ -2463,9 +2463,9 @@ export class ChatApp {
         this.renderInput();
         break;
       case "focusInput": {
-        // Nur übernehmen, wenn das Webview fokussiert ist – sonst würde z. B.
-        // der zweite Klick auf das Titelzeilen-Icon den Fokus sofort wieder ins
-        // Eingabefeld ziehen (Panel-Fokus kann noch ankommen: begrenzte Wiederholung).
+        // Only take over when the webview is focused – otherwise, e.g., the
+        // second click on the title row icon would pull focus back to the
+        // input field right away (the panel focus may still arrive: bounded retry).
         const attemptFocus = (attempts: number): void => {
           if (document.hasFocus()) {
             this.input.focus();
@@ -2581,7 +2581,7 @@ export class ChatApp {
     this.renderJobs();
   }
 
-  /** Alles außer Nachrichtenliste und Chat-Liste (günstig, z. B. bei busy). */
+  /** Everything except the message list and chat list (cheap, e.g. on busy). */
   private renderChrome(): void {
     this.renderHeaderStatus();
     this.renderHeaderTitle();
@@ -2597,14 +2597,14 @@ export class ChatApp {
   }
 
   /**
-   * Session-Nutzungszeile (oben) und Kontextzeile (über dem Composer), ohne
-   * Session verborgen. Status wird live aus den aktuellen Nachrichten
-   * berechnet (derselbe src/usage.ts wie die Extension, nicht aus dem
-   * chatState-Snapshot), damit Ring und Zeile nach jedem Schritt aktuell
-   * sind. Ring-Farbe: unter 60 % ok, 60–85 % warn, ab 85 % err; ohne
-   * bekanntes Kontextfenster bleibt der Ring leer und es wird nur die
-   * belegte Menge gezeigt. Hover-Tooltips: Kontext (je Wert eine Zeile +
-   * Kompaktieren) und Usage (Tokens, Kosten, Kontext).
+   * Session usage row (top) and context row (above the composer), hidden
+   * without a session. The status is computed live from the current messages
+   * (the same src/usage.ts as the extension, not from the chatState
+   * snapshot) so ring and row are current after every step. Ring color:
+   * below 60 % ok, 60–85 % warn, 85 % and up err; without a known context
+   * window the ring stays empty and only the used amount is shown.
+   * Hover tooltips: context (one row per value + compact) and usage
+   * (tokens, cost, context).
    */
   private renderUsage(): void {
     const usage =
@@ -2651,8 +2651,8 @@ export class ChatApp {
 
     this.contextTipWrap.hidden = !show;
     if (!show || !usage) return;
-    // Ohne bekanntes Kontextfenster ist kein Anteil darstellbar – der
-    // Ring bleibt leer, die Zeilen zeigen die belegte Menge.
+    // Without a known context window no fraction is representable – the
+    // ring stays empty, the rows show the used amount.
     this.ringProgress.style.strokeDashoffset = String(
       GAUGE_CIRCUMFERENCE * (total ? 1 - pct / 100 : 1)
     );
@@ -2712,8 +2712,8 @@ export class ChatApp {
       this.contextRing.setAttribute("aria-valuemax", String(total));
       this.contextRing.setAttribute("aria-valuemin", "0");
     }
-    // Während der Session arbeitet oder ohne Server ist die
-    // Kompaktierung deaktiviert (die Extension prüft das zusätzlich).
+    // While the session is working or without a server, compaction is
+    // disabled (the extension checks that additionally).
     this.compactBtn.disabled = this.state.busy || this.state.status !== "connected";
   }
 
@@ -2740,8 +2740,8 @@ export class ChatApp {
       this.headerStatus.classList.add("clickable");
       this.headerStatus.tabIndex = 0;
       this.headerStatus.setAttribute("role", "button");
-      // Bei auth-error bringt "neu verbinden" nichts (selbes Passwort) –
-      // stattdessen direkt das Passwort-Dialog öffnen.
+      // With auth-error, "reconnect" helps nothing (same password) –
+      // instead open the password dialog directly.
       const postAction = (): void => {
         if (s === "auth-error") this.post({ type: "setPassword" });
         else this.post({ type: "reconnect" });
@@ -2797,7 +2797,7 @@ export class ChatApp {
       );
       item.appendChild(close);
       item.addEventListener("click", (e) => {
-        // Klick auf den Schließen-Button zählt nicht als Tab-Klick.
+        // A click on the close button does not count as a tab click.
         if (close.contains(e.target as Node)) return;
         if (!active) this.post({ type: "selectChatTab", id: tab.id });
       });
@@ -2806,13 +2806,13 @@ export class ChatApp {
           this.post({ type: "selectChatTab", id: tab.id });
         }
       });
-      // Mitteltaste schließt den Tab (wie Browser-Tabs).
+      // Middle mouse button closes the tab (like browser tabs).
       item.addEventListener("auxclick", (e) => {
         if (e.button !== 1) return;
         e.preventDefault();
         this.post({ type: "closeChatTab", id: tab.id });
       });
-      // Auto-Scroll des Browsers bei mittlerer Maustaste unterbinden.
+      // Prevent the browser's auto-scroll on middle mouse button.
       item.addEventListener("mousedown", (e) => {
         if (e.button === 1) e.preventDefault();
       });
@@ -2820,7 +2820,7 @@ export class ChatApp {
     }
   }
 
-  /** Modell-Pill: Name des aktuellen Modells plus Denk-Stufe (z. B. "Qwen3.8 27B · high"); ohne Modell "Auto". */
+  /** Model pill: name of the current model plus thinking level (e.g. "Qwen3.8 27B · high"); without a model, "Auto". */
   private renderModelPill(): void {
     const m = this.state.model;
     const name = this.currentModelChoice()?.label ?? m?.id ?? t(this.locale, "modelAuto");
@@ -2830,15 +2830,16 @@ export class ChatApp {
   }
 
   /**
-   * Füllt das Modell-Menü: "Standard"-Eintrag, Modell-Liste mit Beschreibung
-   * und Häkchen beim aktuellen Modell, unten der Punkt-Regler der Denk-Stufen (nur bei Varianten).
+   * Fills the model menu: the "Default" entry, the model list with description
+   * and a checkmark on the current model, and at the bottom the dot slider of the
+   * thinking levels (only with variants).
    */
   private renderModelMenu(): void {
     const menu = this.modelMenu;
     menu.replaceChildren();
     menu.appendChild(el("div", "model-menu-title", t(this.locale, "modelMenuTitle")));
     const list = el("div", "model-menu-list");
-    // myIndex wird pro Aufruf eingefangen, damit die Closure über den korrekten Eintrag verfügt.
+    // myIndex is captured per call so the closure has the correct entry.
     const addOption = (selected: boolean, name: string, desc: string): void => {
       const myIndex = list.children.length;
       const opt = el("div", "model-item" + (myIndex === this.modelMenuIndex ? " active" : ""));
@@ -2849,17 +2850,17 @@ export class ChatApp {
       if (desc.length > 0) text.appendChild(el("span", "model-item-desc", desc));
       opt.appendChild(text);
       if (selected) opt.appendChild(icon("check", 14));
-      // mousedown statt click: der Fokus bleibt auf der Pill (Pfeiltasten).
+      // mousedown instead of click: focus stays on the pill (arrow keys).
       opt.addEventListener("mousedown", (e) => {
         e.preventDefault();
         this.applyModelMenuItem(myIndex);
       });
-      // QuickPick: der Highlight-Cursor folgt der Maus (das Häkchen markiert
-      // das tatsächlich gewählte Modell). Wichtig: nur die „active“-Klasse an
-      // den vorhandenen Zeilen umhängen, NICHT neu rendern – replaceChildren()
-      // + scrollIntoView unter einem stillstehenden Cursor löst beim
-      // Wheel-Scrolling endlose Enter/Render-Zyklen aus; scrollIntoView ist
-      // ohnehin überflüssig, die überflogene Zeile liegt unter dem Cursor.
+      // QuickPick: the highlight cursor follows the mouse (the checkmark marks
+      // the actually selected model). Important: only toggle the "active" class
+      // on the existing rows, do NOT re-render – replaceChildren()
+      // + scrollIntoView under a stationary cursor triggers endless
+      // Enter/render cycles during wheel scrolling; scrollIntoView is
+      // redundant anyway, the hovered row sits under the cursor.
       opt.addEventListener("mouseenter", () => {
         if (this.modelMenuOpen && this.modelMenuIndex !== myIndex) {
           this.modelMenuIndex = myIndex;
@@ -2881,13 +2882,13 @@ export class ChatApp {
     menu.appendChild(list);
     list.querySelector(".model-item.active")?.scrollIntoView({ block: "nearest" });
 
-    // Denk-Stufen als Punkt-Regler: Punkt 0 = Standard, danach je Punkt eine Variante.
+    // Thinking levels as a dot slider: dot 0 = Standard, then one variant per dot.
     const m = this.state.model;
     const choice = this.currentModelChoice();
     const variants = m && choice ? (choice.variants ?? []) : [];
     if (m && variants.length > 0) {
-      // Gewählter Punkt: 0 = Standard, danach je Punkt eine Variante
-      // (Variante v sitzt an Punkt 1 + indexInVariants).
+      // Selected dot: 0 = Standard, then one variant per dot
+      // (variant v sits at dot 1 + indexInVariants).
       const levelIdx = m.variant ? Math.max(variants.indexOf(m.variant) + 1, 0) : 0;
       const levelName =
         levelIdx === 0 ? t(this.locale, "standard") : (variants[levelIdx - 1] ?? "");
@@ -2953,7 +2954,7 @@ export class ChatApp {
       row.tabIndex = 0;
       const title = s.localTitle ?? s.title;
       const titleEl = el("span", "session-title", title);
-      // Bei "Alle Projekte": Projektordner der Session als Kennzeichen.
+      // In the "All projects" scope: the session's project folder as a marker.
       const folder = this.state.sessionScope === "all" ? folderName(s.location) : undefined;
       const folderEl = folder ? el("span", "session-folder", folder) : null;
       if (folderEl) folderEl.title = s.location ?? "";
@@ -2991,8 +2992,8 @@ export class ChatApp {
   }
 
   private openSession(id: string): void {
-    // Die Liste ist ein Auswahlfeld: eine Auswahl schließt sie wieder,
-    // damit der gewählte Chat direkt sichtbar ist.
+    // The list is a selector: a selection closes it again,
+    // so the chosen chat is immediately visible.
     this.closeSessions();
     if (id === this.state.activeSessionID) return;
     this.post({ type: "switchSession", sessionID: id });
@@ -3007,7 +3008,7 @@ export class ChatApp {
     this.input.focus();
   }
 
-  /** Löschen bestätigen – direkt in der Zeile (endgültig, inkl. Subagenten). */
+  /** Confirm deletion – inline in the row (final, incl. subagents). */
   private confirmDelete(s: SessionSummary, row: HTMLElement): void {
     if (row.dataset.confirming === "1") return;
     row.dataset.confirming = "1";
@@ -3078,7 +3079,7 @@ export class ChatApp {
     }
     const lastUser = this.lastMessageOfRole("user");
     const lastAssistant = this.lastMessageOfRole("assistant");
-    // Vorgemerktes Zurückspulen: ab dem Punkt gedimmt (wird verworfen).
+    // Pending revert: dimmed from that point on (it will be discarded).
     const cut = this.state.revert
       ? this.state.messages.findIndex((m) => m.id === this.state.revert?.messageID)
       : -1;
@@ -3095,11 +3096,11 @@ export class ChatApp {
       container.appendChild(node);
     }
     this.updateJumpButton();
-    // Neu aufgebaute Nachrichten verlieren die Markierungen → neu setzen.
+    // Rebuilt messages lose the marks → set them again.
     if (this.searchActive()) this.applySearchHighlights(false);
   }
 
-  /** „Frühere Nachrichten anzeigen (N)“ – lädt den nächsten Block, Position bleibt. */
+  /** "Show earlier messages (N)" – loads the next block, position stays. */
   private buildEarlierButton(hidden: number): HTMLElement {
     const b = el("button", "earlier-btn", t(this.locale, "earlierMessages", { count: hidden }));
     b.type = "button";
@@ -3108,15 +3109,15 @@ export class ChatApp {
       const fromBottom = box.scrollHeight - box.scrollTop;
       this.renderLimit += RENDER_LIMIT_STEP;
       this.renderMessages();
-      // Ansicht an derselben Nachricht halten (nicht nach oben springen).
+      // Keep the view on the same message (do not jump up).
       box.scrollTop = box.scrollHeight - fromBottom;
     });
     return b;
   }
 
   /**
-   * Nach einem Busy-Wechsel neu füllen, was vom Busy-Zustand abhängt: letzte
-   * Nutzer-/Assistenten-Nachricht, „Bis hierher zurückspulen“ (jede Nutzernachricht), „Erneut versuchen“ (Fehler) – nur gerenderte zählen.
+   * After a busy change, refill what depends on the busy state: last
+   * user/assistant message, "Rewind to here" (every user message), "Retry" (error) – only rendered ones count.
    */
   private refreshLastMessages(): void {
     const ids = new Set(this.lastFlagged);
@@ -3186,8 +3187,8 @@ export class ChatApp {
     actions.appendChild(
       iconButton("copy", t(this.locale, "copyMessage"), () => this.copyMessage(msg))
     );
-    // Zurückspulen bis vor diese Nachricht (nur Server-Nachrichten, nicht
-    // während einer Antwort und nicht im bereits verworfenen Bereich).
+    // Rewind to before this message (server messages only, not
+    // during a response and not within the already discarded range).
     if (
       msg.role === "user" &&
       msg.id.startsWith("msg_") &&
@@ -3257,8 +3258,8 @@ export class ChatApp {
         retry.addEventListener("click", () => this.post({ type: "retry" }));
         err.appendChild(retry);
       } else if (!this.state.busy && this.state.activeSessionID) {
-        // Nicht wiederholbar (z. B. Zeitüberschreitung beim Provider):
-        // „Weiter“ lässt den Agenten dort fortfahren, wo er aufgehört hat.
+        // Not retryable (e.g. a provider timeout):
+        // "Continue" lets the agent resume where it stopped.
         const sessionID = this.state.activeSessionID;
         const go = el("button", "banner-btn", t(this.locale, "jobsContinue"));
         go.type = "button";
@@ -3320,7 +3321,7 @@ export class ChatApp {
   private buildToolPart(part: ChatPart): HTMLElement {
     const status = part.toolStatus ?? "running";
     const det = el("details", "tool tool-" + status);
-    // Offen, solange das Tool läuft (bzw. bei Fehler); fertig = zugeklappt.
+    // Open while the tool is running (or on error); done = collapsed.
     this.applyOpenState(det, part.id, status === "running" || status === "failed");
     const summary = el("summary", "tool-summary");
     summary.appendChild(
@@ -3332,8 +3333,8 @@ export class ChatApp {
     );
     if (status === "running") summary.appendChild(el("span", "spin"));
     summary.appendChild(el("span", "tool-name", part.toolName ?? t(this.locale, "toolLabel")));
-    // Lange Zusammenfassungen (z. B. JSON-Ergebnisse) höchstens zweizeilig;
-    // der volle Text steht im aufklappbaren Bereich.
+    // Long summaries (e.g. JSON results) clamped to at most two lines;
+    // the full text sits in the expandable area.
     const longSummary = (part.toolSummary?.length ?? 0) > 160;
     if (part.toolSummary) {
       const sum = el("span", "tool-summary tool-sum-text", part.toolSummary);
@@ -3358,8 +3359,8 @@ export class ChatApp {
   }
 
   /**
-   * Farbiger Diff einer Tool-Änderung (edit/patch): Datei, +/−, „Diff öffnen“ und die Hunks;
-   * sehr lange Diffs werden nach MAX_DIFF_LINES Zeilen abgeschnitten (der Editor zeigt alles).
+   * Colored diff of a tool change (edit/patch): file, +/−, "Open diff" and the hunks;
+   * very long diffs are cut off after MAX_DIFF_LINES lines (the editor shows everything).
    */
   private buildToolDiff(f: ToolFileDiff): HTMLElement {
     const L = this.locale;
@@ -3378,8 +3379,8 @@ export class ChatApp {
     head.appendChild(open);
     box.appendChild(head);
     const pre = el("pre", "tool-diff-pre");
-    // Kopfzeilen (Index/---/+++) nur VOR dem ersten Hunk entfernen – eine
-    // gelöschte Zeile „-- Kommentar“ erscheint im Patch als „--- Kommentar“.
+    // Header lines (Index/---/+++) removed only BEFORE the first hunk – a
+    // deleted line "-- comment" shows up in the patch as "--- comment".
     const all = f.patch.split("\n");
     const firstHunk = all.findIndex((l) => l.startsWith("@@"));
     const lines = (firstHunk >= 0 ? all.slice(firstHunk) : all).filter((l) => l !== "");
@@ -3402,7 +3403,7 @@ export class ChatApp {
   }
 
   private subagentResultFor(childID: string): SubagentResult | undefined {
-    // Nach „Weiter“ gibt es mehrere Ergebnisse – das neueste zählt.
+    // After "Continue" there are several results – the newest one counts.
     for (let i = this.state.messages.length - 1; i >= 0; i--) {
       const r = this.state.messages[i]?.subagentResult;
       if (r?.childID === childID) return r;
@@ -3410,14 +3411,14 @@ export class ChatApp {
     return undefined;
   }
 
-  /** Auf-/Zu-Zustand einer Zeile: die Wahl des Nutzers (Klick auf die Kopfzeile) hat Vorrang vor der Grundregel `defaultOpen`. */
+  /** Open/closed state of a row: the user's choice (click on the header) takes precedence over the default rule `defaultOpen`. */
   private applyOpenState(det: HTMLDetailsElement, partID: string, defaultOpen: boolean): void {
     det.open = this.partOpen.get(partID) ?? defaultOpen;
     det.addEventListener("click", (e) => {
-      // Nur Klicks auf die eigene Kopfzeile (nicht auf verschachtelte Zeilen).
+      // Only clicks on its own header (not on nested rows).
       const summary = (e.target as HTMLElement | null)?.closest("summary");
       if (!summary || summary.parentElement !== det) return;
-      // Der Klick schaltet erst nach diesem Handler um → neuer Zustand = !open.
+      // The click only toggles after this handler → new state = !open.
       this.partOpen.set(partID, !det.open);
     });
   }
@@ -3434,8 +3435,8 @@ export class ChatApp {
     const sa = part.subagent;
     if (!sa) return;
     const result = sa.sessionID ? this.subagentResultFor(sa.sessionID) : undefined;
-    // Vorrang: Tool-Fehler > Status der Extension (Jobs-API, Ergebnisse,
-    // „Weiter“ – immer der neueste) > letzte Ergebnis-Nachricht > „läuft“.
+    // Precedence: tool error > extension status (jobs API, results,
+    // "Continue" – always the newest) > last result message > "running".
     const job = sa.sessionID ? this.subagentStatus[sa.sessionID] : undefined;
     const state = part.toolStatus === "failed" ? "failed" : subagentCardState(job ?? result?.state);
     card.className = "subagent-card " + state;
@@ -3476,8 +3477,8 @@ export class ChatApp {
         stop.addEventListener("click", () => this.post({ type: "stopSubagent", sessionID: child }));
         actions.appendChild(stop);
       } else if (state === "cancelled" || state === "failed") {
-        // Unterbrochen: in der Kind-Session weitermachen; die Eltern-Session
-        // erhält danach automatisch das neue Ergebnis.
+        // Interrupted: continue in the child session; the parent session
+        // receives the new result automatically afterwards.
         const go = el("button", "cm-btn ghost", t(L, "jobsContinue"));
         go.type = "button";
         go.title = t(L, "jobsContinueHint");
@@ -3539,7 +3540,7 @@ export class ChatApp {
     return det;
   }
 
-  /** Aufgabenliste des Agenten (todowrite) als Checkliste. */
+  /** The agent's task list (todowrite) as a checklist. */
   private buildTodoPart(todos: TodoItem[]): HTMLElement {
     const L = this.locale;
     const box = el("div", "todo-card");
@@ -3575,7 +3576,7 @@ export class ChatApp {
   private buildShellPart(part: ChatPart): HTMLElement {
     const det = el("details", "tool shell");
     const running = part.streaming === true && !part.output;
-    // Offen, solange der Befehl läuft (Ausgabe live sichtbar); danach zu.
+    // Open while the command is running (output visible live); closed afterwards.
     this.applyOpenState(det, part.id, part.streaming === true);
     const summary = el("summary", "tool-summary");
     summary.appendChild(icon("terminal", 13));
@@ -3588,8 +3589,8 @@ export class ChatApp {
 
   private buildEmptyState(): HTMLElement {
     const box = el("div", "empty-state");
-    // Farbiges Logo (von der Extension als data-logo übergeben), sonst
-    // das einfarbige Chat-Symbol.
+    // Colored logo (passed from the extension as data-logo), otherwise
+    // the monochrome chat icon.
     const logo = document.documentElement.dataset.logo;
     if (logo) {
       const img = document.createElement("img");
@@ -3639,7 +3640,7 @@ export class ChatApp {
     }
     box.appendChild(head);
     if (card.subagent) {
-      // Weitergeleitet aus einer Kind-Session: sonst sähe man nicht, wer fragt.
+      // Forwarded from a child session: otherwise one would not see who is asking.
       box.appendChild(
         el("div", "card-subagent", t(this.locale, "permFromSubagent", { name: card.subagent }))
       );
@@ -3650,8 +3651,8 @@ export class ChatApp {
       box.appendChild(res);
     }
     if (card.autoApproved) {
-      // Automatisch freigegeben: keine Aktionsknöpfe, die Karte wird
-      // gedimmt gerendert, bis der Request aufgelöst ist.
+      // Auto-approved: no action buttons, the card is rendered dimmed
+      // until the request is resolved.
       return box;
     }
     const row = el("div", "card-actions");
@@ -3683,9 +3684,9 @@ export class ChatApp {
   }
 
   /**
-   * Frage-Karte als Tab-Widget: jede Frage hat eigenen Tab (Label = Header der Frage),
-   * beantwortete Tabs zeigen ein Häkchen statt der Nummer; Senden ist gesperrt, bis alle
-   * Fragen beantwortet sind (Option oder eigene Antwort). Bei nur einer Frage entfällt die Tab-Leiste.
+   * Question card as a tab widget: every question has its own tab (label = the question's header),
+   * answered tabs show a checkmark instead of the number; sending is locked until all
+   * questions are answered (option or own answer). With a single question the tab strip is omitted.
    */
   private buildQuestionCard(card: QuestionCard): HTMLElement {
     const locale = this.locale;
@@ -3696,8 +3697,8 @@ export class ChatApp {
     box.appendChild(head);
 
     const n = card.questions.length;
-    // Gesammelt wird der Wire-Wert (opt.value ?? label): Frage-Forms
-    // (Server 2.3.2) antworten über den Option-Wert, nicht das Label.
+    // The wire value (opt.value ?? label) is what is collected: question
+    // forms (server 2.3.2) answer via the option value, not the label.
     const selections: Set<string>[] = card.questions.map(() => new Set<string>());
     const customs: string[] = card.questions.map(() => "");
     const tabBtns: HTMLButtonElement[] = [];
@@ -3766,7 +3767,7 @@ export class ChatApp {
         tabBtns.push(b);
         tabInds.push(ind);
       });
-      // Pfeiltasten durch die Tabs (in RTL spiegelt sich die Richtung).
+      // Arrow keys through the tabs (the direction is mirrored in RTL).
       strip.addEventListener("keydown", (e: KeyboardEvent) => {
         const rtl = document.documentElement.getAttribute("dir") === "rtl";
         let next: number | null = null;
@@ -3895,13 +3896,13 @@ export class ChatApp {
       label: t(this.locale, labelKey),
       onClick: () => this.post({ type: "setupAction", action })
     });
-    // Zweite Option im Offline-Banner: Server-Adresse manuell setzen (wenn die automatische Erkennung keinen Dienst fand).
+    // Second option in the offline banner: set the server address manually (when auto-detection found no service).
     const serverUrlBtn = {
       label: t(this.locale, "bannerServerUrlAction"),
       onClick: () => this.post({ type: "setServerUrl" })
     };
     const s = this.state.status;
-    // Einrichtungs-Hinweise haben Vorrang vor den Verbindungs-Bannern: Ursache + passende Aktion.
+    // Setup hints take precedence over the connection banners: cause + matching action.
     const issue = this.state.setupIssue;
     if (issue && s !== "connected" && issue.kind !== "no-models") {
       switch (issue.kind) {
@@ -4037,7 +4038,7 @@ export class ChatApp {
     return chip;
   }
 
-  /** Zeigt ein Nachrichten-Bild im Vollbild an; Klick oder Esc schliesst. */
+  /** Shows a message image full screen; a click or Esc closes it. */
   private openLightbox(src: string, alt: string): void {
     if (!this.root) return;
     if (!this.lightboxEl) {
@@ -4072,12 +4073,12 @@ export class ChatApp {
       this.state.status === "unreachable" ||
       this.state.status === "disconnected" ||
       this.state.status === "auth-error";
-    // Busy sperrt die Eingabe bewusst nicht: während die Session arbeitet,
-    // dürfen weitere Nachrichten eintippen und gesendet werden (der Server
-    // nimmt sie als Steuereingaben an).
+    // Busy deliberately does not lock the input: while the session is working,
+    // further messages can be typed and sent (the server accepts them as
+    // steering inputs).
     this.input.disabled = offline;
     const empty = this.input.value.trim().length === 0 && this.state.attachments.length === 0;
-    // Arbeitet der Agent und ist nichts eingegeben → derselbe Button stoppt.
+    // The agent is working and nothing is typed → the same button stops.
     const stopMode = this.state.busy && empty && !offline;
     if (this.sendBtn.classList.contains("stop-mode") !== stopMode) {
       this.sendBtn.classList.toggle("stop-mode", stopMode);
@@ -4132,9 +4133,9 @@ export class ChatApp {
   }
 
   private afterContentChange(): void {
-    // Aufgabenliste/Subagenten können sich mit jeder Nachricht ändern.
+    // Task list/subagents can change with every message.
     this.renderJobs();
-    // Neue Inhalte, während der Nutzer weiter oben liest → Punkt am ↓-Button.
+    // New content while the user is reading further up → dot on the ↓ button.
     if (!this.autoScroll) this.jumpBtn.classList.add("has-new");
     this.scrollBottom(false);
     this.updateJumpButton();
@@ -4157,7 +4158,7 @@ export class ChatApp {
         if (!node || !msg) continue;
         this.fillMessageEl(node, msg, msg.id === lastUser?.id, msg.id === lastAssistant?.id);
       }
-      // Streaming ersetzt den Inhalt der Nachricht → Treffer neu zählen.
+      // Streaming replaces the message content → recount hits.
       if (this.searchActive()) this.scheduleSearch(false);
       this.afterContentChange();
     });
@@ -4210,9 +4211,9 @@ export class ChatApp {
   }
 
   /**
-   * Das Eingabefeld folgt der Schreibrichtung des ersten starken Zeichens
-   * (Persisch/Arabisch/Hebräisch → rechtsbündig). Leerer bzw. neutraler
-   * Inhalt erbt die Richtung der gesamten Oberfläche.
+   * The input field follows the writing direction of the first strong character
+   * (Persian/Arabic/Hebrew → right-aligned). Empty or neutral content
+   * inherits the direction of the entire surface.
    */
   private updateComposerDirection(): void {
     const dir = textDirectionOf(this.input.value);
@@ -4225,8 +4226,8 @@ export class ChatApp {
 }
 
 /**
- * Kartenzustand: completed → fertig, cancelled → abgebrochen, failed/error/sonstiges →
- * fehlgeschlagen, nichts bekannt (bzw. running) → läuft.
+ * Card state: completed → done, cancelled → aborted, failed/error/other →
+ * failed, nothing known (i.e. running) → running.
  */
 function subagentCardState(
   status: string | undefined
@@ -4237,14 +4238,14 @@ function subagentCardState(
   return "failed";
 }
 
-/** Lange Chats: so viele Nachrichten rendert die Ansicht zunächst. */
+/** Long chats: the number of messages the view renders initially. */
 const INITIAL_RENDER_LIMIT = 80;
-/** So viele kommen pro Klick auf „Frühere Nachrichten“ dazu. */
+/** How many are added per click on "Show earlier messages". */
 const RENDER_LIMIT_STEP = 100;
 
-/** Durchsuchbarer Text einer Nachricht (Vorfilter, klein geschrieben). */
+/** Searchable text of a message (prefilter, lowercased). */
 function searchableText(m: ChatMessageView, everything: boolean): string {
-  // Aus: nur das Gespräch (Text); an: auch Denken, Tool-Zeilen, Diffs, Aufgaben.
+  // Off: conversation only (text); on: also thinking, tool rows, diffs, tasks.
   const parts = (m.parts ?? [])
     .filter((p) => everything || p.kind === "text")
     .map((p) =>
@@ -4267,11 +4268,11 @@ function searchableText(m: ChatMessageView, everything: boolean): string {
 }
 
 /**
- * Markiert alle Vorkommen von `q` (klein geschrieben) in den Textknoten unter `root`
- * mit `<mark class="search-hit">`; liefert sie in Dokument-Reihenfolge.
+ * Marks all occurrences of `q` (lowercased) in the text nodes under `root`
+ * with `<mark class="search-hit">`; returns them in document order.
  */
 function highlightMatches(root: HTMLElement, q: string, thinking: boolean): HTMLElement[] {
-  // Nur Gespräch: Denken, Tool-/Shell-Zeilen, Diffs, Aufgaben, Subagent-Karten bleiben außen vor.
+  // Conversation only: thinking, tool/shell rows, diffs, tasks, subagent cards are left out.
   const skip =
     "button, textarea, input, .earlier-btn, .msg-meta" +
     (thinking ? "" : ", .reasoning, details.tool, .todo-card, .subagent-card");
@@ -4311,7 +4312,7 @@ function highlightMatches(root: HTMLElement, q: string, thinking: boolean): HTML
 
 const SEARCH_THINKING_KEY = "opencodeChat.searchThinking";
 
-/** Gemerkte Einstellung „Denken durchsuchen“ (Default: aus). */
+/** Remembered setting "Search thinking" (default: off). */
 function loadSearchThinking(): boolean {
   try {
     return window.localStorage.getItem(SEARCH_THINKING_KEY) === "1";
@@ -4324,11 +4325,11 @@ function saveSearchThinking(on: boolean): void {
   try {
     window.localStorage.setItem(SEARCH_THINKING_KEY, on ? "1" : "0");
   } catch {
-    // Speicher nicht verfügbar – gilt dann nur für diese Ansicht.
+    // Storage not available – then it only applies to this view.
   }
 }
 
-/** Laufzeit kompakt: 45 s, 3 min 05 s, 1 h 02 min. */
+/** Elapsed time compact: 45 s, 3 min 05 s, 1 h 02 min. */
 function formatElapsed(ms: number): string {
   const sec = Math.max(0, Math.round(ms / 1000));
   if (sec < 60) return `${sec} s`;
@@ -4337,12 +4338,12 @@ function formatElapsed(ms: number): string {
   return `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, "0")} min`;
 }
 
-/** Höchstzahl beendeter Zeilen je Abschnitt in der Hintergrund-Liste. */
+/** Maximum number of finished rows per section in the background list. */
 const MAX_FINISHED_ROWS = 20;
 
 /**
- * Zahl + Wort eines Chips getrennt: In sehr schmalen Seitenleisten blendet
- * CSS das Wort aus (nur Symbol + Zahl), der volle Text steht im Tooltip.
+ * Number + word of a chip separated: in very narrow sidebars
+ * CSS hides the word (only icon + number), the full text sits in the tooltip.
  */
 function chipCount(count: number, word: string): HTMLElement[] {
   return [el("span", "chip-num", String(count)), el("span", "chip-word", " " + word)];

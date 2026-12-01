@@ -1,8 +1,7 @@
 /**
- * Diagnose-Kanal "OpenCode Chat": protokolliert Verbindungsstatus,
- * Ping-Fehler, Stream-Zustand, Senden, Selbstproben und Webview-Fehler.
- * Damit ist die Ursache von Verbindungsproblemen direkt aus den VS Code
- * Logs lesbar (Ansicht: OUTPUT → Kanal "OpenCode Chat").
+ * Diagnostic channel "OpenCode Chat": logs connection status, ping errors,
+ * stream state, sends, self-probes and webview errors, so connection
+ * problems can be diagnosed from the VS Code logs (OUTPUT → "OpenCode Chat").
  */
 import * as vscode from "vscode";
 
@@ -15,12 +14,12 @@ export class DiagnosticLog {
     this.channel = vscode.window.createOutputChannel(DIAGNOSTIC_CHANNEL_NAME);
   }
 
-  /** Protokolliert eine Zeile mit ISO-Zeitstempel; Logging wirft nie. */
+  /** Logs a line with an ISO timestamp; logging never throws. */
   log(msg: string): void {
     try {
       this.channel.appendLine(`${new Date().toISOString()} ${msg}`);
     } catch {
-      // Logging darf die Chat-Logik nie stören.
+      // Logging must never disturb the chat logic.
     }
   }
 

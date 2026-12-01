@@ -1,18 +1,17 @@
 /**
- * Mock-OpenCode-Server fuer Integrationstests.
+ * Mock OpenCode server for integration tests.
  *
- * Spricht die verifizierten v2-API-Routen (Server 2.3.0, SDK 1.19.6)
- * gegen einen echten HTTP-Stack, damit SessionService, EventStreamService
- * und der echte SDK-Client ohne laufenden OpenCode-Server getestet werden
- * koennen:
- * - HTTP Basic Auth (User "opencode", konfigurierbares Passwort)
- * - Location-Envelope `{ location, data }` auf /api/-Routen
- *   (Ausnahme /message: direkter Payload `{ data, cursor }` wie beim echten Server)
- * - Named Errors `{"_tag","message"}` bei 4xx
- * - SSE unter GET /api/event (`id:` + `data:`-Frames), inkl. Last-Event-ID
+ * Speaks the verified v2 API routes (server 2.3.0, SDK 1.19.6) over a real
+ * HTTP stack so SessionService, EventStreamService and the real SDK client
+ * can be tested without a running OpenCode server:
+ * - HTTP Basic auth (user "opencode", configurable password)
+ * - Location envelope `{ location, data }` on /api/ routes
+ *   (exception /message: direct payload `{ data, cursor }` like the real server)
+ * - Named errors `{"_tag","message"}` on 4xx
+ * - SSE on GET /api/event (`id:` + `data:` frames), incl. Last-Event-ID
  *
- * Kein echter Provider wird aufgerufen; SSE-Events werden von den Tests
- * explizit per `sendEvent()` erzeugt.
+ * No real provider is called; SSE events are generated explicitly by the
+ * tests via `sendEvent()`.
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { Socket } from "node:net";
@@ -29,22 +28,22 @@ export interface RecordedRequest {
   query: Record<string, string | null>;
   body: unknown;
   auth: { user: string; pass: string } | null;
-  /** Letztes Event-Id, das der Client gesendet hat (nur /api/event). */
+  /** Last event id sent by the client (only /api/event). */
   lastEventId?: string;
 }
 
 export interface MockOptions {
-  /** Wenn gesetzt, wird HTTP Basic Auth verlangt (User "opencode"). */
+  /** When set, HTTP Basic auth is required (user "opencode"). */
   password?: string;
-  /** Modelle fuer GET /api/model. */
+  /** Models for GET /api/model. */
   models?: ModelV2Info[];
-  /** Agenten fuer GET /api/agent. */
+  /** Agents for GET /api/agent. */
   agents?: AgentV2Info[];
-  /** Verzeichnis, das in Envelope-Locations zurueckgegeben wird. */
+  /** Directory returned in envelope locations. */
   directory?: string;
-  /** Server 2.3.x: Permission-Antwort mit `reply` statt `decision`. */
+  /** Server 2.3.x: permission reply with `reply` instead of `decision`. */
   legacyPermissionReply?: boolean;
-  /** Verzoeffert passende Routen (Timeout-Tests). */
+  /** Delays matching routes (timeout tests). */
   slow?: { match: (method: string, path: string) => boolean; ms: number };
 }
 
@@ -54,17 +53,17 @@ interface SseConn {
 }
 
 export class MockOpencode {
-  /** Basis-URL; verfügbar, sobald der Server laeuft. */
+  /** Base URL; available once the server is running. */
   get baseUrl(): string {
     const addr = this.server.address();
     const port = typeof addr === "object" && addr !== null ? addr.port : 0;
     return `http://127.0.0.1:${port}`;
   }
-  /** Alle Anfragen in Empfangsreihenfolge. */
+  /** All requests in receive order. */
   readonly requests: RecordedRequest[] = [];
-  /** Alle per sendEvent() erzeugten SSE-Events (inkl. zugewiesener id). */
+  /** All SSE events generated via sendEvent() (incl. assigned id). */
   readonly emitted: Array<{ id: string; type: string; data: unknown }> = [];
-  /** Last-Event-ID je /api/event-Verbindung (undefined = keine gesendet). */
+  /** Last-Event-ID per /api/event connection (undefined = none sent). */
   readonly lastEventIds: Array<string | undefined> = [];
 
   private readonly server: Server;
@@ -78,9 +77,9 @@ export class MockOpencode {
   private readonly sessions = new Map<string, SessionV2Info>();
   private readonly messages = new Map<string, SessionMessage[]>();
   private readonly forms = new Map<string, Array<Record<string, unknown>>>();
-  /** Dateiänderungen je Session (GET /api/session/:id/diff, Server 2.4.3). */
+  /** File changes per session (GET /api/session/:id/diff, server 2.4.3). */
   private readonly diffs = new Map<string, Array<Record<string, unknown>>>();
-  /** Subagent-Jobs (GET /api/experimental/job, Server 2.4.3). */
+  /** Subagent jobs (GET /api/experimental/job, server 2.4.3). */
   private readonly jobs = new Map<string, Record<string, unknown>>();
   private readonly active = new Set<string>();
   private sseConns = new Set<SseConn>();
@@ -97,38 +96,38 @@ export class MockOpencode {
     this.legacyPermissionReply = opts.legacyPermissionReply === true;
   }
 
-  // ---- Test-Aufriss -------------------------------------------------------
+  // ---- Test API -----------------------------------------------------------
 
-  /** Session in den Mock einspielen (z. B. fuer Historie-Tests). */
+  /** Seed a session into the mock (e.g. for history tests). */
   addSession(info: SessionV2Info): void {
     this.sessions.set(info.id, info);
   }
 
-  /** Nachrichtenhistorie einer Session setzen. */
+  /** Set a session's message history. */
   setMessages(sessionID: string, msgs: SessionMessage[]): void {
     this.messages.set(sessionID, msgs);
   }
 
-  /** Session als aktiv (nicht idle) markieren. */
+  /** Mark a session as active (not idle). */
   markActive(sessionID: string, active: boolean): void {
     if (active) this.active.add(sessionID);
     else this.active.delete(sessionID);
   }
 
-  /** Frage-Forms der Session setzen (Form-List-Endpunkt, Server 2.3.2). */
+  /** Set a session's question forms (form list endpoint, server 2.3.2). */
   setForms(sessionID: string, forms: Array<Record<string, unknown>>): void {
     if (forms.length === 0) this.forms.delete(sessionID);
     else this.forms.set(sessionID, forms);
   }
 
-  /** Dateiänderungen einer Session setzen (`FileDiff.Info[]`). */
+  /** Set a session's file changes (`FileDiff.Info[]`). */
   setDiff(sessionID: string, files: Array<Record<string, unknown>>): void {
     this.diffs.set(sessionID, files);
   }
 
   /**
-   * Subagent-Job anlegen (kind "subagent", Job-ID = Kind-Session). Wie der
-   * echte Server listet GET /api/experimental/job nur laufende Jobs.
+   * Create a subagent job (kind "subagent", job id = child session). Like
+   * the real server, GET /api/experimental/job only lists running jobs.
    */
   addSubagentJob(parentID: string, childID: string, status = "running"): void {
     this.jobs.set(childID, {
@@ -144,12 +143,12 @@ export class MockOpencode {
     });
   }
 
-  /** Anzahl offener SSE-Verbindungen. */
+  /** Number of open SSE connections. */
   get sseConnectionCount(): number {
     return this.sseConns.size;
   }
 
-  /** Sende ein Event an alle offenen SSE-Verbindungen; liefert die Event-Id. */
+  /** Send an event to all open SSE connections; returns the event id. */
   sendEvent(type: string, data: unknown): string {
     const id = `evt_${++this.counter}`;
     const wire = { id, type, data };
@@ -161,7 +160,7 @@ export class MockOpencode {
     return id;
   }
 
-  /** Beendet alle SSE-Verbindungen sauber (Stream-Ende). */
+  /** Ends all SSE connections cleanly (stream end). */
   endSse(): void {
     for (const c of [...this.sseConns]) {
       this.sseConns.delete(c);
@@ -169,7 +168,7 @@ export class MockOpencode {
     }
   }
 
-  /** Trennt alle SSE-Verbindungen abrupt (Socket-Destruktion). */
+  /** Drops all SSE connections abruptly (socket destruction). */
   dropSse(): void {
     for (const c of [...this.sseConns]) {
       this.sseConns.delete(c);
@@ -177,7 +176,7 @@ export class MockOpencode {
     }
   }
 
-  /** Beendet den Server und alle Verbindungen. */
+  /** Stops the server and all connections. */
   async stop(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
@@ -187,7 +186,7 @@ export class MockOpencode {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 
-  // ---- HTTP-Handling -------------------------------------------------------
+  // ---- HTTP handling ------------------------------------------------------
 
   async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const method = req.method ?? "GET";
@@ -195,7 +194,7 @@ export class MockOpencode {
     const path = url.pathname;
     const lastEventId = req.headers["last-event-id"];
 
-    // Auth pruefen (vor der Routing-Antwort).
+    // Check auth (before the routing response).
     let auth: { user: string; pass: string } | null = null;
     const header = req.headers.authorization;
     if (header && header.startsWith("Basic ")) {
@@ -276,7 +275,7 @@ export class MockOpencode {
       return this.handleSse(res);
     }
 
-    // Jobs-API (experimentell, Server 2.4.3, live verifiziert)
+    // Jobs API (experimental, server 2.4.3, live verified)
     if (seg[1] === "experimental" && seg[2] === "job") {
       if (seg.length === 3 && method === "GET") {
         const data = [...this.jobs.values()].filter(
@@ -363,8 +362,8 @@ export class MockOpencode {
           if (isModelRef(m)) info.model = m;
           return this.noContent(res);
         }
-        // POST /api/session/:id/agent – Agenten-Wechsel (204, kein Event;
-        // Tests koennen das Bestaetigungs-Event selbst per sendEvent() senden).
+        // POST /api/session/:id/agent – agent switch (204, no event;
+        // tests can send the confirmation event themselves via sendEvent()).
         if (sub === "agent" && method === "POST") {
           const info = this.sessions.get(sessionID);
           if (!info) {
@@ -377,7 +376,7 @@ export class MockOpencode {
           if (typeof a === "string" && a.length > 0) info.agent = a;
           return this.noContent(res);
         }
-        // GET /api/session/:id/diff?from=msg_… → flach { data: FileDiff.Info[] }
+        // GET /api/session/:id/diff?from=msg_… → flat { data: FileDiff.Info[] }
         if (sub === "diff" && method === "GET") {
           if (query.from && !query.from.startsWith("msg_")) {
             return this.json(res, 400, {
@@ -388,7 +387,7 @@ export class MockOpencode {
           }
           return this.json(res, 200, { data: query.from ? (this.diffs.get(sessionID) ?? []) : [] });
         }
-        // GET /api/session/:id/form (Server 2.3.2: ausstehende Fragen)
+        // GET /api/session/:id/form (server 2.3.2: pending questions)
         if (sub === "form" && method === "GET") {
           if (!this.sessions.has(sessionID)) {
             return this.json(res, 404, {
@@ -402,7 +401,7 @@ export class MockOpencode {
           });
         }
       }
-      // /api/session/:id/form/:formID/reply (Server 2.3.2: Frage-Form)
+      // /api/session/:id/form/:formID/reply (server 2.3.2: question form)
       if (seg.length === 6 && seg[4] === "form" && seg[5] === "reply" && method === "POST") {
         if (!this.sessions.has(sessionID)) {
           return this.json(res, 404, {
@@ -420,8 +419,8 @@ export class MockOpencode {
             message: "session not found"
           });
         }
-        // Permission-Antwort: Server 2.4.x verlangt `decision`, 2.3.x `reply`
-        // (live verifiziert: falscher Schlüssel → 400 „Missing key“).
+        // Permission reply: server 2.4.x expects `decision`, 2.3.x `reply`
+        // (live verified: wrong key → 400 "Missing key").
         if (seg[3] === "permission") {
           const key = this.legacyPermissionReply ? "reply" : "decision";
           if (!isRecord(body) || typeof body[key] !== "string") {
@@ -444,8 +443,8 @@ export class MockOpencode {
     const search = query.search;
     const limit = query.limit ? Number.parseInt(query.limit, 10) : undefined;
     let list = [...this.sessions.values()];
-    // Wie Server 2.3.2: `directory` filtert exakt auf location.directory
-    // (keine Unter-/Elternordner).
+    // Like server 2.3.2: `directory` filters exactly on location.directory
+    // (no sub/parent folders).
     const dir = query.directory;
     if (dir) list = list.filter((info) => info.location?.directory === dir);
     if (search) {
@@ -458,11 +457,11 @@ export class MockOpencode {
   }
 
   /**
-   * GET /api/session/:id/message – Verhalten wie der echte Server 2.3.0:
-   * - limit wird validiert (1..200), darüber 400 InvalidRequestError
-   * - Default-Order ist desc; cursor und order werden nicht kombiniert
-   * - Antwort ist der direkte Payload `{ data, cursor }` (kein Location-Envelope)
-   * - cursor: opaker Base64-Wert mit { order, offset }
+   * GET /api/session/:id/message – behaves like the real server 2.3.0:
+   * - limit is validated (1..200), above that 400 InvalidRequestError
+   * - default order is desc; cursor and order are not combined
+   * - response is the direct payload `{ data, cursor }` (no location envelope)
+   * - cursor: opaque Base64 value with { order, offset }
    */
   private listMessages(
     sessionID: string,
@@ -485,9 +484,9 @@ export class MockOpencode {
         kind: "Query"
       });
     }
-    // Wie beim echten Server: bei vorhandenem Cursor bestimmt der Cursor
-    // selbst die Order (der Order-Wert ist darin kodiert); ohne Cursor gilt
-    // der Query-Parameter mit Default desc (neueste zuerst).
+    // Like the real server: with an existing cursor, the cursor itself
+    // determines the order (the order value is encoded in it); without a
+    // cursor the query parameter applies with default desc (newest first).
     const decoded = query.cursor ? decodeMockCursor(query.cursor) : null;
     if (query.cursor && !decoded) {
       return this.json(res, 400, {
@@ -523,7 +522,7 @@ export class MockOpencode {
       cost: 0,
       tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
       time: { created: now, updated: now },
-      title: "Neue Sitzung",
+      title: "New session",
       location: isRecord(b.location)
         ? (b.location as SessionV2Info["location"])
         : { directory: this.directory },
@@ -540,8 +539,8 @@ export class MockOpencode {
       return this.json(res, 404, { _tag: "SessionNotFoundError", message: "session not found" });
     }
     const b = isRecord(body) ? body : {};
-    // Wire-Shape wie beim echten Server: PromptInput flach (`text`/`files`),
-    // verschachteltes `prompt` wird abgelehnt.
+    // Wire shape like the real server: PromptInput flat (`text`/`files`),
+    // nested `prompt` is rejected.
     if (typeof b.text !== "string") {
       return this.json(res, 400, {
         _tag: "InvalidRequestError",
@@ -610,7 +609,7 @@ function isRecord(x: unknown): x is Record<string, unknown> {
   return typeof x === "object" && x !== null && !Array.isArray(x);
 }
 
-/** Opaquer Paginierungs-Cursor (Base64 von { order, offset }). */
+/** Opaque pagination cursor (Base64 of { order, offset }). */
 function encodeMockCursor(order: "asc" | "desc", offset: number): string {
   return Buffer.from(JSON.stringify({ order, offset }), "utf8").toString("base64");
 }
@@ -628,7 +627,7 @@ function decodeMockCursor(raw: string): { order: "asc" | "desc"; offset: number 
       return { order: decoded.order, offset: decoded.offset };
     }
   } catch {
-    // ungueltiger Cursor
+    // invalid cursor
   }
   return null;
 }
@@ -643,7 +642,7 @@ function isModelRef(x: unknown): x is { id: string; providerID: string; variant?
   );
 }
 
-/** Startet einen Mock-Server auf einem freien Port. */
+/** Starts a mock server on a free port. */
 export async function startMockOpencode(opts: MockOptions = {}): Promise<MockOpencode> {
   const server = createServer((req, res) => {
     void mock.handle(req, res);

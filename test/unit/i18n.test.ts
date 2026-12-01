@@ -2,14 +2,14 @@ import { describe, expect, it } from "vitest";
 import { intlTag, resolveLocale, t, type Locale } from "../../src/i18n";
 
 describe("resolveLocale", () => {
-  it("Basis-Sprache de (mit/ohne Region) → de", () => {
+  it("base language de (with/without region) → de", () => {
     expect(resolveLocale("de")).toBe("de");
     expect(resolveLocale("de-CH")).toBe("de");
     expect(resolveLocale("de-AT")).toBe("de");
     expect(resolveLocale("DE")).toBe("de");
   });
 
-  it("alle anderen Sprachen → en (Default)", () => {
+  it("all other languages → en (default)", () => {
     expect(resolveLocale("en")).toBe("en");
     expect(resolveLocale("en-gb")).toBe("en");
     expect(resolveLocale("fa")).toBe("en");
@@ -18,7 +18,7 @@ describe("resolveLocale", () => {
     expect(resolveLocale("fr-FR")).toBe("en");
   });
 
-  it("leer/fehlendes Tag → en (Default)", () => {
+  it("empty/missing tag → en (default)", () => {
     expect(resolveLocale()).toBe("en");
     expect(resolveLocale("")).toBe("en");
     expect(resolveLocale(null)).toBe("en");
@@ -27,26 +27,30 @@ describe("resolveLocale", () => {
 });
 
 describe("intlTag", () => {
-  it("de → de-DE, en → en-GB (24-Stunden-Uhr)", () => {
+  it("de → de-DE, en → en-GB (24-hour clock)", () => {
     expect(intlTag("de")).toBe("de-DE");
     expect(intlTag("en")).toBe("en-GB");
   });
 });
 
 describe("t()", () => {
-  it("übersetzt ohne Parameter", () => {
+  it("translates without parameters", () => {
     expect(t("en", "send")).toBe("Send");
+    // German UI string (DE catalog)
     expect(t("de", "send")).toBe("Senden");
     expect(t("en", "stopResponse")).toBe("Stop response");
+    // German UI string (DE catalog)
     expect(t("de", "stopResponse")).toBe("Antwort stoppen");
   });
 
-  it("ersetzt {param}-Platzhalter (beide Locales)", () => {
+  it("replaces {param} placeholders (both locales)", () => {
     expect(t("en", "relativeMinutes", { n: 5 })).toBe("5 min ago");
+    // German UI string (DE catalog)
     expect(t("de", "relativeMinutes", { n: 5 })).toBe("vor 5 Min.");
     expect(t("en", "imageTooBig", { name: "foto.png" })).toBe(
       'Image "foto.png" is larger than 8 MB.'
     );
+    // German UI string (DE catalog)
     expect(t("de", "imageTooBig", { name: "foto.png" })).toBe(
       "Bild „foto.png“ ist größer als 8 MB."
     );
@@ -55,7 +59,7 @@ describe("t()", () => {
     );
   });
 
-  it("alle Locales liefern nicht-leere Strings", () => {
+  it("all locales return non-empty strings", () => {
     const locales: Locale[] = ["en", "de"];
     const keys = [
       "send",

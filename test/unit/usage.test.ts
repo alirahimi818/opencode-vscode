@@ -21,14 +21,14 @@ const msgs: ChatMessageView[] = [
 ];
 
 describe("usageFor", () => {
-  it("explizit gewähltes Modell bestimmt das Kontextfenster", () => {
+  it("explicitly selected model determines the context window", () => {
     expect(usageFor(msgs, { id: "small", providerID: "twos" }, MODELS)).toMatchObject({
       contextUsed: 29000,
       contextTotal: 32768
     });
   });
 
-  it("ohne Modellwahl (Server-Standard): Modell der letzten Antwort (mit Variante)", () => {
+  it("without a model choice (server default): model of the last reply (with variant)", () => {
     expect(usageFor(msgs, null, MODELS)).toEqual({
       contextUsed: 29000,
       contextTotal: 262144,
@@ -37,11 +37,11 @@ describe("usageFor", () => {
     });
   });
 
-  it("unbekanntes gewähltes Modell → ebenfalls Rückfall auf die Session", () => {
+  it("unknown selected model → also falls back to the session", () => {
     expect(usageFor(msgs, { id: "weg", providerID: "x" }, MODELS).contextTotal).toBe(262144);
   });
 
-  it("ganz ohne Treffer bleibt das Fenster unbekannt", () => {
+  it("without any match the window stays unknown", () => {
     expect(usageFor(msgs, null, []).contextTotal).toBeUndefined();
   });
 });

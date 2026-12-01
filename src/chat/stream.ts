@@ -1,21 +1,20 @@
 /**
- * EventStreamService: hält den globalen SSE-Eventstrom des Servers offen
- * und liefert daraus enge ChatEvents.
+ * EventStreamService: keeps the server's global SSE event stream open and
+ * turns it into narrow ChatEvents.
  *
- * Das SDK reconnectet bereits kurzzeitige Aussetzer intern (Last-Event-ID,
- * Backoff 3s bis 30s); die äußere Schleife hier ist die Sicherheitsstufe
- * darüber: wenn der Generator endet oder die Verbindung selbst fehlschlägt,
- * wird von vorne mit neuem Fetch reconnectet (Backoff 3s bis 30s).
- * Der Backoff wird nur zurückgesetzt, wenn der offene Stream mindestens
- * ein Event geliefert hat – ein Server, der sofort wieder trennt, darf
- * nicht endlos im Mindestabstand erneut anlaufen.
+ * The SDK already reconnects brief dropouts internally (Last-Event-ID,
+ * backoff 3s to 30s); the outer loop here is the safety net on top: when the
+ * generator ends or the connection itself fails, it reconnects from scratch
+ * with a new fetch (backoff 3s to 30s). The backoff is only reset once the
+ * open stream delivered at least one event – a server that disconnects
+ * immediately must not be retried endlessly at the minimum interval.
  */
 import type { V2Event } from "@opencode-ai/sdk/v2/types";
 import type { Locale } from "../i18n";
 import type { ChatEvent } from "./chatEvent";
 import { toChatEvent } from "./chatEvent";
 
-/** Strukturell kompatible Form von `ServerSentEventsResult<V2EventSubscribeResponses>`. */
+/** Structurally compatible form of `ServerSentEventsResult<V2EventSubscribeResponses>`. */
 export interface SseStream<T> {
   stream: AsyncGenerator<T, void, unknown>;
 }
@@ -24,24 +23,24 @@ export type EventStreamState = "connecting" | "open" | "reconnecting" | "stopped
 
 export interface EventStreamOptions {
   /**
-   * Öffnet den SSE-Stream; muss den AbortSignal einhalten.
-   * Typisch: `(signal) => client.v2.event.subscribe({ signal })`.
+   * Opens the SSE stream; must honor the AbortSignal.
+   * Typically: `(signal) => client.v2.event.subscribe({ signal })`.
    */
   subscribe: (signal: AbortSignal) => Promise<SseStream<V2Event>>;
   onEvent: (event: ChatEvent) => void;
-  /** Verbindungszustandswechsel (Statusleiste, UI). */
+  /** Connection state changes (status bar, UI). */
   onState?: (state: EventStreamState, detail?: string) => void;
   /**
-   * Server-Event-Typ, den toChatEvent bewusst ignoriert (Diagnose-Logging:
-   * zeigt, welche Event-Typen der Server sendet, die die UI nicht kennt).
+   * Server event type that toChatEvent ignores (diagnostic logging: shows
+   * which event types the server sends that the UI does not know).
    */
   onUnmapped?: (type: string) => void;
-  /** Wartezeit zwischen Reconnect-Versuchen; injizierbar für Tests. */
+  /** Wait between reconnect attempts; injectable for tests. */
   sleep?: (ms: number) => Promise<void>;
-  /** Backoff-Grenzen, Standard 3s bis 30s (wie SDK-intern). */
+  /** Backoff bounds, default 3s to 30s (as in the SDK). */
   minDelayMs?: number;
   maxDelayMs?: number;
-  /** Locale für die lokalisierten Event-Meldungen (Default Deutsch). */
+  /** Locale for localized event messages (default German). */
   locale?: Locale;
 }
 
@@ -84,12 +83,12 @@ export class EventStreamService {
     this.locale = options.locale ?? "de";
   }
 
-  /** Aktuelle Zustandsanzeige (für Tests und Statusleiste). */
+  /** Current state (for tests and the status bar). */
   get state(): EventStreamState {
     return this.currentState;
   }
 
-  /** Startet den Stream (kein zweiter Start, wenn bereits aktiv). */
+  /** Starts the stream (no-op if already running). */
   start(): void {
     if (this.running) return;
     this.running = true;
@@ -97,7 +96,7 @@ export class EventStreamService {
     void this.loop();
   }
 
-  /** Stoppt den Stream endgültig; ein erneuter start() ist möglich. */
+  /** Stops the stream for good; start() may be called again. */
   stop(): void {
     if (!this.running) return;
     this.stopped = true;
@@ -148,13 +147,13 @@ export class EventStreamService {
         this.onEvent(ev);
         return;
       }
-      // Unbekannter / bewusst ignoriertener Event-Typ: einmal pro Typ in die
-      // Diagnose-Logs, damit fehlende UI-Unterstützung erkennbar ist.
+      // Unknown / deliberately ignored event type: log once per type in the
+      // diagnostics so missing UI support is visible.
       if (typeof raw.type === "string" && raw.type.length > 0) {
         this.onUnmapped?.(raw.type);
       }
     } catch {
-      // Ein fehlerhaftes Einzel-Event darf den Stream nicht beenden.
+      // A single malformed event must not end the stream.
     }
   }
 
@@ -164,7 +163,7 @@ export class EventStreamService {
     try {
       this.onState?.(state, detail);
     } catch {
-      // Ein Fehler im Callback darf das Stream-Management nicht stören.
+      // A callback error must not disrupt stream management.
     }
   }
 }

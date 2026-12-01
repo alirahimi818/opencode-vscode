@@ -1,4 +1,4 @@
-/** Wandert Server-Historie (SessionMessage[]) in anzeigbare ChatMessageView-Objekte. */
+/** Converts server history (SessionMessage[]) into displayable ChatMessageView objects. */
 import type {
   SessionMessage,
   SessionMessageAssistant,
@@ -46,7 +46,7 @@ export function messagesToViews(
         break;
       }
       case "synthetic": {
-        // Subagent-Ergebnisse tragen metadata.source = "subagent" (eigene Karte).
+        // Subagent results carry metadata.source = "subagent" (own card).
         const extra = m as { metadata?: unknown; description?: unknown };
         const result = subagentResultOf(
           extra.metadata,
@@ -80,7 +80,7 @@ export function messagesToViews(
         break;
       }
       default:
-        // agent-switched / model-switched / compaction: nicht anzeigen
+        // agent-switched / model-switched / compaction: not shown
         break;
     }
   }

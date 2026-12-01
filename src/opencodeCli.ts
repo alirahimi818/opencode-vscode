@@ -1,23 +1,22 @@
 /**
- * Findet und bedient die OpenCode-CLI der aktuellen Umgebung (WSL/Linux,
- * macOS, Windows nativ) – Grundlage der Ersteinrichtung:
+ * Finds and drives the OpenCode CLI of the current environment (WSL/Linux,
+ * macOS, native Windows) – basis of the first-run setup:
  *
- * - `locateCli`: konfigurierter Befehl → PATH → bekannte Installationsorte
- *   (der Extension Host erbt oft nicht den PATH der Login-Shell, z. B.
- *   fehlt `~/.opencode/bin` im VS-Code-Server unter WSL).
- * - `checkCli`: Version prüfen – die Extension braucht OpenCode 2 (v2-API).
- * - `installPlan`: Installationsweg für OpenCode 2 (Linux/macOS/WSL:
- *   offizieller Installer `opencode.ai/v2/install`; Windows: dessen
- *   Schritte als PowerShell-Skript, ohne npm). Das Skript unter
- *   `opencode.ai/install` und das npm-Paket `opencode-ai` installieren nur
- *   OpenCode 1.
- * - `startService`: `opencode service start` startet den offiziellen
- *   Hintergrund-Dienst (losgelöster Prozess, eine Instanz pro Benutzer,
- *   schreibt `service.json` für die Discovery). Live verifiziert (WSL,
- *   2.3.2): Rückkehr nach ~0,4 s, Ausgabe = URL, Port bleibt über
- *   `service restart` gleich, `service stop` entfernt die State-Datei.
+ * - `locateCli`: configured command → PATH → known install locations (the
+ *   extension host often does not inherit the login shell's PATH, e.g.
+ *   `~/.opencode/bin` is missing in the VS Code server under WSL).
+ * - `checkCli`: checks the version – the extension needs OpenCode 2 (v2 API).
+ * - `installPlan`: install path for OpenCode 2 (Linux/macOS/WSL: official
+ *   installer `opencode.ai/v2/install`; Windows: its steps as a PowerShell
+ *   script, without npm). The script at `opencode.ai/install` and the npm
+ *   package `opencode-ai` only install OpenCode 1.
+ * - `startService`: `opencode service start` starts the official background
+ *   service (detached process, one instance per user, writes `service.json`
+ *   for discovery). Live verified (WSL, 2.3.2): returns after ~0.4 s,
+ *   output = URL, port stays the same across `service restart`,
+ *   `service stop` removes the state file.
  *
- * Bewusst vscode-frei (injizierbare Umgebung + Prozess-Runner für Tests).
+ * Deliberately vscode-free (injectable environment + process runner for tests).
  */
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -25,12 +24,12 @@ import { homedir } from "node:os";
 import * as path from "node:path";
 import { resolveServerCommand, splitCommandLine } from "./serverProcess";
 
-/** Mindest-Hauptversion der CLI (die Extension spricht die v2-API). */
+/** Minimum CLI major version (the extension speaks the v2 API). */
 export const MIN_CLI_MAJOR = 2;
-/** Download-Seite (Desktop-App inkl. CLI) – Rückfall ohne Installer. */
+/** Download page (desktop app incl. CLI) – fallback without an installer. */
 export const DOWNLOAD_URL = "https://opencode.ai/download";
 
-/** Umgebung für die Suche (injizierbar). */
+/** Environment for the search (injectable). */
 export interface CliEnv {
   platform: NodeJS.Platform;
   env: NodeJS.ProcessEnv;
@@ -51,8 +50,8 @@ export interface CliResult {
 export type CliRunner = (command: string, args: string[], timeoutMs: number) => Promise<CliResult>;
 
 /**
- * Führt die CLI aus (gleiche Auflösung wie der Server-Start: Windows-PATHEXT,
- * `.cmd`-Shims über die Shell, Befehlszeilen wie `wsl.exe -e …`).
+ * Runs the CLI (same resolution as the server start: Windows PATHEXT, `.cmd`
+ * shims via the shell, command lines like `wsl.exe -e …`).
  */
 export const runCli: CliRunner = (command, args, timeoutMs) =>
   new Promise((resolve) => {
@@ -72,7 +71,7 @@ export const runCli: CliRunner = (command, args, timeoutMs) =>
     );
   });
 
-/** Bekannte Installationsorte der CLI, in Prüf-Reihenfolge. */
+/** Known CLI install locations, in check order. */
 export function knownCliPaths(e: CliEnv): string[] {
   if (e.platform === "win32") {
     const w = path.win32;
@@ -85,7 +84,7 @@ export function knownCliPaths(e: CliEnv): string[] {
       w.join(local, "Programs", "opencode-cli", "opencode.exe"),
       w.join(profile, "scoop", "shims", "opencode.exe"),
       w.join(e.env.ProgramData || "C:\\ProgramData", "chocolatey", "bin", "opencode.exe"),
-      // Sidecar der Desktop-App (gleiche CLI, eigener Name)
+      // Desktop app sidecar (same CLI, different name)
       w.join(local, "Programs", "ai.opencode.desktop", "resources", "opencode-cli.exe")
     ];
   }
@@ -103,7 +102,7 @@ export function knownCliPaths(e: CliEnv): string[] {
   ];
 }
 
-/** Sucht ein Programm im PATH (Windows mit PATHEXT). */
+/** Searches a program on the PATH (Windows with PATHEXT). */
 export function findInPath(name: string, e: CliEnv): string | undefined {
   if (e.platform === "win32") {
     const r = resolveServerCommand(name, [], "win32", e.env, e.exists);
@@ -119,27 +118,26 @@ export function findInPath(name: string, e: CliEnv): string | undefined {
 }
 
 /**
- * True, wenn serverCommand eine Befehlszeile mit Argumenten ist (z. B.
- * `wsl.exe -e opencode`) und kein vorhandener Pfad. Solche Befehle laufen
- * in einer anderen Umgebung – die Service-Discovery dieser Umgebung sieht
- * deren State-Datei nicht, deshalb nutzt die Extension dafür weiterhin
- * den eigenen Server-Prozess.
+ * True if serverCommand is a command line with arguments (e.g.
+ * `wsl.exe -e opencode`) and not an existing path. Such commands run in
+ * another environment – this environment's service discovery cannot see
+ * their state file, so the extension keeps using its own server process.
  */
 export function isCommandLine(configured: string, exists: (p: string) => boolean): boolean {
   const c = configured.trim();
   return c !== "" && !exists(c) && splitCommandLine(c).length > 1;
 }
 
-/** Gefundene CLI und woher sie stammt. */
+/** Located CLI and where it came from. */
 export interface LocatedCli {
   command: string;
   source: "setting" | "path" | "known";
 }
 
 /**
- * Findet die CLI. Ein gesetzter, aber hier nicht vorhandener Pfad (z. B.
- * eine Linux-Pfad-Einstellung, die per Settings-Sync unter Windows landet)
- * fällt auf die automatische Suche zurück.
+ * Finds the CLI. A configured path that does not exist here (e.g. a Linux
+ * path setting that reached Windows via Settings Sync) falls back to the
+ * automatic search.
  */
 export function locateCli(configured: string, e: CliEnv): LocatedCli | null {
   const c = configured.trim();
@@ -157,7 +155,7 @@ export function locateCli(configured: string, e: CliEnv): LocatedCli | null {
   return null;
 }
 
-/** "opencode v2.3.2" / "2.4.3" → Version; null = nicht erkennbar. */
+/** "opencode v2.3.2" / "2.4.3" → version; null = not recognizable. */
 export function parseCliVersion(output: string): { text: string; major: number } | null {
   const m = output.match(/(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?/);
   if (!m) return null;
@@ -170,7 +168,7 @@ export type CliCheck =
   | { kind: "outdated"; command: string; version: string }
   | { kind: "broken"; command: string; message: string };
 
-/** CLI finden und Version prüfen. */
+/** Finds the CLI and checks its version. */
 export async function checkCli(
   configured: string,
   e: CliEnv = defaultCliEnv(),
@@ -191,14 +189,14 @@ export async function checkCli(
 }
 
 /**
- * Windows-Installer (PowerShell, ohne npm/Node): dieselben Schritte wie der
- * offizielle v2-Installer `opencode.ai/v2/install` – aktuelle Version über
- * `opencode.ai/update/api/latest/cli/npm`, Ziel `windows-x64`
- * (`-baseline` ohne AVX2) bzw. `windows-arm64`, Tarball aus der
- * npm-Registry, `package/bin/opencode.exe` nach `~/.opencode/bin`. Das
- * System-`tar.exe` (Windows 10+) entpackt – nicht ein Git-`tar` aus dem PATH,
- * das mit `C:\`-Pfaden nicht umgehen kann. Ergänzt den Benutzer-PATH (für
- * neue Terminals); die Extension selbst findet die CLI über knownCliPaths().
+ * Windows installer (PowerShell, no npm/Node): same steps as the official
+ * v2 installer `opencode.ai/v2/install` – latest version via
+ * `opencode.ai/update/api/latest/cli/npm`, target `windows-x64`
+ * (`-baseline` without AVX2) or `windows-arm64`, tarball from the npm
+ * registry, `package/bin/opencode.exe` to `~/.opencode/bin`. Extracted with
+ * the system `tar.exe` (Windows 10+) – not a Git `tar` from the PATH, which
+ * cannot handle `C:\` paths. Extends the user PATH (for new terminals); the
+ * extension itself finds the CLI via knownCliPaths().
  */
 export const WINDOWS_INSTALL_PS1 = String.raw`param(
   [string]$InstallDir = (Join-Path $env:USERPROFILE ".opencode\bin"),
@@ -253,14 +251,14 @@ if (-not $NoPath) {
 Write-Host "OpenCode installed: $(Join-Path $InstallDir 'opencode.exe')"
 `;
 
-/** Installationsweg: Terminal-Befehl, ggf. mit vorher zu schreibendem Skript. */
+/** Install path: terminal command, optionally with a script to write first. */
 export interface InstallPlan {
   commandLine: string;
-  /** Windows: PowerShell-Skript, das vor dem Befehl nach `path` geschrieben wird. */
+  /** Windows: PowerShell script written to `path` before the command. */
   script?: { path: string; content: string };
 }
 
-/** Offizieller Installationsweg für OpenCode 2; null = nur Download-Seite. */
+/** Official install path for OpenCode 2; null = download page only. */
 export function installPlan(e: CliEnv): InstallPlan | null {
   if (e.platform === "win32") {
     const profile = e.env.USERPROFILE || e.home;
@@ -281,10 +279,10 @@ export function installPlan(e: CliEnv): InstallPlan | null {
 }
 
 /**
- * Befehlszeile für ein Terminal: CLI mit Argumenten. POSIX-Shells: Pfad
- * in einfachen Anführungszeichen; Windows (PowerShell-Terminal der
- * Extension): Aufruf-Operator `&` mit Pfad in doppelten Anführungszeichen.
- * Befehlszeilen (`wsl.exe -e …`) bleiben unverändert.
+ * Command line for a terminal: CLI with arguments. POSIX shells: path in
+ * single quotes; Windows (the extension's PowerShell terminal): call
+ * operator `&` with the path in double quotes. Command lines
+ * (`wsl.exe -e …`) stay unchanged.
  */
 export function terminalCommand(
   cli: string,
@@ -298,7 +296,7 @@ export function terminalCommand(
   return `'${cli.replace(/'/g, "'\\''")}'${tail}`;
 }
 
-/** Letzte URL-Zeile aus der Ausgabe von `opencode service start/status`. */
+/** Last URL line from the output of `opencode service start/status`. */
 export function parseServiceUrl(output: string): string | null {
   const lines = output
     .split(/\r?\n/)

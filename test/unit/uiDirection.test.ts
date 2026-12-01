@@ -1,26 +1,25 @@
 /**
- * Tests für die UI-Richtungs-Ableitung (LTR/RTL) und die
- * Textlaufrichtung-Erkennung. Die Logik ist bewusst reine Funktionen,
- * damit sie ohne DOM/VS-Code-API testbar ist.
+ * Tests for UI direction resolution (LTR/RTL) and text direction detection.
+ * The logic is deliberately pure functions, testable without DOM/VS Code API.
  */
 import { expect, it } from "vitest";
 import { baseLanguage, resolveUiDirection, textDirectionOf } from "../../src/uiDirection";
 
-it("explizite Richtungswahl hat Vorrang vor den Sprachen", () => {
+it("explicit direction choice takes precedence over languages", () => {
   expect(resolveUiDirection("rtl", "en")).toBe("rtl");
   expect(resolveUiDirection("ltr", "fa-IR", "he-IL")).toBe("ltr");
-  // Ungültige Werte (z. B. "auto") fallen auf die Sprachen zurück.
+  // Invalid values (e.g. "auto") fall back to the languages.
   expect(resolveUiDirection("auto", "en")).toBe("ltr");
   expect(resolveUiDirection("auto", "fa")).toBe("rtl");
 });
 
-it("eine einzige rechtsläufige Kandidatensprache reicht für RTL", () => {
+it("a single RTL candidate language is enough for RTL", () => {
   expect(resolveUiDirection(undefined, "en", "fa-IR")).toBe("rtl");
   expect(resolveUiDirection(undefined, "de-DE", undefined, "he-IL")).toBe("rtl");
   expect(resolveUiDirection(undefined, "en", undefined, "")).toBe("ltr");
 });
 
-it("rechsrläufige Sprachen werden als RTL erkannt", () => {
+it("RTL languages are detected as RTL", () => {
   const rtlLanguages = [
     "fa",
     "fa-IR",
@@ -40,14 +39,14 @@ it("rechsrläufige Sprachen werden als RTL erkannt", () => {
   }
 });
 
-it("alle anderen Sprachen und unklare Fälle fallen auf LTR zurück", () => {
+it("all other languages and unclear cases fall back to LTR", () => {
   expect(resolveUiDirection(undefined, "en")).toBe("ltr");
   expect(resolveUiDirection(undefined, "de-DE")).toBe("ltr");
   expect(resolveUiDirection(undefined, undefined)).toBe("ltr");
   expect(resolveUiDirection(undefined, "")).toBe("ltr");
 });
 
-it("baseLanguage extrahiert den BCP-47-Basisteil", () => {
+it("baseLanguage extracts the BCP 47 base part", () => {
   expect(baseLanguage("fa-IR")).toBe("fa");
   expect(baseLanguage("en-US")).toBe("en");
   expect(baseLanguage("FA_ir")).toBe("fa");
@@ -55,13 +54,13 @@ it("baseLanguage extrahiert den BCP-47-Basisteil", () => {
   expect(baseLanguage("")).toBe("");
 });
 
-it("textDirectionOf erkennt die Laufrichtung des ersten starken Zeichens", () => {
+it("textDirectionOf detects the direction of the first strong character", () => {
   expect(textDirectionOf("سلام دنیا")).toBe("rtl");
   expect(textDirectionOf("  فارسی از vorn")).toBe("rtl");
   expect(textDirectionOf("בוקר טוב")).toBe("rtl");
   expect(textDirectionOf("hello world")).toBe("ltr");
   expect(textDirectionOf("hello سلام")).toBe("ltr");
-  // Ziffern und Symbole sind neutral und bestimmen nichts.
+  // Digits and symbols are neutral and determine nothing.
   expect(textDirectionOf("123 456")).toBe(null);
   expect(textDirectionOf("… «»")).toBe(null);
   expect(textDirectionOf("")).toBe(null);

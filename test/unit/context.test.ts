@@ -11,23 +11,23 @@ const file = (over: Partial<AttachmentRef> = {}): AttachmentRef => ({
 });
 
 describe("toPromptInput", () => {
-  it("ohne Anhaengte nur den Text", () => {
-    expect(toPromptInput("Hallo", [])).toEqual({ text: "Hallo", files: undefined });
+  it("without attachments only the text", () => {
+    expect(toPromptInput("Hello", [])).toEqual({ text: "Hello", files: undefined });
   });
 
-  it("mappt Datei-Anhaengte mit Label und Beschreibung", () => {
-    const out = toPromptInput("Pruefe das", [
-      file({ description: "Hauptdatei" }),
+  it("maps file attachments with label and description", () => {
+    const out = toPromptInput("Check this", [
+      file({ description: "Main file" }),
       { id: "f2", kind: "file", label: "b.ts", uri: "file:///w/b.ts" }
     ]);
-    expect(out.text).toBe("Pruefe das");
+    expect(out.text).toBe("Check this");
     expect(out.files).toEqual([
-      { uri: "file:///w/a.ts", name: "a.ts", description: "Hauptdatei" },
+      { uri: "file:///w/a.ts", name: "a.ts", description: "Main file" },
       { uri: "file:///w/b.ts", name: "b.ts" }
     ]);
   });
 
-  it("mappt Auswahl-Anhaengte ueber mention mit Start/Ende/Text", () => {
+  it("maps selection attachments via mention with start/end/text", () => {
     const out = toPromptInput("Fix", [
       file({
         id: "s1",
@@ -36,59 +36,59 @@ describe("toPromptInput", () => {
         uri: "file:///w/b.ts",
         start: 10,
         end: 20,
-        text: "ausgewaehlt"
+        text: "selected"
       })
     ]);
     expect(out.files).toEqual([
-      { uri: "file:///w/b.ts", name: "b.ts", mention: { start: 10, end: 20, text: "ausgewaehlt" } }
+      { uri: "file:///w/b.ts", name: "b.ts", mention: { start: 10, end: 20, text: "selected" } }
     ]);
   });
 
-  it("ignoriert Anhaengte ohne URI (außer Workspace)", () => {
+  it("ignores attachments without URI (except workspace)", () => {
     const out = toPromptInput("x", [
-      { id: "nourl", kind: "file", label: "kryptisch" },
-      { id: "s2", kind: "selection", label: "ohne uri" }
+      { id: "nourl", kind: "file", label: "cryptic" },
+      { id: "s2", kind: "selection", label: "no uri" }
     ]);
     expect(out.files).toBeUndefined();
   });
 
-  it("Selection ohne Start/Ende wird als normale Datei behandelt", () => {
-    const out = toPromptInput("x", [file({ kind: "selection", text: "nur Text" })]);
+  it("selection without start/end is treated as a plain file", () => {
+    const out = toPromptInput("x", [file({ kind: "selection", text: "text only" })]);
     expect(out.files).toEqual([{ uri: "file:///w/a.ts", name: "a.ts" }]);
   });
 
-  it("Workspace-Anhaengte werden als Praeambul vorangestellt", () => {
-    const out = toPromptInput("Frage", [
-      { id: "w1", kind: "workspace", label: "ProjektA", uri: "/w/a" },
-      { id: "w2", kind: "workspace", label: "ProjektB" }
+  it("workspace attachments are prepended as a preamble", () => {
+    const out = toPromptInput("Question", [
+      { id: "w1", kind: "workspace", label: "ProjectA", uri: "/w/a" },
+      { id: "w2", kind: "workspace", label: "ProjectB" }
     ]);
     expect(out.files).toBeUndefined();
-    expect(out.text).toBe("Workspace folders:\n- ProjektA (/w/a)\n- ProjektB\n\nFrage");
+    expect(out.text).toBe("Workspace folders:\n- ProjectA (/w/a)\n- ProjectB\n\nQuestion");
   });
 
-  it("kombiniert Workspace-Praeambul mit Datei-Anhaengte", () => {
-    const out = toPromptInput("Frage", [
+  it("combines workspace preamble with file attachments", () => {
+    const out = toPromptInput("Question", [
       { id: "w1", kind: "workspace", label: "P", uri: "/p" },
       file()
     ]);
-    expect(out.text).toBe("Workspace folders:\n- P (/p)\n\nFrage");
+    expect(out.text).toBe("Workspace folders:\n- P (/p)\n\nQuestion");
     expect(out.files).toHaveLength(1);
   });
 
-  it("mappt Bild-Anhaengte als data-URI-Dateien", () => {
-    const out = toPromptInput("Schau", [
+  it("maps image attachments as data-URI files", () => {
+    const out = toPromptInput("Look", [
       {
         id: "img:1",
         kind: "image",
-        label: "bild.png",
+        label: "image.png",
         dataUrl: "data:image/png;base64,AA=="
       }
     ]);
-    expect(out.files).toEqual([{ uri: "data:image/png;base64,AA==", name: "bild.png" }]);
+    expect(out.files).toEqual([{ uri: "data:image/png;base64,AA==", name: "image.png" }]);
   });
 
-  it("ignoriert Bild-Anhaenge ohne dataUrl", () => {
-    const out = toPromptInput("x", [{ id: "img:2", kind: "image", label: "leer" }]);
+  it("ignores image attachments without dataUrl", () => {
+    const out = toPromptInput("x", [{ id: "img:2", kind: "image", label: "empty" }]);
     expect(out.files).toBeUndefined();
   });
 });

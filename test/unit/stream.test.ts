@@ -7,7 +7,7 @@ function ev(type: string, data: unknown): V2Event {
   return { id: "evt_1", type, data } as unknown as V2Event;
 }
 
-/** Wartezeit als Makro-Aufgabe, damit der Event-Loop nicht verhungert. */
+/** Waits as a macrotask so the event loop does not starve. */
 function macrotask(): Promise<void> {
   return new Promise((r) => setTimeout(r, 1));
 }
@@ -24,7 +24,7 @@ async function* queueStream(queue: V2Event[]): AsyncGenerator<V2Event, void, unk
   for (const e of queue) yield e;
 }
 
-/** Yields nichts und haengt, bis das Signal abgebrochen wird. */
+/** Yields nothing and hangs until the signal is aborted. */
 function hangStream(signal: AbortSignal): AsyncGenerator<V2Event, void, unknown> {
   const done: IteratorResult<V2Event, void> = { done: true, value: undefined };
   return {
@@ -44,7 +44,7 @@ function hangStream(signal: AbortSignal): AsyncGenerator<V2Event, void, unknown>
 const idleEvent = ev("session.idle", { sessionID: "s" });
 
 describe("EventStreamService", () => {
-  it("oeffnet den Stream, liefert gemappte Events und reconnectet nach Ende", async () => {
+  it("opens the stream, delivers mapped events and reconnects after the end", async () => {
     const events: ChatEvent[] = [];
     const states: Array<[EventStreamState, string?]> = [];
     const sleeps: number[] = [];
@@ -80,7 +80,7 @@ describe("EventStreamService", () => {
     }
   });
 
-  it("skaliert das Backoff bis zur Obergrenze, wenn keine Events ankommen", async () => {
+  it("scales the backoff up to the cap when no events arrive", async () => {
     const sleeps: number[] = [];
     const subscribe = vi.fn(async () => ({ stream: queueStream([]) }));
     const svc = new EventStreamService({
@@ -102,7 +102,7 @@ describe("EventStreamService", () => {
     }
   });
 
-  it("setzt das Backoff nach erfolgreichem Oeffnen zurueck", async () => {
+  it("resets the backoff after a successful open", async () => {
     const sleeps: number[] = [];
     let attempt = 0;
     const subscribe = vi.fn(async () => {
@@ -123,14 +123,14 @@ describe("EventStreamService", () => {
     svc.start();
     try {
       await waitFor(() => subscribe.mock.calls.length >= 3);
-      // 1. Fehler -> 10ms; 2. Versuch oeffnet und liefert Events (Reset); 3. Versuch -> wieder 10ms
+      // 1st error -> 10ms; 2nd attempt opens and delivers events (reset); 3rd attempt -> 10ms again
       expect(sleeps.slice(0, 2)).toEqual([10, 10]);
     } finally {
       svc.stop();
     }
   });
 
-  it("uebergibt die Fehlermeldung an onState beim Reconnect", async () => {
+  it("passes the error message to onState on reconnect", async () => {
     const states: Array<[EventStreamState, string?]> = [];
     const svc = new EventStreamService({
       subscribe: async () => {
@@ -152,7 +152,7 @@ describe("EventStreamService", () => {
     }
   });
 
-  it("stop() waehrend der Wartezeit: kein weiterer Subscribe, Status stopped", async () => {
+  it("stop() during the wait: no further subscribe, state stopped", async () => {
     const subscribe = vi.fn(async () => {
       throw new Error("offline");
     });
@@ -176,7 +176,7 @@ describe("EventStreamService", () => {
     expect(subscribe).toHaveBeenCalledTimes(1);
   });
 
-  it("stop() waehrend offener Stream bricht ueber das Signal ab", async () => {
+  it("stop() during an open stream aborts via the signal", async () => {
     const states: EventStreamState[] = [];
     const svc = new EventStreamService({
       subscribe: async (signal) => ({ stream: hangStream(signal) }),
@@ -192,13 +192,13 @@ describe("EventStreamService", () => {
     expect(states).toEqual(["connecting", "open", "stopped"]);
   });
 
-  it("Fehler im onState-Callback stoeren den Stream nicht", async () => {
+  it("errors in the onState callback do not disturb the stream", async () => {
     const events: ChatEvent[] = [];
     const svc = new EventStreamService({
       subscribe: async () => ({ stream: queueStream([idleEvent]) }),
       onEvent: (e) => events.push(e),
       onState: () => {
-        throw new Error("callback kaputt");
+        throw new Error("callback broken");
       },
       sleep: async () => {
         await macrotask();
@@ -216,14 +216,14 @@ describe("EventStreamService", () => {
     }
   });
 
-  it("Fehler im onEvent-Callback stoeren das naechste Event nicht", async () => {
+  it("errors in the onEvent callback do not affect the next event", async () => {
     const events: ChatEvent[] = [];
     let seen = 0;
     const svc = new EventStreamService({
       subscribe: async () => ({ stream: queueStream([idleEvent, idleEvent]) }),
       onEvent: (e) => {
         seen += 1;
-        if (seen === 1) throw new Error("erstes Event schief");
+        if (seen === 1) throw new Error("first event failed");
         events.push(e);
       },
       sleep: async () => {
@@ -241,7 +241,7 @@ describe("EventStreamService", () => {
     }
   });
 
-  it("doppelter start() oeffnet nur einen Stream", async () => {
+  it("double start() opens only one stream", async () => {
     const subscribe = vi.fn(async (signal: AbortSignal) => ({ stream: hangStream(signal) }));
     const svc = new EventStreamService({
       subscribe,
@@ -257,7 +257,7 @@ describe("EventStreamService", () => {
     await waitFor(() => svc.state === "stopped");
   });
 
-  it("meldet ungemappte Event-Typen ueber onUnmapped (gemappte bleiben aus)", async () => {
+  it("reports unmapped event types via onUnmapped (mapped ones are not reported)", async () => {
     const events: ChatEvent[] = [];
     const unmapped: string[] = [];
     const svc = new EventStreamService({
@@ -282,7 +282,7 @@ describe("EventStreamService", () => {
     }
   });
 
-  it("onUnmapped ohne Typ im Event wird nicht aufgerufen", async () => {
+  it("onUnmapped is not called for an event without a type", async () => {
     const unmapped: string[] = [];
     const svc = new EventStreamService({
       subscribe: async () => ({ stream: queueStream([ev("", {})]) }),
@@ -303,7 +303,7 @@ describe("EventStreamService", () => {
     }
   });
 
-  it("nach stop() kann neu gestartet werden", async () => {
+  it("can be restarted after stop()", async () => {
     const subscribe = vi.fn(async (signal: AbortSignal) => ({ stream: hangStream(signal) }));
     const svc = new EventStreamService({
       subscribe,

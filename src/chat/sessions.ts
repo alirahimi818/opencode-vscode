@@ -1,8 +1,8 @@
 /**
- * Session-Verwaltung gegen den OpenCode-Server (v2 API).
- * Dünne, testbare Hülle um das SDK: Timeouts, Fehlerklassifikation
- * (ChatServerError) und Envelope-Auflösung. Die Webview sieht nur
- * SessionSummary- und SessionMessage-Ansichten.
+ * Session management against the OpenCode server (v2 API).
+ * Thin, testable wrapper around the SDK: timeouts, error classification
+ * (ChatServerError) and envelope resolution. The webview only sees
+ * SessionSummary and SessionMessage views.
  */
 import type { OpencodeClient } from "@opencode-ai/sdk/v2/client";
 import type {
@@ -36,7 +36,7 @@ import { buildAuthHeader, payloadOf } from "../server/client";
 import { toFormFieldInfos, toJobView, toQuestionInfos } from "./chatEvent";
 import { ChatServerError, classifyError } from "../server/errors";
 
-/** Admitted-Input-Antwort des Prompt-Endpunkts (flacher `{ data }`-Body). */
+/** Admitted-input response of the prompt endpoint (flat `{ data }` body). */
 export interface AdmittedPrompt {
   id: string;
   sessionID: string;
@@ -46,13 +46,13 @@ export interface AdmittedPrompt {
   time?: { created?: number };
 }
 
-/** Die SDK-Aufrufe, die der Chat benötigt (schmale, testbare Oberfläche). */
+/** The SDK calls the chat needs (narrow, testable surface). */
 export type SessionApi = Pick<OpencodeClient["v2"], "session" | "model" | "command" | "agent">;
 
 /**
- * Minimale Key-Value-Store-Oberfläche. VS Codes globalState/Memento
- * erfüllt sie; Test-Fakes sind einfache Objekte.
- * Memento kennt kein remove – `update(key, undefined)` entfernt den Key.
+ * Minimal key-value store surface. VS Code's globalState/Memento satisfies
+ * it; test fakes are plain objects.
+ * Memento has no remove – `update(key, undefined)` removes the key.
  */
 export interface KeyValueStore {
   get<T>(key: string): T | undefined;
@@ -60,20 +60,20 @@ export interface KeyValueStore {
 }
 
 /**
- * Maximale Seiten-Größe beim Historie-Laden. Der Server valider
- * limit ≤ 200 – darüber antwortet er mit 400
+ * Max page size when loading history. The server validates limit ≤ 200 –
+ * above that it answers 400
  * `InvalidRequestError "Expected a value less than or equal to 200 at ["limit"]"`.
  */
 const MESSAGE_PAGE_SIZE = 200;
 
-/** Sicherheits-Deckel gegen endlose Paginierung (z. B. kaputter Cursor). */
+/** Safety cap against endless pagination (e.g. broken cursor). */
 const MESSAGE_MAX_PAGES = 200;
 
 const LOCAL_TITLE_PREFIX = "opencodeChat.localTitle.";
 
 /**
- * Lokal gespeicherte Session-Titel. Die Server-API bietet kein Umbenennen,
- * daher leben Titel als reine Anzeige-Override in der Extension.
+ * Locally stored session titles. The server API offered no rename, so titles
+ * live as pure display overrides in the extension.
  */
 export class LocalTitleStore {
   constructor(private readonly store: KeyValueStore) {}
@@ -97,11 +97,11 @@ function isRecord(x: unknown): x is Record<string, unknown> {
 }
 
 /**
- * Leere Session: ohne Titel, ohne Kosten und ohne einen einzigen Token –
- * also nie beantwortet. Entsteht, wenn nach dem Anlegen der erste Prompt
- * scheitert (die Extension legt die Session vor dem Senden an; z. B. der
- * 400er bei Auswahl-Anhängen vor 1.0.1). Die v2-API kennt kein Löschen,
- * daher blendet die Liste solche Sessions aus.
+ * Empty session: no title, no cost and not a single token – i.e. never
+ * answered. Happens when the first prompt fails after creation (the
+ * extension creates the session before sending; e.g. the 400 for selection
+ * attachments before 1.0.1). The v2 API had no delete, so the list hides
+ * such sessions.
  */
 export function isEmptySession(info: SessionV2Info): boolean {
   if (typeof info.title === "string" && info.title.trim().length > 0) return false;
@@ -112,7 +112,7 @@ export function isEmptySession(info: SessionV2Info): boolean {
   return counts.every((n) => typeof n !== "number" || n === 0);
 }
 
-/** SessionV2Info in die Webview-Ansicht; lokale Titel und Busy-Flag optional. */
+/** SessionV2Info to the webview view; local titles and busy flag optional. */
 export function sessionToSummary(
   info: SessionV2Info,
   extra?: { localTitle?: string; busy?: boolean }
@@ -133,11 +133,10 @@ export function sessionToSummary(
 }
 
 /**
- * ModelV2Info-Liste in Picker-Einträge. Deaktivierte und deprecated
- * Modelle werden ausgeblendet; je (providerID, id)-Paar entsteht genau ein
- * Eintrag. Die verfügbaren Varianten (Thinking-Stufen) des Modells werden
- * als `variants`-Liste mitgeliefert; duplizierte Modelle werden
- * zusammengeführt (Varianten-Listen vereinigt).
+ * ModelV2Info list to picker entries. Disabled and deprecated models are
+ * hidden; each (providerID, id) pair yields exactly one entry. The model's
+ * available variants (thinking levels) are included as `variants`;
+ * duplicate models are merged (variant lists combined).
  */
 export function toModelChoices(models: ModelV2Info[]): ModelChoice[] {
   const byKey = new Map<string, ModelChoice>();
@@ -169,7 +168,7 @@ export function toModelChoices(models: ModelV2Info[]): ModelChoice[] {
       label: name,
       providerName: providerID,
       variants,
-      // Anzeige-Metadaten für das Modell-Menü (Kontext, Vision, Release-Jahr).
+      // Display metadata for the model menu (context, vision, release year).
       context:
         isRecord(m.limit) && typeof m.limit.context === "number" && m.limit.context > 0
           ? m.limit.context
@@ -200,8 +199,8 @@ export function toModelChoices(models: ModelV2Info[]): ModelChoice[] {
 }
 
 /**
- * Schmale Agenten-Ansicht (API-Schicht, kein Webview-Protokoll mehr seit
- * 0.6.0 – das Agenten-Menü wurde durch die Permission-Modi ersetzt).
+ * Narrow agent view (API layer, no longer part of the webview protocol
+ * since 0.6.0 – the agent menu was replaced by the permission modes).
  */
 export interface AgentChoice {
   id: string;
@@ -210,10 +209,10 @@ export interface AgentChoice {
 }
 
 /**
- * AgentV2Info-Liste in schmale Einträge. Nur primäre Agenten sind als
- * Session-Modi relevant (`mode: "primary"` oder `"all"`); reine Subagenten
- * (`"subagent"`) und versteckte Agenten (`hidden`) werden ausgeblendet.
- * Duplikate mit gleicher ID werden zusammengeführt.
+ * AgentV2Info list to narrow entries. Only primary agents are relevant as
+ * session modes (`mode: "primary"` or `"all"`); pure subagents
+ * (`"subagent"`) and hidden agents (`hidden`) are filtered out. Duplicates
+ * with the same ID are merged.
  */
 export function toAgentChoices(agents: AgentV2Info[]): AgentChoice[] {
   const byId = new Map<string, AgentChoice>();
@@ -236,10 +235,10 @@ export function toAgentChoices(agents: AgentV2Info[]): AgentChoice[] {
 }
 
 /**
- * Löst die CommandV2Info-Liste aus dem Antwort-Body auf. Je nach Server-
- * Version ist der Body eine Location-Envelope `{ location, data }`, eine
- * Envelope ohne Location `{ data }` oder ein nacktes Array. Alle Varianten
- * werden akzeptiert; eine andere Form liefert die leere Liste.
+ * Extracts the CommandV2Info list from the response body. Depending on the
+ * server version the body is a location envelope `{ location, data }`, an
+ * envelope without location `{ data }` or a bare array. All are accepted;
+ * any other shape yields an empty list.
  */
 function unwrapCommandList(body: unknown): CommandV2Info[] {
   if (Array.isArray(body)) return body;
@@ -248,9 +247,8 @@ function unwrapCommandList(body: unknown): CommandV2Info[] {
 }
 
 /**
- * CommandV2Info-Liste in die schmale Webview-Ansicht (Name + Beschreibung).
- * Duplikate mit gleichem Namen werden zusammengeführt; leere (nur
- * Leerzeichen) Beschreibungen werden weggelassen.
+ * CommandV2Info list to the narrow webview view (name + description).
+ * Duplicates with the same name are merged; blank descriptions are dropped.
  */
 export function toCommandItems(commands: CommandV2Info[]): CommandItem[] {
   const seen = new Set<string>();
@@ -270,11 +268,11 @@ export function toCommandItems(commands: CommandV2Info[]): CommandItem[] {
 }
 
 /**
- * Löst eine Request-Liste aus dem Antwort-Body auf (per-Session-List-
- * Endpoints `/api/session/{id}/question` bzw. `/permission`). Der Body
- * ist je nach Server-Version ein nacktes Array, eine Envelope `{ data }`
- * oder eine Location-Envelope `{ location, data }`; alle Varianten werden
- * akzeptiert, jede andere Form liefert die leere Liste.
+ * Extracts a request list from the response body (per-session list
+ * endpoints `/api/session/{id}/question` and `/permission`). Depending on
+ * the server version the body is a bare array, an envelope `{ data }` or a
+ * location envelope `{ location, data }`; all are accepted, any other shape
+ * yields an empty list.
  */
 function unwrapRequestList(body: unknown): unknown[] {
   const payload = payloadOf<unknown>(body);
@@ -284,11 +282,10 @@ function unwrapRequestList(body: unknown): unknown[] {
 }
 
 /**
- * Frage-Requests in Webview-Karten. Die sessionID der Karte ist immer die
- * abgefragte Session (das Routing der Antwort erfolgt über den
- * Session-Endpunkt), nicht die ID im Payload. Eintrag ohne ID werden
- * übersprungen; leere Fragen-Listen bekommen über toQuestionInfos eine
- * beantwortbare Platzhalter-Frage.
+ * Question requests to webview cards. The card's sessionID is always the
+ * queried session (the answer is routed via the session endpoint), not the
+ * ID in the payload. Entries without an ID are skipped; empty question
+ * lists get an answerable placeholder question via toQuestionInfos.
  */
 export function toQuestionCards(
   sessionID: string,
@@ -306,9 +303,9 @@ export function toQuestionCards(
 }
 
 /**
- * Frage-Forms (Server 2.3.2) in Webview-Karten: nur Forms mit
- * `metadata.kind === "question"` werden Karten; die Form-ID ist die
- * Request-ID des Reply-Endpunkts.
+ * Question forms (server 2.3.2) to webview cards: only forms with
+ * `metadata.kind === "question"` become cards; the form ID is the request
+ * ID of the reply endpoint.
  */
 export function toFormCards(
   sessionID: string,
@@ -327,7 +324,7 @@ export function toFormCards(
   return out;
 }
 
-/** Permission-Requests in Webview-Karten (siehe toQuestionCards). */
+/** Permission requests to webview cards (see toQuestionCards). */
 export function toPermissionCards(sessionID: string, body: unknown): PermissionCard[] {
   const out: PermissionCard[] = [];
   for (const req of unwrapRequestList(body)) {
@@ -349,11 +346,10 @@ export function toPermissionCards(sessionID: string, body: unknown): PermissionC
 }
 
 /**
- * Löst eine Nachrichtenseite aus dem Antwort-Body auf. Je nach Server-Version
- * ist der Body der direkte Payload `{ data, cursor }` (SDK-Shape, Server
- * 2.3.0), eine Location-Envelope `{ location, data }` oder ein nacktes
- * Array (ältere Server). Alle Varianten werden akzeptiert; `next` ist
- * `cursor.next`, wenn vorhanden.
+ * Extracts a message page from the response body. Depending on the server
+ * version the body is the direct payload `{ data, cursor }` (SDK shape,
+ * server 2.3.0), a location envelope `{ location, data }` or a bare array
+ * (older servers). All are accepted; `next` is `cursor.next` if present.
  */
 function unwrapMessagePage(body: unknown): {
   messages: SessionMessage[];
@@ -373,9 +369,9 @@ function unwrapMessagePage(body: unknown): {
 }
 
 /**
- * Strukturell kompatible Form des SDK-Aufruf-Ergebnisses
- * (hey-api `RequestResult` im "fields"-Stil), damit die Klassifikation
- * hier unabhängig von den generischen SDK-Typen bleibt.
+ * Structurally compatible form of the SDK call result (hey-api
+ * `RequestResult` in "fields" style), so classification here stays
+ * independent of the generic SDK types.
  */
 interface SdkOkResult<T> {
   data?: T;
@@ -407,8 +403,8 @@ export class SessionService {
   ) {}
 
   /**
-   * Assertet, dass das SDK-Ergebnis eine 2xx-Payload enthält,
-   * und wirft sonst einen klassifizierten ChatServerError.
+   * Asserts that the SDK result contains a 2xx payload, otherwise throws a
+   * classified ChatServerError.
    */
   private assertOk<T>(res: SdkOkResult<T>): asserts res is SdkOkResult<T> & {
     data: T;
@@ -419,7 +415,7 @@ export class SessionService {
     }
   }
 
-  /** Wie assertOk, aber für 204-Aufrufe ohne Payload. */
+  /** Like assertOk, but for 204 calls without a payload. */
   private ensureNoError(res: SdkOkResult<unknown>): void {
     if (res.error !== undefined) {
       throw classifyError(res, this.baseUrl, this.locale);
@@ -427,24 +423,24 @@ export class SessionService {
   }
 
   /**
-   * Führt einen SDK-Aufruf mit Timeout aus und klassifiziert
-   * Transportfehler (Netzwerk, Abbruch) als ChatServerError.
+   * Runs an SDK call with a timeout and classifies transport errors
+   * (network, abort) as ChatServerError.
    */
   private async call<T>(run: (signal: AbortSignal) => Promise<T>): Promise<T> {
     try {
       return await withTimeout(run, this.timeoutMs);
     } catch (err) {
       const e = classifyError(err, this.baseUrl, this.locale);
-      // Ursprünglichen Fehler als cause erhalten – damit die Diagnose-Logs
-      // die eigentliche Transport-Ursache (errno, Fetch-Fehler) zeigen.
+      // Keep the original error as cause so the diagnostic logs show the actual
+      // transport cause (errno, fetch error).
       e.cause = err;
       throw e;
     }
   }
 
   /**
-   * Lichthupe: prüft nur Erreichbarkeit und Auth (keine Session-Daten).
-   * Wirft ChatServerError mit code "auth" bzw. "unreachable" bei Problemen.
+   * Quick ping: only checks reachability and auth (no session data).
+   * Throws ChatServerError with code "auth" or "unreachable" on problems.
    */
   async ping(): Promise<void> {
     const res = await this.call((signal) =>
@@ -454,10 +450,9 @@ export class SessionService {
   }
 
   /**
-   * Sessions neueste zuerst; optional mit Suchbegriff und Projektordner
-   * (beides Server-seitig). `directory` filtert exakt auf
-   * `location.directory` – Unter- und Elternordner zählen nicht
-   * (live verifiziert, Server 2.3.2).
+   * Sessions newest first; optionally with a search term and project folder
+   * (both server-side). `directory` filters exactly on `location.directory` –
+   * sub- and parent folders don't count (live verified, server 2.3.2).
    */
   async listSessions(search?: string, directory?: string): Promise<SessionV2Info[]> {
     const params: { order: "desc"; limit: number; search?: string; directory?: string } = {
@@ -473,12 +468,11 @@ export class SessionService {
   }
 
   /**
-   * Session anlegen. Direkter POST statt `api.session.create`: das SDK
-   * (hey-api `buildClientParams`) löscht einen leeren Body `{}` (kein
-   * Modell, keine Location, kein Agent) komplett, der Server antwortet
-   * dann mit 400 `InvalidRequestError "Expected object"`. Der direkte
-   * POST schickt immer ein JSON-Objekt (live verifiziert, Server 2.3.2:
-   * `{}` → 200, leerer Body → 400).
+   * Creates a session. Direct POST instead of `api.session.create`: the SDK
+   * (hey-api `buildClientParams`) drops an empty body `{}` (no model, no
+   * location, no agent) entirely, and the server then answers 400
+   * `InvalidRequestError "Expected object"`. The direct POST always sends a
+   * JSON object (live verified, server 2.3.2: `{}` → 200, empty body → 400).
    */
   async createSession(
     model?: SdkModelRef,
@@ -499,8 +493,8 @@ export class SessionService {
   }
 
   /**
-   * Berechtigungs-Regeln einer Session setzen (`PATCH /api/session/{id}`
-   * `{ permissions }`, Server 2.4.x; überschreiben die Standardregeln).
+   * Sets a session's permission rules (`PATCH /api/session/{id}`
+   * `{ permissions }`, server 2.4.x; they override the default rules).
    */
   async setSessionPermissions(sessionID: string, rules: PermissionRule[]): Promise<void> {
     const path = `/api/session/${encodeURIComponent(sessionID)}`;
@@ -517,11 +511,10 @@ export class SessionService {
   }
 
   /**
-   * Projektionierte Nachrichten der Session in chronologischer Reihenfolge
-   * (älteste zuerst). Der Server liefert max. 200 pro Seite; die Seiten
-   * werden über `cursor.next` nachgezogen, bis eine Seite leer ist – auch
-   * auf der letzten Seite liefert der Server noch einen Cursor, daher ist
-   * die leere Seite das Endkriterium.
+   * Projected messages of the session in chronological order (oldest first).
+   * The server returns max. 200 per page; further pages are fetched via
+   * `cursor.next` until a page is empty – the server still returns a cursor
+   * on the last page, so the empty page is the end criterion.
    */
   async getMessages(sessionID: string): Promise<SessionMessage[]> {
     const all: SessionMessage[] = [];
@@ -532,11 +525,11 @@ export class SessionService {
         limit: MESSAGE_PAGE_SIZE
       };
       if (cursor) {
-        // Cursor und order dürfen laut Server-API nicht kombiniert werden.
+        // Per the server API, cursor and order must not be combined.
         params.cursor = cursor;
       } else {
-        // Chronologisch aufsteigend – ohne order liefert der Server desc
-        // (neueste zuerst), was die Chat-Ansicht falsch rendert.
+        // Ascending chronologically – without order the server returns desc
+        // (newest first), which the chat view renders wrong.
         params.order = "asc";
       }
       const res = await this.call((signal) => this.api.session.messages(params, { signal }));
@@ -550,7 +543,7 @@ export class SessionService {
     return all;
   }
 
-  /** IDs der gerade aktiven (nicht idle) Sessions. */
+  /** IDs of the currently active (non-idle) sessions. */
   async activeSessions(): Promise<Set<string>> {
     const res = await this.call((signal) => this.api.session.active({ signal }));
     this.assertOk(res);
@@ -559,13 +552,12 @@ export class SessionService {
   }
 
   /**
-   * Sendet einen Prompt; das Ergebnis ist die admitted Eingabe
-   * (Streaming läuft via SSE).
+   * Sends a prompt; the result is the admitted input (streaming runs via SSE).
    *
-   * Wire-Shape (Server 2.3.0): der PromptInput geht flach als Body
-   * (`{ text, files }`). Das SDK 1.19.6 verschachtelt ihn unter `prompt`,
-   * worauf der Server mit `InvalidRequestError "Missing key at ["text"]"`
-   * antwortet – daher direkter POST statt `api.session.prompt`.
+   * Wire shape (server 2.3.0): the PromptInput is sent flat as the body
+   * (`{ text, files }`). SDK 1.19.6 nests it under `prompt`, to which the
+   * server answers `InvalidRequestError "Missing key at ["text"]"` – hence a
+   * direct POST instead of `api.session.prompt`.
    */
   async sendPrompt(sessionID: string, input: PromptInput): Promise<AdmittedPrompt> {
     const res = await this.call((signal) =>
@@ -580,10 +572,9 @@ export class SessionService {
   }
 
   /**
-   * Direkter JSON-POST für Endpunkte, deren Wire-Shape vom SDK abweicht.
-   * Liefert das Ergebnis-Format der SDK-Aufrufe, damit `assertOk` und
-   * `classifyError` unverändert weiterpassen; Transportfehler werden
-   * weitergeworfen und von `call` klassifiziert.
+   * Direct JSON POST for endpoints whose wire shape differs from the SDK.
+   * Returns the SDK call result format so `assertOk` and `classifyError` keep
+   * working unchanged; transport errors are rethrown and classified by `call`.
    */
   private postJson(
     path: string,
@@ -594,17 +585,17 @@ export class SessionService {
   }
 
   /**
-   * Direkter JSON-GET für Endpunkte, die das SDK 1.19.6 nicht kennt.
-   * Wie postJson: Ergebnis-Format der SDK-Aufrufe, damit assertOk und
-   * classifyError unverändert weiterpassen.
+   * Direct JSON GET for endpoints unknown to SDK 1.19.6.
+   * Like postJson: SDK call result format, so assertOk and classifyError keep
+   * working unchanged.
    */
   private getJson(path: string, signal: AbortSignal): Promise<SdkOkResult<unknown>> {
     return this.request("GET", path, undefined, signal);
   }
 
   /**
-   * Gemeinsamer Roh-Request für postJson/getJson und die MCP-Aufrufe.
-   * `body === undefined` sendet keinen Body (z. B. GET, MCP-connect).
+   * Shared raw request for postJson/getJson and the MCP calls.
+   * `body === undefined` sends no body (e.g. GET, MCP connect).
    */
   private async request(
     method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
@@ -635,24 +626,23 @@ export class SessionService {
     return { data: parsed, response: status };
   }
 
-  /** Unterbricht die aktive Ausführung (idle = No-op). */
+  /** Interrupts the active execution (idle = no-op). */
   async interrupt(sessionID: string): Promise<void> {
     const res = await this.call((signal) => this.api.session.interrupt({ sessionID }, { signal }));
     this.ensureNoError(res);
   }
 
   /**
-   * Kompaktiert den Session-Verlauf (serverseitige Zusammenfassung).
+   * Compacts the session history (server-side summary).
    *
-   * Wire-Shape (Server 2.3.0+): Die Route verlangt einen (leeren)
-   * JSON-Body `{}`; ohne Body antwortet sie `InvalidRequestError
-   * "Expected object"`. Das SDK 1.19.6 sendet bei `compact` keinen Body
-   * (der `Options`-Typ schließt `body` aus) – daher direkter POST wie
-   * bei `sendPrompt`. Antwort: 200 mit Envelope um die admitted
-   * Compaction-Nachricht.
+   * Wire shape (server 2.3.0+): the route requires an (empty) JSON body `{}`;
+   * without a body it answers `InvalidRequestError "Expected object"`. SDK
+   * 1.19.6 sends no body for `compact` (its `Options` type excludes `body`) –
+   * hence a direct POST as in `sendPrompt`. Response: 200 with an envelope
+   * around the admitted compaction message.
    *
-   * Der Server revidiert die Historie anschließend asynchron (Events);
-   * die Extension lädt sie nach dem Aufruf neu.
+   * The server then rewrites the history asynchronously (events); the
+   * extension reloads it after the call.
    */
   async compact(sessionID: string): Promise<void> {
     const res = await this.call((signal) =>
@@ -661,7 +651,7 @@ export class SessionService {
     this.ensureNoError(res);
   }
 
-  /** Schaltet das Modell für folgende Turns (null = Server-Standard). */
+  /** Switches the model for subsequent turns (null = server default). */
   async switchModel(sessionID: string, model: SdkModelRef | null): Promise<void> {
     const params: { sessionID: string; model?: SdkModelRef } = { sessionID };
     if (model) params.model = model;
@@ -670,8 +660,8 @@ export class SessionService {
   }
 
   /**
-   * Schaltet den Agenten (= Mode) für folgende Turns der Session (204).
-   * Der Server bestätigt asynchron per Event `session.next.agent.switched`.
+   * Switches the session's agent (= mode) for subsequent turns (204).
+   * The server confirms asynchronously via the `session.next.agent.switched` event.
    */
   async switchAgent(sessionID: string, agent: string): Promise<void> {
     const res = await this.call((signal) =>
@@ -680,16 +670,16 @@ export class SessionService {
     this.ensureNoError(res);
   }
 
-  /** Antwortet auf eine ausstehende Permission-Anfrage (204). */
+  /** Answers a pending permission request (204). */
   async replyPermission(
     sessionID: string,
     requestID: string,
     reply: PermissionReply,
     message?: string
   ): Promise<void> {
-    // Server 2.4.x erwartet `{ decision }` (live verifiziert: `{ reply }` →
-    // 400 „Missing key at ["decision"]“), 2.3.x noch `{ reply }` wie das SDK
-    // 1.19.6. Erst die neue Form, bei einem Body-Fehler die alte.
+    // Server 2.4.x expects `{ decision }` (live verified: `{ reply }` →
+    // 400 "Missing key at ["decision"]"), 2.3.x still `{ reply }` like SDK
+    // 1.19.6. Try the new form first, the old one on a body error.
     const path =
       `/api/session/${encodeURIComponent(sessionID)}/permission/` +
       `${encodeURIComponent(requestID)}/reply`;
@@ -707,7 +697,7 @@ export class SessionService {
     this.ensureNoError(res);
   }
 
-  /** Beantwortet eine ausstehende Frage-Anfrage (eines Array pro Frage). */
+  /** Answers a pending question request (one array per question). */
   async answerQuestion(sessionID: string, requestID: string, answers: string[][]): Promise<void> {
     const res = await this.call((signal) =>
       this.api.session.question.reply(
@@ -719,9 +709,9 @@ export class SessionService {
   }
 
   /**
-   * Beantwortet eine ausstehende Frage-Form (Server 2.3.2, 204).
-   * Die Antwort ist die Feld-Map: Multi-Select-Felder erhalten ein
-   * String-Array, alle anderen Felder einen einzelnen Wert.
+   * Answers a pending question form (server 2.3.2, 204).
+   * The answer is the field map: multi-select fields get a string array, all
+   * other fields a single value.
    */
   async answerForm(
     sessionID: string,
@@ -739,13 +729,12 @@ export class SessionService {
   }
 
   /**
-   * Ausstehende Fragen der Session als Karten (leere Liste, wenn keine).
-   * Wichtig beim (Neu-)Verbinden: Frage-Events (`question.v2.asked` bzw.
-   * `form.created`) werden nach einem Reconnect nicht erneut gesendet,
-   * daher ist dieser Abruf der einzige Weg, verpasste Fragen zu sehen.
-   * Server 2.3.2 stellt Fragen über den Form-Endpunkt (die
-   * Question-Endpoints antworten dort mit 404); wenn der Form-Endpunkt
-   * nicht verfügbar ist (ältere Server), greift der Legacy-Endpunkt.
+   * Pending questions of the session as cards (empty list if none).
+   * Important on (re)connect: question events (`question.v2.asked` or
+   * `form.created`) are not resent after a reconnect, so this fetch is the
+   * only way to see missed questions. Server 2.3.2 asks questions via the
+   * form endpoint (the question endpoints answer 404 there); if the form
+   * endpoint is unavailable (older servers), the legacy endpoint is used.
    */
   async listPendingQuestions(sessionID: string): Promise<QuestionCard[]> {
     try {
@@ -755,7 +744,7 @@ export class SessionService {
       this.assertOk(res);
       return toFormCards(sessionID, res.data, this.locale);
     } catch {
-      // Form-Endpunkt nicht verfügbar (ältere Server-Version) → Legacy.
+      // Form endpoint unavailable (older server version) → legacy.
     }
     const res = await this.call((signal) =>
       this.api.session.question.list({ sessionID }, { signal })
@@ -764,7 +753,7 @@ export class SessionService {
     return toQuestionCards(sessionID, res.data, this.locale);
   }
 
-  /** Ausstehende Permission-Anfragen der Session (leere Liste, wenn keine). */
+  /** Pending permission requests of the session (empty list if none). */
   async listPendingPermissions(sessionID: string): Promise<PermissionCard[]> {
     const res = await this.call((signal) =>
       this.api.session.permission.list({ sessionID }, { signal })
@@ -773,7 +762,7 @@ export class SessionService {
     return toPermissionCards(sessionID, res.data);
   }
 
-  /** Verfügbare Modelle des Servers (Envelope wird hier aufgelöst). */
+  /** Available server models (envelope is resolved here). */
   async listModels(location?: { directory?: string; workspace?: string }): Promise<ModelChoice[]> {
     const res = await this.call((signal) =>
       this.api.model.list(location ? { location } : undefined, { signal })
@@ -783,9 +772,9 @@ export class SessionService {
   }
 
   /**
-   * Verfügbare Agenten (= Modi) des Servers (Envelope wird hier aufgelöst).
-   * Mit Location werden zusätzlich projekt- und agentenspezifische
-   * Agenten geladen, ohne Location nur die globalen.
+   * Available server agents (= modes) (envelope is resolved here).
+   * With a location, project- and agent-specific agents are loaded as well;
+   * without one, only the global ones.
    */
   async listAgents(location?: { directory?: string; workspace?: string }): Promise<AgentChoice[]> {
     const res = await this.call((signal) =>
@@ -796,9 +785,9 @@ export class SessionService {
   }
 
   /**
-   * Verfügbare Slash-Befehle des Servers (Envelope wird hier aufgelöst).
-   * Mit Location werden zusätzlich projekt- und agentenspezifische
-   * Befehle geladen, ohne Location nur die globalen.
+   * Available server slash commands (envelope is resolved here).
+   * With a location, project- and agent-specific commands are loaded as well;
+   * without one, only the global ones.
    */
   async listCommands(location?: {
     directory?: string;
@@ -812,12 +801,12 @@ export class SessionService {
   }
 
   /**
-   * Führt einen Slash-Befehl in der Session aus (Server 2.3.0).
-   * Wire-Shape: flacher Body `{ name, text }` direkt auf
-   * `/api/session/{id}/command`. Das SDK 1.19.6 sendet stattdessen den
-   * Body-Key `command`, worauf der Server mit 400 antwortet – daher
-   * direkter POST statt `api.session.command`. Der Befehl startet einen
-   * neuen Turn; das Streaming läuft wie üblich via SSE.
+   * Runs a slash command in the session (server 2.3.0).
+   * Wire shape: flat body `{ name, text }` directly on
+   * `/api/session/{id}/command`. SDK 1.19.6 sends the body key `command`
+   * instead, which the server answers with 400 – hence a direct POST instead
+   * of `api.session.command`. The command starts a new turn; streaming runs
+   * via SSE as usual.
    */
   async runCommand(sessionID: string, name: string, text?: string): Promise<void> {
     const body: { name: string; text: string } = { name, text: text ?? "" };
@@ -828,10 +817,10 @@ export class SessionService {
   }
 
   /**
-   * Skills des Servers (`GET /api/skill`, Server 2.3.x; das SDK 1.19.6
-   * beschreibt eine veraltete Form). Mit Location kommen die
-   * Projekt-Skills (.opencode/skills, .claude/skills, .agents/skills)
-   * hinzu; das Location-Verzeichnis dient zugleich der Herkunfts-Einordnung.
+   * Server skills (`GET /api/skill`, server 2.3.x; SDK 1.19.6 describes an
+   * outdated shape). With a location, project skills (.opencode/skills,
+   * .claude/skills, .agents/skills) are added; the location directory also
+   * serves to classify the origin.
    */
   async listSkills(location?: { directory: string }): Promise<SkillItem[]> {
     const res = await this.call((signal) =>
@@ -842,10 +831,10 @@ export class SessionService {
   }
 
   /**
-   * Alle sichtbaren Agenten (`GET /api/agent`, inkl. Subagenten) für den
-   * Agenten-Tab. Projekt-Agenten liest der Server aus `.opencode/agents/`
-   * bzw. `.opencode/agent/`, globale aus `~/.config/opencode/agents/`
-   * (live verifiziert, Server 2.3.2) – und lazy wie Skills.
+   * All visible agents (`GET /api/agent`, incl. subagents) for the agents
+   * tab. The server reads project agents from `.opencode/agents/` or
+   * `.opencode/agent/`, global ones from `~/.config/opencode/agents/` (live
+   * verified, server 2.3.2) – and lazily, like skills.
    */
   async listAgentViews(location?: { directory: string }): Promise<AgentView[]> {
     const res = await this.call((signal) =>
@@ -855,7 +844,7 @@ export class SessionService {
     return toAgentViews(payloadOf<unknown>(res.data));
   }
 
-  /** Status aller MCP-Server (`GET /api/mcp`, Server 2.3.x). */
+  /** Status of all MCP servers (`GET /api/mcp`, server 2.3.x). */
   async listMcp(location?: { directory: string }): Promise<McpServerItem[]> {
     const res = await this.call((signal) =>
       this.getJson("/api/mcp" + locationQuery(location), signal)
@@ -865,9 +854,9 @@ export class SessionService {
   }
 
   /**
-   * Session auf dem Server umbenennen (`PATCH /api/session/{id}` `{ title }`
-   * → 204, Event `session.renamed`; live verifiziert, Server 2.3.2 – im
-   * SDK 1.19.6 fehlend).
+   * Renames the session on the server (`PATCH /api/session/{id}` `{ title }`
+   * → 204, event `session.renamed`; live verified, server 2.3.2 – missing in
+   * SDK 1.19.6).
    */
   async renameSession(sessionID: string, title: string): Promise<void> {
     const path = `/api/session/${encodeURIComponent(sessionID)}`;
@@ -876,8 +865,8 @@ export class SessionService {
   }
 
   /**
-   * Session endgültig löschen (`DELETE /api/session/{id}` → 204, Event
-   * `session.deleted`; Kind-Sessions werden mitgelöscht – live verifiziert).
+   * Deletes the session permanently (`DELETE /api/session/{id}` → 204, event
+   * `session.deleted`; child sessions are deleted too – live verified).
    */
   async deleteSession(sessionID: string): Promise<void> {
     const path = `/api/session/${encodeURIComponent(sessionID)}`;
@@ -886,10 +875,10 @@ export class SessionService {
   }
 
   /**
-   * Zurückspulen vormerken (`POST /api/session/{id}/revert/stage`
-   * `{ messageID, files: true }`, live verifiziert): stellt die Dateien
-   * sofort auf den Stand vor `messageID` her; Nachrichten bleiben bis zum
-   * commit erhalten. 409 `SessionBusyError`, solange die Session läuft.
+   * Stages a rewind (`POST /api/session/{id}/revert/stage`
+   * `{ messageID, files: true }`, live verified): immediately restores the
+   * files to the state before `messageID`; messages are kept until commit.
+   * 409 `SessionBusyError` while the session is running.
    */
   async revertStageRaw(sessionID: string, messageID: string): Promise<unknown> {
     const path = `/api/session/${encodeURIComponent(sessionID)}/revert/stage`;
@@ -897,36 +886,36 @@ export class SessionService {
       this.request("POST", path, { messageID, files: true }, signal)
     );
     this.ensureNoError(res);
-    // Flacher Body `{ data: Session.Revert }` (keine Location-Envelope, live
-    // verifiziert) – roh inkl. Patches; toRevertView liefert die Anzeigeform.
+    // Flat body `{ data: Session.Revert }` (no location envelope, live
+    // verified) – raw incl. patches; toRevertView produces the display form.
     const body = payloadOf<unknown>(res.data);
     const raw = isRecord(body) && isRecord(body.data) ? body.data : body;
     return toRevertView(raw) ? raw : undefined;
   }
 
-  /** Vorgemerktes Zurückspulen zurücknehmen (`DELETE …/revert`): Dateien wie vorher. */
+  /** Undoes a staged rewind (`DELETE …/revert`): files as before. */
   async revertClear(sessionID: string): Promise<void> {
     const path = `/api/session/${encodeURIComponent(sessionID)}/revert`;
     const res = await this.call((signal) => this.request("DELETE", path, undefined, signal));
     this.ensureNoError(res);
   }
 
-  /** Zurückspulen bestätigen (`POST …/revert/commit`): Nachrichten ab dem Punkt weg. */
+  /** Commits the rewind (`POST …/revert/commit`): messages from that point are removed. */
   async revertCommit(sessionID: string): Promise<void> {
     const path = `/api/session/${encodeURIComponent(sessionID)}/revert/commit`;
     const res = await this.call((signal) => this.request("POST", path, undefined, signal));
     this.ensureNoError(res);
   }
 
-  /** Aktueller Roh-Revert-Zustand der Session (aus `GET /api/session/{id}`). */
+  /** Current raw revert state of the session (from `GET /api/session/{id}`). */
   async getRevertRaw(sessionID: string): Promise<unknown> {
     const info = (await this.getSession(sessionID)) as unknown as { revert?: unknown };
     return toRevertView(info?.revert) ? info.revert : undefined;
   }
 
   /**
-   * ID der ersten Nachricht der Session (`GET …/message?limit=1&order=asc`);
-   * undefined = leere Session.
+   * ID of the session's first message (`GET …/message?limit=1&order=asc`);
+   * undefined = empty session.
    */
   async firstMessageID(sessionID: string): Promise<string | undefined> {
     const res = await this.call((signal) =>
@@ -937,11 +926,11 @@ export class SessionService {
   }
 
   /**
-   * Dateiänderungen der Session (`GET /api/session/{id}/diff?from=<msg_…>`,
-   * live verifiziert 2.4.3): `from` = erste Nachricht → alle Änderungen des
-   * Chats; ohne `from` nur die letzte Runde. Ohne `context` enthält jeder
-   * Patch die **ganze Datei** als Kontext (→ vorher/nachher rekonstruierbar,
-   * src/chat/patch.ts). Flacher Body `{ data: FileDiff.Info[] }`.
+   * File changes of the session (`GET /api/session/{id}/diff?from=<msg_…>`,
+   * live verified 2.4.3): `from` = first message → all changes of the chat;
+   * without `from` only the last round. Without `context` each patch contains
+   * the **whole file** as context (→ before/after reconstructable,
+   * src/chat/patch.ts). Flat body `{ data: FileDiff.Info[] }`.
    */
   async sessionDiff(sessionID: string, fromMessageID?: string): Promise<SessionFileDiff[]> {
     const query = fromMessageID ? `?from=${encodeURIComponent(fromMessageID)}` : "";
@@ -955,14 +944,10 @@ export class SessionService {
   }
 
   /**
-   * Laufende Subagent-Jobs der Session (`GET /api/experimental/job?sessionID&kind=subagent`,
-   * live verifiziert 2.4.3): die Liste enthält **nur laufende** Jobs –
-   * abgeschlossene verschwinden. Job-ID = Kind-Session-ID.
-   */
-  /**
-   * Laufende Hintergrund-Aufgaben einer Session samt Unter-Sessions
-   * (`descendants=true`): Subagenten und Shell-Jobs (nur laufende – der
-   * Server listet abgeschlossene nicht).
+   * Running background jobs of a session incl. sub-sessions
+   * (`GET /api/experimental/job?sessionID&descendants=true`, live verified
+   * 2.4.3): subagents (job ID = child session ID) and shell jobs – only
+   * running ones, the server does not list completed jobs.
    */
   async listJobs(sessionID: string): Promise<JobView[]> {
     const path =
@@ -995,9 +980,9 @@ export class SessionService {
   }
 
   /**
-   * Bricht einen Job ab (`POST /api/experimental/job/{id}/cancel` → 204,
-   * live verifiziert: Event `experimental.job.updated` mit `cancelled`,
-   * danach ein Subagent-Ergebnis mit `state: "cancelled"`).
+   * Cancels a job (`POST /api/experimental/job/{id}/cancel` → 204, live
+   * verified: event `experimental.job.updated` with `cancelled`, followed by
+   * a subagent result with `state: "cancelled"`).
    */
   async cancelJob(jobID: string): Promise<void> {
     const path = `/api/experimental/job/${encodeURIComponent(jobID)}/cancel`;
@@ -1005,7 +990,7 @@ export class SessionService {
     this.ensureNoError(res);
   }
 
-  /** Ergebnis einer beendeten Session (`Session.Info.outcome`); undefined = läuft/unbekannt. */
+  /** Result of a finished session (`Session.Info.outcome`); undefined = running/unknown. */
   async sessionOutcome(
     sessionID: string
   ): Promise<"succeeded" | "failed" | "interrupted" | undefined> {
@@ -1015,9 +1000,9 @@ export class SessionService {
   }
 
   /**
-   * MCP-Server zur Laufzeit verbinden/trennen
+   * Connects/disconnects an MCP server at runtime
    * (`POST /api/experimental/mcp/{name}/connect|disconnect` → 204).
-   * Nicht persistent – dauerhaft (de)aktivieren geht über opencode.json.
+   * Not persistent – permanent enable/disable goes through opencode.json.
    */
   async setMcpConnected(
     name: string,
@@ -1032,7 +1017,7 @@ export class SessionService {
   }
 }
 
-/** Eine Dateiänderung der Session (`FileDiff.Info`) inkl. Patch. */
+/** A file change of the session (`FileDiff.Info`) incl. patch. */
 export interface SessionFileDiff {
   file: string;
   status: "added" | "deleted" | "modified";
@@ -1056,7 +1041,7 @@ function toSessionFileDiff(raw: unknown): SessionFileDiff[] {
   ];
 }
 
-/** `Session.Revert` (Server) → RevertView; ohne messageID undefined. */
+/** `Session.Revert` (server) → RevertView; undefined without messageID. */
 export function toRevertView(raw: unknown): RevertView | undefined {
   if (!isRecord(raw) || typeof raw.messageID !== "string" || raw.messageID.length === 0) {
     return undefined;
@@ -1075,7 +1060,7 @@ export function toRevertView(raw: unknown): RevertView | undefined {
   return { messageID: raw.messageID, files };
 }
 
-/** Patch einer Datei aus dem Revert-Rohzustand (für die Diff-Anzeige). */
+/** Patch of a file from the raw revert state (for the diff view). */
 export function revertPatchOf(raw: unknown, file: string): string | undefined {
   if (!isRecord(raw) || !Array.isArray(raw.files)) return undefined;
   for (const f of raw.files) {
@@ -1084,7 +1069,7 @@ export function revertPatchOf(raw: unknown, file: string): string | undefined {
   return undefined;
 }
 
-/** Rohliste von `/api/agent` → AgentView[] (versteckte Agenten entfallen). */
+/** Raw list from `/api/agent` → AgentView[] (hidden agents are dropped). */
 export function toAgentViews(raw: unknown): AgentView[] {
   if (!Array.isArray(raw)) return [];
   const out: AgentView[] = [];
@@ -1104,23 +1089,23 @@ export function toAgentViews(raw: unknown): AgentView[] {
   return out;
 }
 
-/** Status eines MCP-Servers laut `GET /api/mcp`. */
+/** Status of an MCP server per `GET /api/mcp`. */
 export interface McpServerItem {
   name: string;
   status: "connected" | "pending" | "disabled" | "failed" | "needs_auth" | "unknown";
   error?: string;
 }
 
-/** Query-String `?location[directory]=…` (leer ohne Location). */
+/** Query string `?location[directory]=…` (empty without location). */
 export function locationQuery(location?: { directory: string }): string {
   if (!location) return "";
   return `?${encodeURIComponent("location[directory]")}=${encodeURIComponent(location.directory)}`;
 }
 
 /**
- * Rohliste von `/api/skill` → SkillItem[] (defensiv; doppelte IDs einmal,
- * nach Name sortiert). Herkunft: `skill://…` = builtin, Pfad unter dem
- * Workspace = project, sonst user.
+ * Raw list from `/api/skill` → SkillItem[] (defensive; duplicate IDs once,
+ * sorted by name). Origin: `skill://…` = builtin, path under the workspace
+ * = project, otherwise user.
  */
 export function toSkillItems(raw: unknown, workspaceDir?: string): SkillItem[] {
   if (!Array.isArray(raw)) return [];
@@ -1157,7 +1142,7 @@ const MCP_STATES: ReadonlySet<string> = new Set([
   "needs_auth"
 ]);
 
-/** Rohliste von `/api/mcp` → McpServerItem[] (defensiv, nach Name sortiert). */
+/** Raw list from `/api/mcp` → McpServerItem[] (defensive, sorted by name). */
 export function toMcpItems(raw: unknown): McpServerItem[] {
   if (!Array.isArray(raw)) return [];
   const out: McpServerItem[] = [];

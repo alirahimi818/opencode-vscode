@@ -1,8 +1,8 @@
 /**
- * Verwaltet einen von der Erweiterung gestarteten lokalen OpenCode-Server
- * ("opencode serve") als Kinderprozess. Bewusst vscode-frei, damit die
- * Prozesslogik unit-testbar ist; die Extension-Datei liefert spawn,
- * Logging und Benachrichtigungen.
+ * Manages a local OpenCode server ("opencode serve") started by the
+ * extension as a child process. Deliberately vscode-free so the process
+ * logic is unit-testable; the extension file supplies spawn, logging and
+ * notifications.
  */
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
@@ -11,41 +11,41 @@ import * as path from "node:path";
 
 export interface ServerProcessOptions {
   port: number;
-  /** Wird als OPENCODE_SERVER_PASSWORD an den Prozess übergeben (leer = ohne Auth). */
+  /** Passed to the process as OPENCODE_SERVER_PASSWORD (empty = no auth). */
   password?: string;
-  /** Kommando für den OpenCode-CLI, Standard "opencode". */
+  /** Command for the OpenCode CLI, default "opencode". */
   command?: string;
-  /** Bind-Adresse, Standard "127.0.0.1" – der Server darf nie ins Netz lauschen. */
+  /** Bind address, default "127.0.0.1" – the server must never listen on the network. */
   hostname?: string;
-  /** Test-Injektion: Plattform (Default process.platform). */
+  /** Test injection: platform (default process.platform). */
   platform?: NodeJS.Platform;
-  /** Test-Injektion: Prozessbaum beenden (Windows: taskkill /T /F). */
+  /** Test injection: kill the process tree (Windows: taskkill /T /F). */
   killTree?: (pid: number) => void;
-  /** Test-Injektion: eigenen spawn verwenden. */
+  /** Test injection: custom spawn. */
   spawn?: (command: string, args: string[], options: ServerSpawnOptions) => ChildProcess;
-  /** Jede stdout/stderr-Zeile des Servers (für den Output-Channel). */
+  /** Every stdout/stderr line of the server (for the output channel). */
   onOutput?: (line: string) => void;
-  /** Prozess ist (nach einem erfolgreichen Start) mit dem Code beendet. */
+  /** Process exited with the code (after a successful start). */
   onExit?: (code: number | null, signal: string | null) => void;
-  /** Start ist fehlgeschlagen (z. B. ENOENT, Kommando nicht im PATH). */
+  /** Start failed (e.g. ENOENT, command not on PATH). */
   onError?: (message: string) => void;
 }
 
 export interface ServerSpawnOptions {
   env: Record<string, string | undefined>;
-  /** Über die Shell starten (Windows: .cmd/.bat-Shims). */
+  /** Start via the shell (Windows: .cmd/.bat shims). */
   shell?: boolean;
 }
 
-/** Wie der Server-Befehl tatsächlich gestartet wird. */
+/** How the server command is actually started. */
 export interface ResolvedCommand {
-  /** Ausführbare Datei (bzw. bei shell die komplette Befehlszeile). */
+  /** Executable (or, with shell, the complete command line). */
   file: string;
   args: string[];
   shell: boolean;
 }
 
-/** Zerlegt eine Befehlszeile in Teile ("…"/'…' gruppieren). */
+/** Splits a command line into parts ("…"/'…' group). */
 export function splitCommandLine(line: string): string[] {
   const out: string[] = [];
   const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
@@ -59,16 +59,16 @@ function quoteForCmd(arg: string): string {
 }
 
 /**
- * Löst `opencodeChat.serverCommand` in Datei + Argumente auf.
+ * Resolves `opencodeChat.serverCommand` into file + arguments.
  *
- * - Ein vorhandener Pfad gilt als Ganzes (auch mit Leerzeichen, z. B.
- *   `C:\Program Files\…`); sonst wird die Zeile zerlegt, sodass z. B.
- *   `wsl.exe -e opencode` möglich ist.
- * - Windows (live verifiziert mit dem Node von VS Code, v24): `spawn`
- *   findet ohne Endung nur `.exe` (ENOENT für den npm-Shim `opencode.cmd`)
- *   und verweigert `.cmd` ohne Shell (EINVAL, CVE-2024-27980). Daher wird
- *   im PATH mit PATHEXT gesucht; `.cmd`/`.bat` laufen über die Shell als
- *   eine fertig gequotete Befehlszeile.
+ * - An existing path counts as a whole (even with spaces, e.g.
+ *   `C:\Program Files\…`); otherwise the line is split so that e.g.
+ *   `wsl.exe -e opencode` works.
+ * - Windows (live verified with VS Code's Node, v24): without an extension
+ *   `spawn` only finds `.exe` (ENOENT for the npm shim `opencode.cmd`) and
+ *   refuses `.cmd` without a shell (EINVAL, CVE-2024-27980). Hence the PATH
+ *   is searched with PATHEXT; `.cmd`/`.bat` run via the shell as one fully
+ *   quoted command line.
  */
 export function resolveServerCommand(
   command: string,
@@ -116,7 +116,7 @@ export type ServerStartResult =
   | { started: false; reason: "already-running" }
   | { started: false; reason: "spawn-error"; error: string };
 
-/** Windows: ganzen Prozessbaum beenden (Server hinter einem .cmd-Shim). */
+/** Windows: kill the whole process tree (server behind a .cmd shim). */
 function defaultKillTree(pid: number): void {
   const killer = spawn("taskkill", ["/pid", String(pid), "/T", "/F"], {
     stdio: "ignore",
@@ -131,19 +131,18 @@ export interface ServerTarget {
   port: number;
 }
 
-/** Hosts, bei denen ein lokaler Server-Start sicher ist. */
+/** Hosts for which starting a local server is safe. */
 export const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
 
 /**
- * "opencode serve" ohne OPENCODE_SERVER_PASSWORD generiert ein Passwort
- * und gibt eine Zeile "server password <wert>" aus. Liefert den Wert oder
- * undefined, wenn die Zeile kein generiertes Passwort ist.
- * ANSI-Farbcodes (SGR) werden vorher entfernt – die Zeile kann farbig
- * umschlossen sein, und ein Nicht-Erkennen würde den Passwort-Neustart
- * dauerhaft blockieren.
+ * "opencode serve" without OPENCODE_SERVER_PASSWORD generates a password
+ * and prints a line "server password <value>". Returns the value, or
+ * undefined if the line is not a generated password.
+ * ANSI color codes (SGR) are stripped first – the line may be colored, and
+ * missing it would permanently block the password restart.
  */
-// SGR-Farbcodes (ESC [ … m); das ESC-Zeichen ist ein Kontrollzeichen,
-// das der Regelausnahme-Comment legitimiert.
+// SGR color codes (ESC [ … m); ESC is a control character, hence the
+// rule exception comment.
 const SGR_COLOR_CODE = /\u001b\[[0-9;]*m/g; // eslint-disable-line no-control-regex
 
 export function parseGeneratedPassword(line: string): string | undefined {
@@ -151,7 +150,7 @@ export function parseGeneratedPassword(line: string): string | undefined {
   return m ? m[1] : undefined;
 }
 
-/** Zerlegt eine Server-Base-URL in Host und Port (Default 4096). */
+/** Splits a server base URL into host and port (default 4096). */
 export function parseServerTarget(baseUrl: string): ServerTarget | null {
   try {
     const u = new URL(baseUrl);
@@ -165,9 +164,9 @@ export function parseServerTarget(baseUrl: string): ServerTarget | null {
 }
 
 /**
- * True, wenn die Base-URL per unverschlüsseltem HTTP auf einen nicht-lokalen
- * Host zeigt – dann ginge der Basic-Auth-Header (Passwort) im Klartext
- * übers Netz. Ungültige URLs gelten nicht als unsicher (eigene Meldung).
+ * True if the base URL points to a non-local host via unencrypted HTTP –
+ * the Basic auth header (password) would then cross the network in plain
+ * text. Invalid URLs do not count as insecure (separate message).
  */
 export function isInsecureRemoteUrl(baseUrl: string): boolean {
   let u: URL;
@@ -181,8 +180,8 @@ export function isInsecureRemoteUrl(baseUrl: string): boolean {
 }
 
 /**
- * Startet, überwacht und beendet genau einen "opencode serve"-Prozess.
- * Mehrere parallele Instanzen werden abgelehnt (already-running).
+ * Starts, monitors and stops exactly one "opencode serve" process.
+ * Parallel instances are rejected (already-running).
  */
 export class ServerProcess {
   private child: ChildProcess | null = null;
@@ -232,9 +231,9 @@ export class ServerProcess {
     pipe(child.stdout);
     pipe(child.stderr);
     child.on("error", (err) => {
-      // z. B. ENOENT, wenn das opencode-Binary fehlt – 'exit' folgt ggf. nicht.
+      // e.g. ENOENT if the opencode binary is missing – 'exit' may not follow.
       this.cleanup();
-      options.onOutput?.(`[Fehler] ${err.message}`);
+      options.onOutput?.(`[Error] ${err.message}`);
       options.onError?.(err.message);
     });
     child.on("exit", (code, signal) => {
@@ -248,15 +247,15 @@ export class ServerProcess {
   stop(): void {
     const child = this.child;
     if (child === null) return;
-    // Windows: kill() träfe nur den direkten Kindprozess – bei einem
-    // .cmd-Shim ist das cmd.exe, der eigentliche Server liefe verwaist
-    // weiter (live verifiziert). taskkill /T beendet den ganzen Baum.
+    // Windows: kill() only hits the direct child – with a .cmd shim that is
+    // cmd.exe and the actual server would keep running orphaned (live
+    // verified). taskkill /T kills the whole tree.
     if (this.platform === "win32" && typeof child.pid === "number") {
       try {
         this.killTree(child.pid);
         return;
       } catch {
-        // Rückfall auf kill() unten.
+        // Fall back to kill() below.
       }
     }
     try {
@@ -264,21 +263,21 @@ export class ServerProcess {
     } catch {
       return;
     }
-    // Spätestens nach 3 s hart beenden, falls SIGTERM nicht greift.
+    // Force kill after 3 s at the latest if SIGTERM does not work.
     this.killTimer = setTimeout(() => {
       this.killTimer = null;
       if (this.child === child) {
         try {
           child.kill("SIGKILL");
         } catch {
-          // bereits beendet
+          // already exited
         }
       }
     }, 3000);
     this.killTimer.unref?.();
   }
 
-  /** stop() + Lösen der Listener – beim Deactivate der Erweiterung aufrufen. */
+  /** stop() + detach listeners – call on extension deactivate. */
   dispose(): void {
     this.stop();
     this.cleanup();

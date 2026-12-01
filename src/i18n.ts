@@ -1,38 +1,37 @@
 /**
- * Internationalisierung der Extension (Extension Host + Webview).
+ * Internationalization of the extension (extension host + webview).
  *
- * Die UI-Sprache folgt der VS-Code-Anzeigesprache (Basis-Sprache vor dem
- * Bindestrich): Englisch ist der Default, Deutsch wird nur für die
- * Basis-Sprache "de" verwendet (z. B. "fa" → Englisch). Richtung (LTR/RTL)
- * und Sprache sind unabhängige Achsen – RTL bleibt über opencodeChat.direction
- * unverändert.
+ * The UI language follows the VS Code display language (base language before
+ * the dash): English is the default, German is only used for the base
+ * language "de" (e.g. "fa" → English). Direction (LTR/RTL) and language are
+ * independent axes – RTL stays controlled by opencodeChat.direction.
  *
- * Dieses Modul ist bewusst vscode-frei und wird sowohl vom Extension Host
- * als auch vom Webview-Bundle importiert.
+ * This module is deliberately vscode-free and is imported by both the
+ * extension host and the webview bundle.
  */
 import { baseLanguage } from "./uiDirection";
 
 export type Locale = "en" | "de";
 
 /**
- * Locale aus einem BCP-47-Tag (z. B. "de-CH", "en-gb", "fa-IR"): nur die
- * Basis-Sprache "de" ergibt Deutsch, sonst "en" (Default, auch bei leer).
+ * Locale from a BCP-47 tag (e.g. "de-CH", "en-gb", "fa-IR"): only the base
+ * language "de" yields German, otherwise "en" (default, also when empty).
  */
 export function resolveLocale(vscodeLanguage?: string | null): Locale {
   return baseLanguage(vscodeLanguage) === "de" ? "de" : "en";
 }
 
 /**
- * BCP-47-Tag für Intl-Formatierungen (Daten, Zahlen, Zeitstempel).
- * en-GB statt en-US, damit Englisch die 24-Stunden-Uhr verwendet.
+ * BCP-47 tag for Intl formatting (dates, numbers, timestamps).
+ * en-GB instead of en-US so that English uses the 24-hour clock.
  */
 export function intlTag(locale: Locale): string {
   return locale === "de" ? "de-DE" : "en-GB";
 }
 
 /**
- * Der vollständige String-Katalog. Englisch ist die Referenz (as const),
- * Deutsch muss exakt dieselben Keys abdecken. Platzhalter sind {name}.
+ * The complete string catalog. English is the reference (as const), German
+ * must cover exactly the same keys. Placeholders are {name}.
  */
 const EN = {
   // --- chatEvent.ts ------------------------------------------------------
@@ -75,7 +74,7 @@ const EN = {
   notifyCompactBusy: "Session is busy – compacting is not possible right now.",
   notifyCompactStarted: "Session is being compacted…",
 
-  // --- extension.ts: Statusleiste ---------------------------------------
+  // --- extension.ts: status bar -------------------------------------------
   statusConnecting: "$(loading~spin) OpenCode: Connecting…",
   statusConnectedTooltip: "Connected to the OpenCode server.",
   statusAuthText: "$(shield) OpenCode Chat: Password",
@@ -86,7 +85,7 @@ const EN = {
   statusDisconnectedDetail: "Connection interrupted, reconnecting…",
   statusManagedTooltip: "Running as an extension process.",
 
-  // --- extension.ts: Server-Verwaltung -----------------------------------
+  // --- extension.ts: server administration --------------------------------
   serverStartError: "Could not start the OpenCode server: {message}",
   serverEnoentHint:
     'Command not found. If "opencode" is not on the extension host PATH, set the opencodeChat.serverCommand setting to the absolute path (e.g. ~/.opencode/bin/opencode).',
@@ -295,7 +294,7 @@ const EN = {
     "The server URL {url} points to a remote host over unencrypted HTTP – the server password is sent in clear text. Use https:// or an SSH tunnel to 127.0.0.1.",
   newChatTabTitle: "OpenCode Chat – new",
 
-  // --- webview/app.ts: Status & Vorschläge --------------------------------
+  // --- webview/app.ts: status and suggestions ------------------------------
   webStatusConnected: "Connected",
   webStatusConnecting: "Connecting…",
   webStatusDisconnected: "Connection interrupted",
@@ -879,8 +878,8 @@ const CATALOGS: Record<Locale, Record<keyof typeof EN, string>> = { en: EN, de: 
 export type CatalogKey = keyof typeof EN;
 
 /**
- * Übersetzt einen Katalog-Key ins gegebene Locale und ersetzt dabei
- * {param}-Platzhalter durch die Werte aus params.
+ * Translates a catalog key into the given locale and replaces {param}
+ * placeholders with the values from params.
  */
 export function t(
   locale: Locale,

@@ -15,14 +15,14 @@ const validMessages: WebviewToExtension[] = [
   { type: "selectChatTab", id: "tab-1" },
   { type: "closeChatTab", id: "tab-2" },
   { type: "switchSession", sessionID: "ses_abc" },
-  { type: "renameSession", sessionID: "ses_abc", title: "Neuer Titel" },
+  { type: "renameSession", sessionID: "ses_abc", title: "New title" },
   { type: "searchSessions", query: "foo" },
   { type: "searchSessions", query: "" },
   { type: "setSessionScope", scope: "project" },
   { type: "setSessionScope", scope: "all" },
   {
     type: "send",
-    text: "Hallo",
+    text: "Hello",
     attachments: [
       {
         id: "att_1",
@@ -34,7 +34,7 @@ const validMessages: WebviewToExtension[] = [
       {
         id: "att_2",
         kind: "selection",
-        label: "Auswahl Zeile 1-3",
+        label: "Selection lines 1-3",
         start: 0,
         end: 12,
         text: "const a = 1"
@@ -44,11 +44,11 @@ const validMessages: WebviewToExtension[] = [
   },
   { type: "send", text: "", attachments: [] },
   { type: "runCommand", name: "init" },
-  { type: "runCommand", name: "review", text: "fokus auf tests" },
+  { type: "runCommand", name: "review", text: "focus on tests" },
   { type: "stop" },
   { type: "compactSession" },
   { type: "retry" },
-  { type: "editResend", text: "Geänderte Frage" },
+  { type: "editResend", text: "Edited question" },
   { type: "selectModel", model: null },
   { type: "selectModel", model: { id: "qwen3.8-27b", providerID: "twos", variant: "high" } },
   { type: "setPermissionMode", mode: "ask" },
@@ -58,20 +58,20 @@ const validMessages: WebviewToExtension[] = [
   { type: "attachSelection" },
   {
     type: "attachLocalFiles",
-    files: [{ name: "bild.png", mime: "image/png", dataUrl: "data:image/png;base64,AA==" }]
+    files: [{ name: "image.png", mime: "image/png", dataUrl: "data:image/png;base64,AA==" }]
   },
   {
     type: "attachLocalFiles",
     files: [
       { name: "a.png", mime: "image/png", dataUrl: "data:image/png;base64,AA==" },
-      { name: "notiz.txt", mime: "text/plain", dataUrl: "data:text/plain;base64,aGk=" }
+      { name: "note.txt", mime: "text/plain", dataUrl: "data:text/plain;base64,aGk=" }
     ]
   },
   { type: "openInEditor" },
   { type: "openInEditor", sessionID: "ses_abc" },
   {
     type: "attachImages",
-    images: [{ name: "bild.png", mime: "image/png", dataUrl: "data:image/png;base64,AA==" }]
+    images: [{ name: "image.png", mime: "image/png", dataUrl: "data:image/png;base64,AA==" }]
   },
   {
     type: "attachImages",
@@ -82,12 +82,12 @@ const validMessages: WebviewToExtension[] = [
   },
   {
     type: "send",
-    text: "Schau",
+    text: "Look",
     attachments: [
       {
         id: "img:1",
         kind: "image",
-        label: "bild.png",
+        label: "image.png",
         dataUrl: "data:image/png;base64,AA=="
       }
     ]
@@ -115,13 +115,13 @@ const validMessages: WebviewToExtension[] = [
   { type: "openCodeFile", code: "fn main() {}", language: "rust" }
 ];
 
-describe("isWebviewMessage – gültige Nachrichten", () => {
-  it.each(validMessages.map((m) => [m.type, m] as const))("akzeptiert %s", (_type, msg) => {
+describe("isWebviewMessage – valid messages", () => {
+  it.each(validMessages.map((m) => [m.type, m] as const))("accepts %s", (_type, msg) => {
     expect(isWebviewMessage(msg)).toBe(true);
   });
 });
 
-describe("isWebviewMessage – abgelehnte Nachrichten", () => {
+describe("isWebviewMessage – rejected messages", () => {
   const invalid = [
     "ready",
     42,
@@ -131,7 +131,7 @@ describe("isWebviewMessage – abgelehnte Nachrichten", () => {
     [1, 2, 3],
     { type: "unknownMessage" },
     {},
-    // "ready"-artige Meldungen dürfen keine zusätzlichen Felder tragen
+    // "ready"-like messages must not carry extra fields
     { type: "ready", extra: true },
     { type: "stop", junk: 1 },
     { type: "compactSession", junk: 1 },
@@ -143,7 +143,7 @@ describe("isWebviewMessage – abgelehnte Nachrichten", () => {
     { type: "webviewError", message: 42 },
     { type: "setSessionScope" },
     { type: "setSessionScope", scope: "workspace" },
-    // fehlende / ungültige Pflichtfelder
+    // missing / invalid required fields
     { type: "switchSession" },
     { type: "switchSession", sessionID: "" },
     { type: "switchSession", sessionID: 5 },
@@ -159,15 +159,15 @@ describe("isWebviewMessage – abgelehnte Nachrichten", () => {
     { type: "renameSession", sessionID: "ses_1", title: "   " },
     { type: "send", text: "hi" },
     { type: "send", text: "hi", attachments: "none" },
-    { type: "send", text: "hi", attachments: [{ id: "x", label: "y" }] }, // kind fehlt
+    { type: "send", text: "hi", attachments: [{ id: "x", label: "y" }] }, // kind missing
     { type: "send", text: "hi", attachments: [{ id: "x", kind: "bogus", label: "y" }] },
-    { type: "send", text: "hi", attachments: [{ id: "x", kind: "image", label: "y" }] }, // dataUrl fehlt
+    { type: "send", text: "hi", attachments: [{ id: "x", kind: "image", label: "y" }] }, // dataUrl missing
     {
       type: "send",
       text: "hi",
       attachments: [{ id: "x", kind: "image", label: "y", dataUrl: "http://a/b.png" }]
     },
-    { type: "runCommand" }, // name fehlt
+    { type: "runCommand" }, // name missing
     { type: "runCommand", name: "" },
     { type: "runCommand", name: 7 },
     { type: "runCommand", name: "init", text: 42 },
@@ -175,39 +175,39 @@ describe("isWebviewMessage – abgelehnte Nachrichten", () => {
     { type: "openInEditor", sessionID: 5 },
     { type: "attachImages" },
     { type: "attachImages", images: "x" },
-    { type: "attachImages", images: [] }, // leeres Array
-    { type: "attachImages", images: [{ name: "a", mime: "image/png" }] }, // dataUrl fehlt
+    { type: "attachImages", images: [] }, // empty array
+    { type: "attachImages", images: [{ name: "a", mime: "image/png" }] }, // dataUrl missing
     {
       type: "attachImages",
       images: [{ name: "a", mime: "image/png", dataUrl: "http://a/b.png" }]
-    }, // keine data-URL
+    }, // not a data URL
     {
       type: "attachImages",
       images: [{ name: "a", mime: "", dataUrl: "data:image/png;base64,AA==" }]
-    }, // leeres mime
-    { type: "attachLocalFiles" }, // files fehlt
+    }, // empty mime
+    { type: "attachLocalFiles" }, // files missing
     { type: "attachLocalFiles", files: "x" },
-    { type: "attachLocalFiles", files: [] }, // leeres Array
-    { type: "attachLocalFiles", files: [{ name: "a", mime: "text/plain" }] }, // dataUrl fehlt
+    { type: "attachLocalFiles", files: [] }, // empty array
+    { type: "attachLocalFiles", files: [{ name: "a", mime: "text/plain" }] }, // dataUrl missing
     {
       type: "attachLocalFiles",
       files: [{ name: "a", mime: "text/plain", dataUrl: "http://a/b" }]
-    }, // keine data-URL
+    }, // not a data URL
     {
       type: "attachLocalFiles",
       files: [{ name: "a", mime: "text/plain", dataUrl: "data:text/plain;utf8,hi" }]
-    }, // keine base64-data-URL
+    }, // not a base64 data URL
     { type: "editResend" },
     { type: "selectModel" },
     { type: "selectModel", model: {} },
     { type: "selectModel", model: { id: "only-id" } },
-    { type: "setPermissionMode" }, // mode fehlt
+    { type: "setPermissionMode" }, // mode missing
     { type: "setPermissionMode", mode: "" },
     { type: "setPermissionMode", mode: "yolo" },
     { type: "approvePermission", sessionID: "s", requestID: "r", reply: "maybe" },
     { type: "approvePermission", sessionID: "s", reply: "once" },
     { type: "answerQuestion", sessionID: "s", requestID: "r", answers: ["opt"] },
-    { type: "answerQuestion", sessionID: "s", requestID: "r", answers: [["ok"], ["", "leer"]] },
+    { type: "answerQuestion", sessionID: "s", requestID: "r", answers: [["ok"], ["", "empty"]] },
     { type: "answerQuestion", sessionID: "s", requestID: "r", answers: [[1, 2]] },
     { type: "copyText" },
     { type: "insertAtCursor", text: "x", language: 3 },
@@ -215,13 +215,13 @@ describe("isWebviewMessage – abgelehnte Nachrichten", () => {
     { type: "openCodeFile", code: "x" }
   ];
 
-  it.each(invalid.map((m, i) => [`abfallt #${i}`, m] as const))("%s", (_label, msg) => {
+  it.each(invalid.map((m, i) => [`rejected #${i}`, m] as const))("%s", (_label, msg) => {
     expect(isWebviewMessage(msg)).toBe(false);
   });
 });
 
 // ---------------------------------------------------------------------------
-// isExtensionMessage (eingehende Nachrichten auf der Webview-Seite)
+// isExtensionMessage (incoming messages on the webview side)
 // ---------------------------------------------------------------------------
 
 const validExtensionMessages: ExtensionToWebview[] = [
@@ -242,7 +242,7 @@ const validExtensionMessages: ExtensionToWebview[] = [
   { type: "sessionList", sessions: [], activeID: null, scope: "all", projectAvailable: false },
   {
     type: "sessionList",
-    sessions: [{ id: "ses_1", title: "Hallo", updatedAt: 1, location: "/w/p" }],
+    sessions: [{ id: "ses_1", title: "Hello", updatedAt: 1, location: "/w/p" }],
     activeID: "ses_1",
     scope: "project",
     projectAvailable: true
@@ -289,7 +289,7 @@ const validExtensionMessages: ExtensionToWebview[] = [
     type: "chatState",
     sessionID: "ses_1",
     messages: [
-      { id: "m1", sessionID: "ses_1", role: "user", timestamp: 5, text: "Hallo", parts: [] }
+      { id: "m1", sessionID: "ses_1", role: "user", timestamp: 5, text: "Hello", parts: [] }
     ],
     busy: true,
     attachments: [],
@@ -311,7 +311,7 @@ const validExtensionMessages: ExtensionToWebview[] = [
     type: "partUpdated",
     sessionID: "ses_1",
     messageID: "m2",
-    part: { id: "p1", kind: "text", text: "Hallo!" }
+    part: { id: "p1", kind: "text", text: "Hello!" }
   },
   {
     type: "messageUpdated",
@@ -352,8 +352,8 @@ const validExtensionMessages: ExtensionToWebview[] = [
       sessionID: "ses_1",
       questions: [
         {
-          header: "Auswahl",
-          question: "Welche Option?",
+          header: "Choice",
+          question: "Which option?",
           options: [
             { label: "A", description: "Option A" },
             { label: "B", description: "Option B" }
@@ -369,7 +369,7 @@ const validExtensionMessages: ExtensionToWebview[] = [
   {
     type: "errorBanner",
     sessionID: "ses_1",
-    error: { code: "unreachable", message: "Server nicht erreichbar" }
+    error: { code: "unreachable", message: "Server unreachable" }
   },
   {
     type: "attachments",
@@ -381,7 +381,7 @@ const validExtensionMessages: ExtensionToWebview[] = [
     type: "attachments",
     sessionID: "",
     attachments: [
-      { id: "img:1", kind: "image", label: "bild.png", dataUrl: "data:image/png;base64,AA==" }
+      { id: "img:1", kind: "image", label: "image.png", dataUrl: "data:image/png;base64,AA==" }
     ]
   },
   { type: "modelChanged", model: null, models: [] },
@@ -403,7 +403,7 @@ const validExtensionMessages: ExtensionToWebview[] = [
   { type: "commands", commands: [] },
   {
     type: "commands",
-    commands: [{ name: "init", description: "Initialisiert das Projekt." }, { name: "review" }]
+    commands: [{ name: "init", description: "Initializes the project." }, { name: "review" }]
   },
   { type: "focusInput" },
   { type: "chatTabs", tabs: [], activeId: "tab-1" },
@@ -415,20 +415,17 @@ const validExtensionMessages: ExtensionToWebview[] = [
     ],
     activeId: "tab-2"
   },
-  { type: "toast", text: "Kopiert", kind: "info" },
-  { type: "toast", text: "Fehler", kind: "error" }
+  { type: "toast", text: "Copied", kind: "info" },
+  { type: "toast", text: "Error", kind: "error" }
 ];
 
-describe("isExtensionMessage – gültige Nachrichten", () => {
-  it.each(validExtensionMessages.map((m) => [m.type, m] as const))(
-    "akzeptiert %s",
-    (_type, msg) => {
-      expect(isExtensionMessage(msg)).toBe(true);
-    }
-  );
+describe("isExtensionMessage – valid messages", () => {
+  it.each(validExtensionMessages.map((m) => [m.type, m] as const))("accepts %s", (_type, msg) => {
+    expect(isExtensionMessage(msg)).toBe(true);
+  });
 });
 
-describe("isExtensionMessage – abgelehnte Nachrichten", () => {
+describe("isExtensionMessage – rejected messages", () => {
   const invalid = [
     "connection",
     42,
@@ -446,14 +443,14 @@ describe("isExtensionMessage – abgelehnte Nachrichten", () => {
     { type: "setupIssue", issue: { kind: "whatever" } },
     { type: "sessionList" },
     { type: "sessionList", sessions: "x", activeID: null },
-    // Umfang ist Pflicht
+    // scope is required
     { type: "sessionList", sessions: [], activeID: null },
     { type: "sessionList", sessions: [], activeID: null, scope: "mine", projectAvailable: true },
     { type: "sessionList", sessions: [], activeID: null, scope: "all" },
     {
       type: "chatState",
       sessionID: "s",
-      messages: "nein",
+      messages: "no",
       busy: false,
       attachments: [],
       permissions: [],
@@ -504,7 +501,7 @@ describe("isExtensionMessage – abgelehnte Nachrichten", () => {
       attachments: [],
       permissions: [],
       questions: [],
-      model: { id: "x" }, // providerID fehlt
+      model: { id: "x" }, // providerID missing
       models: []
     },
     { type: "messageAdded", sessionID: "s", message: {} },
@@ -515,52 +512,52 @@ describe("isExtensionMessage – abgelehnte Nachrichten", () => {
     { type: "busyChanged", sessionID: "s", busy: "true" },
     { type: "permissionRequested", sessionID: "s", permission: {} },
     { type: "permissionResolved", sessionID: "s", requestID: "r", reply: "maybe" },
-    { type: "questionRequested", sessionID: "s", question: { requestID: "q" } }, // id fehlt
+    { type: "questionRequested", sessionID: "s", question: { requestID: "q" } }, // id missing
     { type: "questionResolved", sessionID: "s", requestID: "" },
     { type: "errorBanner", sessionID: "s", error: "text" },
-    { type: "attachments", sessionID: "s", attachments: "keine" },
+    { type: "attachments", sessionID: "s", attachments: "none" },
     { type: "attachments", sessionID: 5, attachments: [] },
     {
       type: "attachments",
       sessionID: "s",
-      attachments: [{ id: "a", kind: "image", label: "b" }] // dataUrl fehlt
+      attachments: [{ id: "a", kind: "image", label: "b" }] // dataUrl missing
     },
     { type: "modelChanged", model: "x", models: [] },
     {
       type: "modelChanged",
       model: null,
       models: [
-        { ref: { id: "x", providerID: "p" }, label: "L", variants: "high" } // kein Array
+        { ref: { id: "x", providerID: "p" }, label: "L", variants: "high" } // not an array
       ]
     },
     {
       type: "modelChanged",
       model: null,
       models: [
-        { ref: { id: "x", providerID: "p" }, label: "L", variants: ["high", ""] } // leer
+        { ref: { id: "x", providerID: "p" }, label: "L", variants: ["high", ""] } // empty
       ]
     },
     {
       type: "modelChanged",
       model: null,
       models: [
-        { ref: { id: "x", providerID: "p" }, label: "L", context: "128k" } // kein Number
+        { ref: { id: "x", providerID: "p" }, label: "L", context: "128k" } // not a number
       ]
     },
     {
       type: "modelChanged",
       model: null,
-      models: [{ ref: { id: "x", providerID: "p" }, label: "L", context: 0 }] // nicht > 0
+      models: [{ ref: { id: "x", providerID: "p" }, label: "L", context: 0 }] // not > 0
     },
     {
       type: "modelChanged",
       model: null,
-      models: [{ ref: { id: "x", providerID: "p" }, label: "L", vision: "ja" }] // kein Boolean
+      models: [{ ref: { id: "x", providerID: "p" }, label: "L", vision: "yes" }] // not a boolean
     },
     {
       type: "modelChanged",
       model: null,
-      models: [{ ref: { id: "x", providerID: "p" }, label: "L", released: -5 }] // negativ
+      models: [{ ref: { id: "x", providerID: "p" }, label: "L", released: -5 }] // negative
     },
     {
       type: "chatState",
@@ -572,7 +569,7 @@ describe("isExtensionMessage – abgelehnte Nachrichten", () => {
       questions: [],
       model: null,
       models: []
-    }, // permissionMode fehlt
+    }, // permissionMode missing
     {
       type: "chatState",
       sessionID: "s",
@@ -584,8 +581,8 @@ describe("isExtensionMessage – abgelehnte Nachrichten", () => {
       model: null,
       models: [],
       permissionMode: "yolo"
-    }, // ungültiger Modus
-    { type: "commands" }, // Feld fehlt
+    }, // invalid mode
+    { type: "commands" }, // field missing
     { type: "commands", commands: "x" },
     { type: "commands", commands: [{ name: "" }] },
     { type: "commands", commands: [{ name: "init", description: 5 }] },
@@ -598,7 +595,7 @@ describe("isExtensionMessage – abgelehnte Nachrichten", () => {
     { type: "toast", text: "x", kind: "bogus" }
   ];
 
-  it.each(invalid.map((m, i) => [`abfallt #${i}`, m] as const))("%s", (_label, msg) => {
+  it.each(invalid.map((m, i) => [`rejected #${i}`, m] as const))("%s", (_label, msg) => {
     expect(isExtensionMessage(msg)).toBe(false);
   });
 });

@@ -20,7 +20,7 @@ import {
 import { ChatServerError } from "../../src/server/errors";
 
 // ---------------------------------------------------------------------------
-// Test-Fakes
+// Test fakes
 // ---------------------------------------------------------------------------
 
 function ok(data: unknown): Record<string, unknown> {
@@ -61,7 +61,7 @@ function makeApi() {
 const svc = (api: SessionApi, timeoutMs = 5000) =>
   new SessionService(api, "http://127.0.0.1:4096", timeoutMs);
 
-/** Stubbt den globalen fetch und liefert den Aufruf-Mock. */
+/** Stubs the global fetch and returns the call mock. */
 function mockFetch(status: number, body: unknown) {
   const fn = vi.fn(
     async (_url: string, _init?: RequestInit) =>
@@ -92,7 +92,7 @@ function sessionInfo(over: Partial<SessionV2Info> = {}): SessionV2Info {
 function cmd(over: Partial<CommandV2Info> = {}): CommandV2Info {
   return {
     name: "init",
-    template: "Initialisiere das Projekt.",
+    template: "Initialize the project.",
     ...over
   };
 }
@@ -141,19 +141,19 @@ describe("LocalTitleStore", () => {
     };
   }
 
-  it("setzt, liest und raeumt lokale Titel mit Praefix", async () => {
+  it("sets, reads and clears local titles with prefix", async () => {
     const store = fakeStore();
     const titles = new LocalTitleStore(store);
     expect(titles.titleOf("s1")).toBeUndefined();
-    await titles.set("s1", "Mein Titel");
-    expect(store.update).toHaveBeenCalledWith("opencodeChat.localTitle.s1", "Mein Titel");
-    expect(titles.titleOf("s1")).toBe("Mein Titel");
+    await titles.set("s1", "My title");
+    expect(store.update).toHaveBeenCalledWith("opencodeChat.localTitle.s1", "My title");
+    expect(titles.titleOf("s1")).toBe("My title");
     await titles.clear("s1");
     expect(store.update).toHaveBeenCalledWith("opencodeChat.localTitle.s1", undefined);
     expect(titles.titleOf("s1")).toBeUndefined();
   });
 
-  it("ignoriert nicht-String- oder leere Werte", () => {
+  it("ignores non-string or empty values", () => {
     const store = fakeStore();
     store.map.set("opencodeChat.localTitle.s1", 42);
     expect(new LocalTitleStore(store).titleOf("s1")).toBeUndefined();
@@ -163,13 +163,13 @@ describe("LocalTitleStore", () => {
 });
 
 describe("sessionToSummary", () => {
-  it("mappt Basisfeldern und optionalen Zusatz", () => {
+  it("maps base fields and optional extras", () => {
     const info = sessionInfo({ model: { id: "gpt", providerID: "openai" }, title: "T" });
-    const s = sessionToSummary(info, { localTitle: "Lokal", busy: true });
+    const s = sessionToSummary(info, { localTitle: "Local", busy: true });
     expect(s).toEqual({
       id: "ses1",
       title: "T",
-      localTitle: "Lokal",
+      localTitle: "Local",
       updatedAt: 200,
       model: "openai/gpt",
       location: "/w",
@@ -177,7 +177,7 @@ describe("sessionToSummary", () => {
     });
   });
 
-  it("kann mit fehlenden Feldern leben", () => {
+  it("copes with missing fields", () => {
     const s = sessionToSummary(
       sessionInfo({
         model: undefined,
@@ -193,7 +193,7 @@ describe("sessionToSummary", () => {
 });
 
 describe("toModelChoices", () => {
-  it("listet je Modell einen Eintrag mit Varianten-Liste", () => {
+  it("lists one entry per model with its variants", () => {
     const out = toModelChoices([
       model({ variants: [{ id: "fast", headers: {}, body: {} }] }),
       model({
@@ -226,10 +226,10 @@ describe("toModelChoices", () => {
     ]);
   });
 
-  it("filtert deaktivierte, deprecated und ungueltige Eintraege", () => {
+  it("filters disabled, deprecated and invalid entries", () => {
     const out = toModelChoices([
       model({ enabled: false }),
-      model({ id: "old", name: "Alt", status: "deprecated" }),
+      model({ id: "old", name: "Old", status: "deprecated" }),
       { ...model(), id: "" },
       { ...model(), providerID: "" },
       { ...model(), name: "" }
@@ -237,7 +237,7 @@ describe("toModelChoices", () => {
     expect(out).toEqual([]);
   });
 
-  it("spruegt Varianten ohne id ueber", () => {
+  it("skips variants without id", () => {
     const out = toModelChoices([model({ variants: [{ id: "", headers: {}, body: {} }] })]);
     expect(out).toEqual([
       {
@@ -251,7 +251,7 @@ describe("toModelChoices", () => {
     ]);
   });
 
-  it("fuehrt duplizierte Modelle zusammen (Varianten vereinigt)", () => {
+  it("merges duplicate models (variants combined)", () => {
     const out = toModelChoices([
       model({ variants: [{ id: "fast", headers: {}, body: {} }] }),
       model({
@@ -273,7 +273,7 @@ describe("toModelChoices", () => {
     ]);
   });
 
-  it("mappt Anzeige-Metadaten (Kontext, Vision, Release-Zeitpunkt)", () => {
+  it("maps display metadata (context, vision, release time)", () => {
     const out = toModelChoices([
       model({
         capabilities: { tools: true, input: ["text", "image"], output: ["text"] },
@@ -294,7 +294,7 @@ describe("toModelChoices", () => {
     ]);
   });
 
-  it("laesst fehlende oder ungueltige Metadaten weg", () => {
+  it("omits missing or invalid metadata", () => {
     const out = toModelChoices([
       model({ limit: { context: 0, output: 8000 }, time: { released: 0 } })
     ]);
@@ -306,63 +306,63 @@ describe("toModelChoices", () => {
 });
 
 describe("toAgentChoices", () => {
-  it("mappt primäre Agenten (label = id, Beschreibung getrimmt)", () => {
+  it("maps primary agents (label = id, description trimmed)", () => {
     const out = toAgentChoices([
-      agent({ description: "  Baut und ändert Code.  " }),
-      agent({ id: "plan", mode: "all", description: "Leseplan" })
+      agent({ description: "  Builds and changes code.  " }),
+      agent({ id: "plan", mode: "all", description: "Read-only plan" })
     ]);
     expect(out).toEqual([
-      { id: "build", label: "build", description: "Baut und ändert Code." },
-      { id: "plan", label: "plan", description: "Leseplan" }
+      { id: "build", label: "build", description: "Builds and changes code." },
+      { id: "plan", label: "plan", description: "Read-only plan" }
     ]);
   });
 
-  it("filtert Subagenten und versteckte Agenten", () => {
+  it("filters subagents and hidden agents", () => {
     const out = toAgentChoices([
       agent({ id: "sub", mode: "subagent" }),
-      agent({ id: "versteckt", hidden: true }),
+      agent({ id: "hidden", hidden: true }),
       agent({ id: "build" })
     ]);
     expect(out).toEqual([{ id: "build", label: "build" }]);
   });
 
-  it("ignoriert leere IDs und fuehrt Duplikate zusammen", () => {
+  it("ignores empty IDs and merges duplicates", () => {
     const out = toAgentChoices([
       { ...agent(), id: "" },
       agent({ id: "build" }),
-      agent({ id: "build", description: "Doppelt" })
+      agent({ id: "build", description: "Duplicate" })
     ]);
     expect(out).toEqual([{ id: "build", label: "build" }]);
   });
 
-  it("ignoriert leere Beschreibungen", () => {
+  it("ignores empty descriptions", () => {
     const out = toAgentChoices([agent({ description: "   " })]);
     expect(out).toEqual([{ id: "build", label: "build" }]);
   });
 });
 
 describe("toCommandItems", () => {
-  it("mappt Name und Beschreibung", () => {
+  it("maps name and description", () => {
     const out = toCommandItems([
-      cmd({ name: "init", description: "Initialisiert das Projekt." }),
+      cmd({ name: "init", description: "Initializes the project." }),
       cmd({ name: "review" })
     ]);
     expect(out).toEqual([
-      { name: "init", description: "Initialisiert das Projekt." },
+      { name: "init", description: "Initializes the project." },
       { name: "review" }
     ]);
   });
 
-  it("filtert ungueltige Namen und fuehrt Duplikate zusammen", () => {
+  it("filters invalid names and merges duplicates", () => {
     const out = toCommandItems([
       { ...cmd(), name: "" },
       cmd({ name: "review" }),
-      cmd({ name: "review", description: "Doppelt" })
+      cmd({ name: "review", description: "Duplicate" })
     ]);
     expect(out).toEqual([{ name: "review" }]);
   });
 
-  it("ignoriert leere Beschreibungen", () => {
+  it("ignores empty descriptions", () => {
     const out = toCommandItems([cmd({ description: "  " })]);
     expect(out).toEqual([{ name: "init" }]);
   });
@@ -373,7 +373,7 @@ describe("toQuestionCards / toPermissionCards", () => {
     id: "q1",
     sessionID: "other",
     questions: [
-      { header: "Farbe", question: "Welche?", options: [{ label: "Rot", description: "" }] }
+      { header: "Color", question: "Which?", options: [{ label: "Red", description: "" }] }
     ]
   };
   const expectedQuestion = [
@@ -382,9 +382,9 @@ describe("toQuestionCards / toPermissionCards", () => {
       sessionID: "s1",
       questions: [
         {
-          header: "Farbe",
-          question: "Welche?",
-          options: [{ label: "Rot", description: "" }],
+          header: "Color",
+          question: "Which?",
+          options: [{ label: "Red", description: "" }],
           multiple: false,
           custom: false
         }
@@ -392,17 +392,17 @@ describe("toQuestionCards / toPermissionCards", () => {
     }
   ];
 
-  it("konvertiert nacktes Array und Envelopes mit der abgefragten Session-ID", () => {
+  it("converts bare arrays and envelopes with the requested session ID", () => {
     expect(toQuestionCards("s1", [questionReq])).toEqual(expectedQuestion);
     expect(toQuestionCards("s1", { data: [questionReq] })).toEqual(expectedQuestion);
     expect(toQuestionCards("s1", { location: { directory: "/w" }, data: [questionReq] })).toEqual(
       expectedQuestion
     );
-    // Einträge ohne ID und nicht-Records werden übersprungen.
+    // Entries without ID and non-records are skipped.
     expect(toQuestionCards("s1", [{ id: "", questions: [] }, "Junk"])).toEqual([]);
   });
 
-  it("verliehlt leere oder ungültige Fragenlisten eine Platzhalter-Frage", () => {
+  it("gives empty or invalid question lists a placeholder question", () => {
     expect(toQuestionCards("s1", { data: [{ id: "q1", questions: [] }] })).toEqual([
       {
         id: "q1",
@@ -419,15 +419,15 @@ describe("toQuestionCards / toPermissionCards", () => {
     ]);
   });
 
-  it("filtert leere und fremde Bodies auf die leere Liste", () => {
+  it("maps empty and foreign bodies to the empty list", () => {
     expect(toQuestionCards("s1", { data: [] })).toEqual([]);
     expect(toQuestionCards("s1", "nonsense")).toEqual([]);
     expect(toQuestionCards("s1", null)).toEqual([]);
     expect(toPermissionCards("s1", [])).toEqual([]);
-    expect(toPermissionCards("s1", { data: "kaputt" })).toEqual([]);
+    expect(toPermissionCards("s1", { data: "broken" })).toEqual([]);
   });
 
-  it("konvertiert Permissions, filtert Nicht-Strings und uebernimmt Metadaten", () => {
+  it("converts permissions, filters non-strings and keeps metadata", () => {
     const out = toPermissionCards("s1", [
       {
         id: "p1",
@@ -445,7 +445,7 @@ describe("toQuestionCards / toPermissionCards", () => {
 });
 
 describe("SessionService", () => {
-  it("ping loest bei 200 auf und ruft session.list(limit 1) auf", async () => {
+  it("ping resolves on 200 and calls session.list(limit 1)", async () => {
     const { api, session } = makeApi();
     session.list.mockResolvedValue(ok({ data: [sessionInfo()], cursor: null }));
     await expect(svc(api).ping()).resolves.toBeUndefined();
@@ -455,7 +455,7 @@ describe("SessionService", () => {
     );
   });
 
-  it("ping klassifiziert 401 als auth-Fehler", async () => {
+  it("ping classifies 401 as auth error", async () => {
     const { api, session } = makeApi();
     session.list.mockResolvedValue(
       fail(401, { _tag: "UnauthorizedError", message: "Authentication required" })
@@ -467,7 +467,7 @@ describe("SessionService", () => {
     });
   });
 
-  it("ping klassifiziert Abbruch (Timeout) als unreachable", async () => {
+  it("ping classifies abort (timeout) as unreachable", async () => {
     const { api, session } = makeApi();
     session.list.mockImplementation(
       (_params: unknown, options: { signal: AbortSignal }) =>
@@ -481,7 +481,7 @@ describe("SessionService", () => {
     await expect(svc(api, 15).ping()).rejects.toMatchObject({ code: "unreachable" });
   });
 
-  it("listSessions holt neueste zuerst und gibt Suche weiter", async () => {
+  it("listSessions fetches newest first and passes the search on", async () => {
     const { api, session } = makeApi();
     session.list.mockResolvedValue(
       ok({ data: [sessionInfo({ id: "a" }), sessionInfo({ id: "b" })], cursor: null })
@@ -495,7 +495,7 @@ describe("SessionService", () => {
     );
   });
 
-  it("listSessions gibt den Projektordner als directory weiter", async () => {
+  it("listSessions passes the project folder as directory", async () => {
     const { api, session } = makeApi();
     session.list.mockResolvedValue(ok({ data: [], cursor: null }));
     await svc(api).listSessions(undefined, "/w/proj");
@@ -510,9 +510,9 @@ describe("SessionService", () => {
     );
   });
 
-  it("listSessions ohne Suchbegriff und mit ungültiger Antwort", async () => {
+  it("listSessions without search term and with an invalid response", async () => {
     const { api, session } = makeApi();
-    session.list.mockResolvedValue(ok({ data: "kaputt" }));
+    session.list.mockResolvedValue(ok({ data: "broken" }));
     const s = svc(api);
     expect(await s.listSessions()).toEqual([]);
     expect(session.list).toHaveBeenCalledWith(
@@ -521,7 +521,7 @@ describe("SessionService", () => {
     );
   });
 
-  it("401 wird als auth-Fehler klassifiziert", async () => {
+  it("401 is classified as auth error", async () => {
     const { api, session } = makeApi();
     session.list.mockResolvedValue(
       fail(401, { _tag: "UnauthorizedError", message: "Authentication required" })
@@ -534,16 +534,16 @@ describe("SessionService", () => {
     });
   });
 
-  it("404 mit Named Error wird als not-found klassifiziert", async () => {
+  it("404 with named error is classified as not-found", async () => {
     const { api, session } = makeApi();
-    session.get.mockResolvedValue(fail(404, { _tag: "NotFoundError", message: "Session fehlt" }));
+    session.get.mockResolvedValue(fail(404, { _tag: "NotFoundError", message: "Session missing" }));
     await expect(svc(api).getSession("x")).rejects.toMatchObject({
       code: "not-found",
-      message: "Session fehlt"
+      message: "Session missing"
     });
   });
 
-  it("createSession POSTet model und location als JSON-Body", async () => {
+  it("createSession POSTs model and location as JSON body", async () => {
     const { api } = makeApi();
     const info = sessionInfo();
     const fn = mockFetch(200, { data: info });
@@ -560,19 +560,19 @@ describe("SessionService", () => {
     });
   });
 
-  it("createSession schickt ohne Parameter ein leeres JSON-Objekt (nicht leerer Body)", async () => {
+  it("createSession sends an empty JSON object without parameters (not an empty body)", async () => {
     const { api } = makeApi();
     const info = sessionInfo();
     const fn = mockFetch(200, { data: info });
     const s = new SessionService(api, "http://127.0.0.1:4096", 5000, "pw");
     await s.createSession();
     const [, init] = fn.mock.calls[0] as [string, RequestInit];
-    // Das SDK würde hier einen komplett leeren Body senden, den der
-    // Server mit 400 "Expected object" ablehnt – daher immer "{}".
+    // The SDK would send a completely empty body here, which the server
+    // rejects with 400 "Expected object" – hence always "{}".
     expect(String(init?.body)).toBe("{}");
   });
 
-  it("getMessages holt mit limit 200 und order asc (eine Seite)", async () => {
+  it("getMessages fetches with limit 200 and order asc (one page)", async () => {
     const { api, session } = makeApi();
     const msg = { id: "u1", time: { created: 1 }, text: "t", type: "user" } as const;
     session.messages.mockResolvedValue(ok({ data: [msg], cursor: null }));
@@ -584,11 +584,11 @@ describe("SessionService", () => {
     );
   });
 
-  it("getMessages paginiert über cursor.next bis zur leeren Seite", async () => {
+  it("getMessages paginates via cursor.next until an empty page", async () => {
     const { api, session } = makeApi();
     const m = (id: string) => ({ id, time: { created: 1 }, text: "t", type: "user" }) as const;
-    // Wie der echte Server: auch auf der letzten Seite gibt es einen Cursor,
-    // die Paginierung endet erst mit einer leeren Seite.
+    // Like the real server: the last page has a cursor too; pagination
+    // only ends with an empty page.
     session.messages
       .mockResolvedValueOnce(ok({ data: [m("a1"), m("a2")], cursor: { next: "c1" } }))
       .mockResolvedValueOnce(ok({ data: [m("a3")], cursor: { next: "c2" } }))
@@ -600,7 +600,7 @@ describe("SessionService", () => {
       { sessionID: "s1", limit: 200, order: "asc" },
       expect.objectContaining({ signal: expect.any(AbortSignal) })
     );
-    // Folgende Seiten: Cursor statt order (die Kombination ist nicht erlaubt).
+    // Following pages: cursor instead of order (the combination is not allowed).
     expect(session.messages).toHaveBeenNthCalledWith(
       2,
       { sessionID: "s1", limit: 200, cursor: "c1" },
@@ -613,7 +613,7 @@ describe("SessionService", () => {
     );
   });
 
-  it("getMessages bricht bei null-Cursor ab (keine weitere Seite)", async () => {
+  it("getMessages stops on a null cursor (no further page)", async () => {
     const { api, session } = makeApi();
     const msg = { id: "u1", time: { created: 1 }, text: "t", type: "user" } as const;
     session.messages.mockResolvedValue(ok({ data: [msg], cursor: {} }));
@@ -621,7 +621,7 @@ describe("SessionService", () => {
     expect(session.messages).toHaveBeenCalledTimes(1);
   });
 
-  it("getMessages akzeptiert auch Location-Envelope und nacktes Array", async () => {
+  it("getMessages also accepts the location envelope and a bare array", async () => {
     const { api, session } = makeApi();
     const msg = { id: "u1", time: { created: 1 }, text: "t", type: "user" } as const;
     session.messages.mockResolvedValueOnce(
@@ -632,14 +632,14 @@ describe("SessionService", () => {
     expect(await svc(api).getMessages("s2")).toEqual([msg]);
   });
 
-  it("activeSessions liefert die Set aus den Keys", async () => {
+  it("activeSessions returns the set of keys", async () => {
     const { api, session } = makeApi();
     session.active.mockResolvedValue(ok({ data: { sesA: { busy: true }, sesB: {} } }));
     expect(await svc(api).activeSessions()).toEqual(new Set(["sesA", "sesB"]));
   });
 
-  describe("sendPrompt (direkter POST, flache Wire-Shape)", () => {
-    it("sendet den PromptInput flach mit Basic-Auth und liefert die admitted Eingabe", async () => {
+  describe("sendPrompt (direct POST, flat wire shape)", () => {
+    it("sends the PromptInput flat with Basic auth and returns the admitted input", async () => {
       const { api } = makeApi();
       const admitted = {
         id: "msg_1",
@@ -663,7 +663,7 @@ describe("SessionService", () => {
       );
     });
 
-    it("klassifiziert ein 400-Named-Error (Missing key) als bad-request", async () => {
+    it("classifies a 400 named error (Missing key) as bad-request", async () => {
       const { api } = makeApi();
       mockFetch(400, {
         _tag: "InvalidRequestError",
@@ -678,7 +678,7 @@ describe("SessionService", () => {
     });
   });
 
-  it("interrupt und switchModel loesen auf 204 (ohne Payload)", async () => {
+  it("interrupt and switchModel resolve on 204 (no payload)", async () => {
     const { api, session } = makeApi();
     session.interrupt.mockResolvedValue({ error: undefined, response: { status: 204 } });
     session.switchModel.mockResolvedValue({ error: undefined, response: { status: 204 } });
@@ -692,7 +692,7 @@ describe("SessionService", () => {
     );
   });
 
-  describe("compact (direkter POST – der Server verlangt einen Body)", () => {
+  describe("compact (direct POST – the server requires a body)", () => {
     function mockFetch(status: number, body: unknown) {
       const fn = vi.fn(
         async (_url: string, _init?: RequestInit) =>
@@ -706,7 +706,7 @@ describe("SessionService", () => {
     }
     afterEach(() => vi.unstubAllGlobals());
 
-    it("sendet den leeren Objekt-Body mit Basic-Auth und loest auf", async () => {
+    it("sends the empty object body with Basic auth and resolves", async () => {
       const { api } = makeApi();
       const fn = mockFetch(200, { data: { id: "msg_1", sessionID: "s1", type: "compaction" } });
       const s = new SessionService(api, "http://127.0.0.1:4096", 5000, "pw");
@@ -720,17 +720,17 @@ describe("SessionService", () => {
       );
     });
 
-    it("klassifiziert Antwortfehler (z. B. 409 bei aktiver Session)", async () => {
-      mockFetch(409, { _tag: "ConflictError", message: "Session aktiv" });
+    it("classifies response errors (e.g. 409 for an active session)", async () => {
+      mockFetch(409, { _tag: "ConflictError", message: "Session active" });
       const s = new SessionService(makeApi().api, "http://127.0.0.1:4096", 5000, "pw");
       await expect(s.compact("s1")).rejects.toMatchObject({
         code: "conflict",
-        message: "Session aktiv"
+        message: "Session active"
       });
     });
   });
 
-  it("switchAgent loest auf 204 und sendet Session + Agent", async () => {
+  it("switchAgent resolves on 204 and sends session + agent", async () => {
     const { api, session } = makeApi();
     session.switchAgent.mockResolvedValue({ error: undefined, response: { status: 204 } });
     const s = svc(api);
@@ -741,45 +741,45 @@ describe("SessionService", () => {
     );
   });
 
-  it("replyPermission und answerQuestion nutzen die korrekten Payloads", async () => {
+  it("replyPermission and answerQuestion use the correct payloads", async () => {
     const { api, session } = makeApi();
     session.question.reply.mockResolvedValue({ error: undefined, response: { status: 204 } });
     const s = svc(api);
-    // Server 2.4.x: `decision` (live verifiziert), direkter POST statt SDK.
+    // Server 2.4.x: `decision` (live verified), direct POST instead of SDK.
     const fetchFn = mockFetch(200, {});
-    await s.replyPermission("s1", "p1", "always", "bitte");
+    await s.replyPermission("s1", "p1", "always", "please");
     expect(String(fetchFn.mock.calls[0]?.[0])).toBe(
       "http://127.0.0.1:4096/api/session/s1/permission/p1/reply"
     );
     expect(JSON.parse(String(fetchFn.mock.calls[0]?.[1]?.body))).toEqual({
       decision: "always",
-      message: "bitte"
+      message: "please"
     });
     expect(session.permission.reply).not.toHaveBeenCalled();
-    await s.answerQuestion("s1", "q1", [["Rot"], ["M", "L"]]);
+    await s.answerQuestion("s1", "q1", [["Red"], ["M", "L"]]);
     expect(session.question.reply).toHaveBeenCalledWith(
-      { sessionID: "s1", requestID: "q1", questionV2Reply: { answers: [["Rot"], ["M", "L"]] } },
+      { sessionID: "s1", requestID: "q1", questionV2Reply: { answers: [["Red"], ["M", "L"]] } },
       expect.objectContaining({ signal: expect.any(AbortSignal) })
     );
   });
 
-  it("Antwortfehler bei 204-Aufruf wird klassifiziert", async () => {
+  it("response errors on a 204 call are classified", async () => {
     const { api, session } = makeApi();
     session.interrupt.mockResolvedValue(
-      fail(409, { _tag: "ConflictError", message: "Session aktiv" })
+      fail(409, { _tag: "ConflictError", message: "Session active" })
     );
     await expect(svc(api).interrupt("s1")).rejects.toMatchObject({
       code: "conflict",
-      message: "Session aktiv"
+      message: "Session active"
     });
   });
 
-  it("listModels loest die Location-Envelope auf und filtert", async () => {
+  it("listModels unwraps the location envelope and filters", async () => {
     const { api, model: modelApi } = makeApi();
     modelApi.list.mockResolvedValue(
       ok({
         location: { directory: "/w" },
-        data: [model({}), model({ id: "alt", name: "Alt", status: "deprecated" })]
+        data: [model({}), model({ id: "alt", name: "Old", status: "deprecated" })]
       })
     );
     const s = svc(api);
@@ -800,34 +800,34 @@ describe("SessionService", () => {
     );
   });
 
-  it("listAgents loest die Location-Envelope auf und filtert", async () => {
+  it("listAgents unwraps the location envelope and filters", async () => {
     const { api, agent: agentApi } = makeApi();
     agentApi.list.mockResolvedValue(
       ok({
         location: { directory: "/w" },
         data: [
-          agent({ description: "Baut und ändert Code." }),
+          agent({ description: "Builds and changes code." }),
           agent({ id: "sub", mode: "subagent" }),
-          agent({ id: "versteckt", hidden: true })
+          agent({ id: "hidden", hidden: true })
         ]
       })
     );
     const s = svc(api);
     const out = await s.listAgents({ directory: "/w" });
-    expect(out).toEqual([{ id: "build", label: "build", description: "Baut und ändert Code." }]);
+    expect(out).toEqual([{ id: "build", label: "build", description: "Builds and changes code." }]);
     expect(agentApi.list).toHaveBeenCalledWith(
       { location: { directory: "/w" } },
       expect.objectContaining({ signal: expect.any(AbortSignal) })
     );
   });
 
-  it("listCommands loest die Location-Envelope auf (mit und ohne Location)", async () => {
+  it("listCommands unwraps the location envelope (with and without location)", async () => {
     const { api, command: commandApi } = makeApi();
     commandApi.list.mockResolvedValue(
       ok({
         location: { directory: "/w" },
         data: [
-          cmd({ name: "init", description: "Initialisiert das Projekt." }),
+          cmd({ name: "init", description: "Initializes the project." }),
           cmd({ name: "review" })
         ]
       })
@@ -835,7 +835,7 @@ describe("SessionService", () => {
     const s = svc(api);
     const out = await s.listCommands({ directory: "/w" });
     expect(out).toEqual([
-      { name: "init", description: "Initialisiert das Projekt." },
+      { name: "init", description: "Initializes the project." },
       { name: "review" }
     ]);
     expect(commandApi.list).toHaveBeenCalledWith(
@@ -852,18 +852,16 @@ describe("SessionService", () => {
     );
   });
 
-  it("listCommands klassifiziert Serverfehler", async () => {
+  it("listCommands classifies server errors", async () => {
     const { api, command: commandApi } = makeApi();
-    commandApi.list.mockResolvedValue(
-      fail(404, { _tag: "NotFoundError", message: "keine Location" })
-    );
+    commandApi.list.mockResolvedValue(fail(404, { _tag: "NotFoundError", message: "no location" }));
     await expect(svc(api).listCommands()).rejects.toMatchObject({
       code: "not-found",
       named: "NotFoundError"
     });
   });
 
-  describe("listPendingQuestions (Form-Endpunkt, Server 2.3.2)", () => {
+  describe("listPendingQuestions (form endpoint, server 2.3.2)", () => {
     function mockFetch(status: number, body: unknown, empty = false) {
       const fn = vi.fn(
         async (_url: string, _init?: RequestInit) =>
@@ -877,7 +875,7 @@ describe("SessionService", () => {
     }
     afterEach(() => vi.unstubAllGlobals());
 
-    it("konvertiert die Form-Liste in Karten und filtert nicht-Frage-Forms", async () => {
+    it("converts the form list into cards and filters non-question forms", async () => {
       const { api, session } = makeApi();
       const fn = mockFetch(200, {
         data: [
@@ -889,12 +887,12 @@ describe("SessionService", () => {
             fields: [
               {
                 key: "q0",
-                title: "Farbe",
-                description: "Welche?",
+                title: "Color",
+                description: "Which?",
                 type: "string",
                 options: [
-                  { value: "red", label: "Rot", description: "" },
-                  { value: "blue", label: "Blau", description: "" }
+                  { value: "red", label: "Red", description: "" },
+                  { value: "blue", label: "Blue", description: "" }
                 ],
                 custom: true
               }
@@ -917,11 +915,11 @@ describe("SessionService", () => {
           questions: [
             {
               key: "q0",
-              header: "Farbe",
-              question: "Welche?",
+              header: "Color",
+              question: "Which?",
               options: [
-                { label: "Rot", description: "", value: "red" },
-                { label: "Blau", description: "", value: "blue" }
+                { label: "Red", description: "", value: "red" },
+                { label: "Blue", description: "", value: "blue" }
               ],
               multiple: false,
               custom: true
@@ -938,7 +936,7 @@ describe("SessionService", () => {
       );
     });
 
-    it("liefert bei leerer Form-Liste die leere Liste (ohne Legacy-Fallback)", async () => {
+    it("returns the empty list for an empty form list (no legacy fallback)", async () => {
       const { api, session } = makeApi();
       mockFetch(200, { data: [] });
       const s = svc(api);
@@ -946,7 +944,7 @@ describe("SessionService", () => {
       expect(session.question.list).not.toHaveBeenCalled();
     });
 
-    it("faellt ohne Form-Endpunkt auf die Legacy-Liste zurueck", async () => {
+    it("falls back to the legacy list without the form endpoint", async () => {
       const { api, session } = makeApi();
       mockFetch(404, { _tag: "NotFound", message: "not found" });
       session.question.list.mockResolvedValue(
@@ -957,9 +955,9 @@ describe("SessionService", () => {
               sessionID: "s1",
               questions: [
                 {
-                  header: "Farbe",
-                  question: "Welche?",
-                  options: [{ label: "Rot", description: "" }]
+                  header: "Color",
+                  question: "Which?",
+                  options: [{ label: "Red", description: "" }]
                 }
               ]
             }
@@ -973,9 +971,9 @@ describe("SessionService", () => {
           sessionID: "s1",
           questions: [
             {
-              header: "Farbe",
-              question: "Welche?",
-              options: [{ label: "Rot", description: "" }],
+              header: "Color",
+              question: "Which?",
+              options: [{ label: "Red", description: "" }],
               multiple: false,
               custom: false
             }
@@ -988,11 +986,11 @@ describe("SessionService", () => {
       );
     });
 
-    it("klassifiziert Serverfehler beider Endpunkte", async () => {
+    it("classifies server errors of both endpoints", async () => {
       const { api, session } = makeApi();
       mockFetch(404, { _tag: "NotFound", message: "not found" });
       session.question.list.mockResolvedValue(
-        fail(404, { _tag: "SessionNotFoundError", message: "Session fehlt" })
+        fail(404, { _tag: "SessionNotFoundError", message: "Session missing" })
       );
       await expect(svc(api).listPendingQuestions("s1")).rejects.toMatchObject({
         code: "not-found",
@@ -1015,7 +1013,7 @@ describe("SessionService", () => {
     }
     afterEach(() => vi.unstubAllGlobals());
 
-    it("konvertiert die Envelope in Karten und uebergibt die Session-ID", async () => {
+    it("converts the envelope into cards and passes the session ID", async () => {
       const { api, session } = makeApi();
       mockFetch(200, { data: [] });
       session.permission.list.mockResolvedValue(
@@ -1032,7 +1030,7 @@ describe("SessionService", () => {
     });
   });
 
-  describe("answerForm (Frage-Form, Server 2.3.2)", () => {
+  describe("answerForm (question form, server 2.3.2)", () => {
     function mockFetch(status: number, body: unknown, empty = false) {
       const fn = vi.fn(
         async (_url: string, _init?: RequestInit) =>
@@ -1046,7 +1044,7 @@ describe("SessionService", () => {
     }
     afterEach(() => vi.unstubAllGlobals());
 
-    it("sendet die Feld-Map auf den Reply-Endpunkt (204)", async () => {
+    it("sends the field map to the reply endpoint (204)", async () => {
       const { api } = makeApi();
       const fn = mockFetch(204, null, true);
       const s = new SessionService(api, "http://127.0.0.1:4096", 5000, "pw");
@@ -1061,7 +1059,7 @@ describe("SessionService", () => {
       );
     });
 
-    it("klassifiziert Fehler des Reply-Endpunkts", async () => {
+    it("classifies errors of the reply endpoint", async () => {
       const { api } = makeApi();
       mockFetch(409, { _tag: "FormAlreadySettledError", message: "already answered" });
       await expect(svc(api).answerForm("s1", "frm_1", { q0: "x" })).rejects.toMatchObject({
@@ -1071,7 +1069,7 @@ describe("SessionService", () => {
     });
   });
 
-  describe("runCommand (direkter POST, flache Wire-Shape)", () => {
+  describe("runCommand (direct POST, flat wire shape)", () => {
     function mockFetch(status: number, body: unknown, empty = false) {
       const fn = vi.fn(
         async (_url: string, _init?: RequestInit) =>
@@ -1085,25 +1083,25 @@ describe("SessionService", () => {
     }
     afterEach(() => vi.unstubAllGlobals());
 
-    it("sendet { name, text } flach auf den Command-Endpunkt", async () => {
+    it("sends { name, text } flat to the command endpoint", async () => {
       const { api } = makeApi();
       const fn = mockFetch(200, { data: { id: "adm_1", sessionID: "s1" } });
       const s = new SessionService(api, "http://127.0.0.1:4096", 5000, "pw");
-      await s.runCommand("s1", "review", "fokus auf tests");
+      await s.runCommand("s1", "review", "focus on tests");
       expect(fn).toHaveBeenCalledTimes(1);
       const [url, init] = fn.mock.calls[0] as [string, RequestInit];
       expect(url).toBe("http://127.0.0.1:4096/api/session/s1/command");
       expect(init?.method).toBe("POST");
       expect(JSON.parse(String(init?.body))).toEqual({
         name: "review",
-        text: "fokus auf tests"
+        text: "focus on tests"
       });
       expect((init?.headers as Record<string, string>)?.Authorization).toBe(
         "Basic " + Buffer.from("opencode:pw", "utf8").toString("base64")
       );
     });
 
-    it("defaultet text auf leer (Server verlangt den Key)", async () => {
+    it("defaults text to empty (server requires the key)", async () => {
       const { api } = makeApi();
       const fn = mockFetch(200, { data: {} });
       const s = svc(api);
@@ -1112,7 +1110,7 @@ describe("SessionService", () => {
       expect(JSON.parse(String(init?.body))).toEqual({ name: "init", text: "" });
     });
 
-    it("klassifiziert einen unbekannten Befehl (404) als not-found", async () => {
+    it("classifies an unknown command (404) as not-found", async () => {
       const { api } = makeApi();
       mockFetch(404, {
         _tag: "CommandNotFoundError",
@@ -1126,7 +1124,7 @@ describe("SessionService", () => {
     });
   });
 
-  it("Zeitueberschreitung wird als unreachable klassifiziert", async () => {
+  it("timeout is classified as unreachable", async () => {
     const { api, session } = makeApi();
     session.get.mockImplementation(
       (_params: unknown, options: { signal: AbortSignal }) =>

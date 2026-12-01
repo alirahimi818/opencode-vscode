@@ -28,22 +28,22 @@ function makeFakeChild(): FakeChild {
 }
 
 describe("parseGeneratedPassword", () => {
-  it("liest das generierte Passwort aus der Server-Zeile", () => {
+  it("reads the generated password from the server line", () => {
     expect(
       parseGeneratedPassword("server password 9xR00E18BD3zmfMm5kxlAgxXEICrAo5dZFrOeD_MQnk")
     ).toBe("9xR00E18BD3zmfMm5kxlAgxXEICrAo5dZFrOeD_MQnk");
   });
 
-  it("toleriert umgebende Leerzeichen", () => {
+  it("tolerates surrounding whitespace", () => {
     expect(parseGeneratedPassword("  server password abc123  ")).toBe("abc123");
   });
 
-  it("toleriert ANSI-Farbcodes in der Zeile", () => {
+  it("tolerates ANSI color codes in the line", () => {
     expect(parseGeneratedPassword("\u001b[1mserver password \u001b[0mabc123")).toBe("abc123");
     expect(parseGeneratedPassword("\u001b[32mserver password abc123\u001b[0m")).toBe("abc123");
   });
 
-  it("ignoriert andere Server-Zeilen", () => {
+  it("ignores other server lines", () => {
     expect(parseGeneratedPassword("server listening on http://127.0.0.1:4096")).toBeUndefined();
     expect(parseGeneratedPassword("info: server password configured")).toBeUndefined();
     expect(parseGeneratedPassword("server password")).toBeUndefined();
@@ -53,25 +53,25 @@ describe("parseGeneratedPassword", () => {
 });
 
 describe("parseServerTarget", () => {
-  it("liest Host und Port aus der Base-URL", () => {
+  it("reads host and port from the base URL", () => {
     expect(parseServerTarget("http://127.0.0.1:4096")).toEqual({ host: "127.0.0.1", port: 4096 });
   });
 
-  it("verwendet Port 4096 ohne expliziten Port", () => {
+  it("uses port 4096 without an explicit port", () => {
     expect(parseServerTarget("http://localhost")).toEqual({ host: "localhost", port: 4096 });
   });
 
-  it("entfernt IPv6-Klammern", () => {
+  it("strips IPv6 brackets", () => {
     expect(parseServerTarget("http://[::1]:8080")).toEqual({ host: "::1", port: 8080 });
   });
 
-  it("liefert null fuer ungueltige URLs und Ports", () => {
+  it("returns null for invalid URLs and ports", () => {
     expect(parseServerTarget("keine-url")).toBeNull();
     expect(parseServerTarget("http://127.0.0.1:99999")).toBeNull();
     expect(parseServerTarget("http://127.0.0.1:abc")).toBeNull();
   });
 
-  it("erkennt nur lokale Hosts", () => {
+  it("recognizes only local hosts", () => {
     expect(LOCAL_HOSTS.has("127.0.0.1")).toBe(true);
     expect(LOCAL_HOSTS.has("localhost")).toBe(true);
     expect(LOCAL_HOSTS.has("::1")).toBe(true);
@@ -84,7 +84,7 @@ describe("ServerProcess", () => {
     vi.useRealTimers();
   });
 
-  it("startet mit korrekten Argumenten und Passwort-Umgebungsvariable", () => {
+  it("starts with correct arguments and password env variable", () => {
     const fake = makeFakeChild();
     const calls: Array<{ cmd: string; args: string[]; env: Record<string, string | undefined> }> =
       [];
@@ -106,9 +106,9 @@ describe("ServerProcess", () => {
     expect(proc.isRunning()).toBe(true);
   });
 
-  it("setzt ohne Passwort keine OPENCODE_SERVER_PASSWORD", () => {
-    // Umgebungsunabhängig: die Variable darf nicht aus der Umgebung
-    // des Testlaufs in die spawn-Umgebung durchrutschen.
+  it("does not set OPENCODE_SERVER_PASSWORD without a password", () => {
+    // Environment-independent: the variable must not leak from the test
+    // run's environment into the spawn environment.
     const saved = process.env.OPENCODE_SERVER_PASSWORD;
     delete process.env.OPENCODE_SERVER_PASSWORD;
     try {
@@ -129,7 +129,7 @@ describe("ServerProcess", () => {
     }
   });
 
-  it("lehnt einen zweiten parallelen Start ab", () => {
+  it("rejects a second parallel start", () => {
     const fake = makeFakeChild();
     const proc = new ServerProcess();
     proc.start({ port: 4096, spawn: () => fake.child });
@@ -139,7 +139,7 @@ describe("ServerProcess", () => {
     });
   });
 
-  it("meldet spawn-error, wenn das Kommando fehlt", () => {
+  it("reports spawn-error when the command is missing", () => {
     const proc = new ServerProcess();
     const res = proc.start({
       port: 4096,
@@ -151,7 +151,7 @@ describe("ServerProcess", () => {
     expect(proc.isRunning()).toBe(false);
   });
 
-  it("endet bei 'exit' und ruft onExit mit Code auf", () => {
+  it("ends on 'exit' and calls onExit with the code", () => {
     const fake = makeFakeChild();
     const exits: Array<[number | null, string | null]> = [];
     const proc = new ServerProcess();
@@ -159,12 +159,12 @@ describe("ServerProcess", () => {
     fake.child.emit("exit", 3, "SIGTERM");
     expect(proc.isRunning()).toBe(false);
     expect(exits).toEqual([[3, "SIGTERM"]]);
-    // Nach dem Exit ist ein Neustart wieder moeglich.
+    // After exit a restart is possible again.
     const fake2 = makeFakeChild();
     expect(proc.start({ port: 4096, spawn: () => fake2.child })).toEqual({ started: true });
   });
 
-  it("ruft bei 'error' (z. B. fehlendes Binary) onError statt onExit auf", () => {
+  it("calls onError instead of onExit on 'error' (e.g. missing binary)", () => {
     const fake = makeFakeChild();
     const exits: Array<[number | null, string | null]> = [];
     const errors: string[] = [];
@@ -184,7 +184,7 @@ describe("ServerProcess", () => {
     expect(outputs.some((l) => l.includes("ENOENT"))).toBe(true);
   });
 
-  it("verwendet das konfigurierte serverCommand", () => {
+  it("uses the configured serverCommand", () => {
     const fake = makeFakeChild();
     const cmds: string[] = [];
     const proc = new ServerProcess();
@@ -199,18 +199,18 @@ describe("ServerProcess", () => {
     expect(cmds).toEqual(["/home/ali/.opencode/bin/opencode"]);
   });
 
-  it("leitet stdout/stderr-Zeilen an onOutput weiter", () => {
+  it("forwards stdout/stderr lines to onOutput", () => {
     const fake = makeFakeChild();
     const outputs: string[] = [];
     const proc = new ServerProcess();
     proc.start({ port: 4096, spawn: () => fake.child, onOutput: (l) => outputs.push(l) });
-    fake.stdout.emit("data", Buffer.from("erste Zeile\r\nzweite Zeile\n\n"));
-    expect(outputs).toEqual(["erste Zeile", "zweite Zeile"]);
-    fake.stderr.emit("data", Buffer.from("warnung\n"));
-    expect(outputs).toContain("warnung");
+    fake.stdout.emit("data", Buffer.from("first line\r\nsecond line\n\n"));
+    expect(outputs).toEqual(["first line", "second line"]);
+    fake.stderr.emit("data", Buffer.from("warning\n"));
+    expect(outputs).toContain("warning");
   });
 
-  it("stop() sendet SIGTERM und SIGKILL als Faehlfalle", () => {
+  it("stop() sends SIGTERM and SIGKILL as a fallback", () => {
     vi.useFakeTimers();
     const fake = makeFakeChild();
     const proc = new ServerProcess();
@@ -223,24 +223,24 @@ describe("ServerProcess", () => {
     expect(fake.kill).toHaveBeenCalledTimes(2);
   });
 
-  it("stop() nach Beendigung ruft kill nicht erneut auf", () => {
+  it("stop() after exit does not call kill again", () => {
     vi.useFakeTimers();
     const fake = makeFakeChild();
     const proc = new ServerProcess();
     proc.start({ port: 4096, spawn: () => fake.child });
     proc.stop();
     fake.child.emit("exit", 0, null);
-    vi.advanceTimersByTime(5000); // faelliger SIGKILL-Timeout darf nicht greifen
+    vi.advanceTimersByTime(5000); // pending SIGKILL timeout must not fire
     expect(fake.kill).toHaveBeenCalledTimes(1);
   });
 
-  it("stop() ohne laufenden Server ist eine No-Op", () => {
+  it("stop() without a running server is a no-op", () => {
     const proc = new ServerProcess();
     expect(() => proc.stop()).not.toThrow();
     expect(proc.isRunning()).toBe(false);
   });
 
-  it("dispose() beendet den Prozess", () => {
+  it("dispose() stops the process", () => {
     const fake = makeFakeChild();
     const proc = new ServerProcess();
     proc.start({ port: 4096, spawn: () => fake.child });
@@ -251,19 +251,19 @@ describe("ServerProcess", () => {
 });
 
 describe("isInsecureRemoteUrl", () => {
-  it("lokale Hosts sind auch per http sicher", () => {
+  it("local hosts are safe even over http", () => {
     expect(isInsecureRemoteUrl("http://127.0.0.1:4096")).toBe(false);
     expect(isInsecureRemoteUrl("http://localhost:4096")).toBe(false);
     expect(isInsecureRemoteUrl("http://[::1]:4096")).toBe(false);
   });
 
-  it("entfernte Hosts per http sind unsicher, per https nicht", () => {
+  it("remote hosts are insecure over http, not over https", () => {
     expect(isInsecureRemoteUrl("http://192.168.1.5:4096")).toBe(true);
     expect(isInsecureRemoteUrl("http://devbox.example:4096")).toBe(true);
     expect(isInsecureRemoteUrl("https://devbox.example")).toBe(false);
   });
 
-  it("ungueltige URLs gelten nicht als unsicher", () => {
-    expect(isInsecureRemoteUrl("kein url")).toBe(false);
+  it("invalid URLs do not count as insecure", () => {
+    expect(isInsecureRemoteUrl("not a url")).toBe(false);
   });
 });

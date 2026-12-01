@@ -1,9 +1,9 @@
 /**
- * Enge Chat-Events, abgeleitet aus dem SDK-V2Event-Stream.
- * Chat-State (chatState.ts) und die Extension arbeiten auf diesen Events;
- * SDK-Typen werden nur typstatisch (type-only) referenziert.
- * `toChatEvent` liefert null fuer Events, die der Chat nicht benoetigt
- * oder die eine ungueltige Form haben (Netzwerkdaten sind nicht vertrauenswuerdig).
+ * Narrow chat events derived from the SDK V2Event stream.
+ * Chat state (chatState.ts) and the extension work on these events; SDK
+ * types are referenced type-only.
+ * `toChatEvent` returns null for events the chat does not need or that have
+ * an invalid shape (network data is untrusted).
  */
 import type { LlmToolContent, V2Event } from "@opencode-ai/sdk/v2/types";
 import { childSessionOf, fileDiffsOf } from "./agentParts";
@@ -41,13 +41,13 @@ export interface SessionMetaEvent {
 
 export type ChatEvent =
   | { kind: "sessionMeta"; meta: SessionMetaEvent }
-  /** Der Session-Agent (= Mode) wurde gewechselt (TUI, CLI oder Extension). */
+  /** The session agent (= mode) was switched (TUI, CLI or extension). */
   | { kind: "agentSwitched"; sessionID: string; agent: string }
   /**
-   * Server-Katalog geändert (Agenten, Modelle oder Slash-Befehle). Die
-   * Events `agent.updated`/`model.updated`/`command.updated` (Server 2.3.x)
-   * tragen nur das Location und ein leeres `data` – sie sind ein
-   * "neu laden"-Signal, nicht die neue Liste selbst.
+   * Server catalog changed (agents, models or slash commands). The events
+   * `agent.updated`/`model.updated`/`command.updated` (server 2.3.x) carry
+   * only the location and an empty `data` – they are a "reload" signal, not
+   * the new list itself.
    */
   | { kind: "catalogChanged"; what: "agents" | "models" | "commands" | "skills" }
   | { kind: "busyStatus"; sessionID: string; status: ChatBusyStatus }
@@ -169,9 +169,9 @@ export type ChatEvent =
       callID: string;
       summary: string;
       outputPaths?: string[];
-      /** Kind-Session eines Subagent-Aufrufs (structured/metadata/Text). */
+      /** Child session of a subagent call (structured/metadata/text). */
       childSessionID?: string;
-      /** Geänderte Dateien (edit/patch, `metadata.files`). */
+      /** Changed files (edit/patch, `metadata.files`). */
       fileDiffs?: ToolFileDiff[];
       timestamp: number;
     }
@@ -210,12 +210,12 @@ export type ChatEvent =
   | { kind: "questionResolved"; sessionID: string; requestID: string }
   | { kind: "compactionEnded"; sessionID: string; timestamp: number }
   /**
-   * Hintergrund-Aufgabe geändert (Event `experimental.job.updated`, live
-   * verifiziert 2.4.3): Subagenten (Job-ID = Kind-Session) und Shell-Jobs.
+   * Background job changed (event `experimental.job.updated`, live verified
+   * 2.4.3): subagents (job ID = child session) and shell jobs.
    */
   | { kind: "jobUpdated"; job: JobView };
 
-/** Job-Status eines Subagenten (Server: running | completed | error | cancelled). */
+/** Job status of a subagent (server: running | completed | error | cancelled). */
 export type SubagentJobStatus = SubagentStatus;
 
 function isRecord(x: unknown): x is Record<string, unknown> {
@@ -248,7 +248,7 @@ function fileLabel(c: Record<string, unknown>): string {
   return "?";
 }
 
-/** Fugt Tool-Content zu einer lesbaren Zusammenfassung zusammen (Text + Datei-Labels). */
+/** Joins tool content into a readable summary (text + file labels). */
 export function contentText(
   content: LlmToolContent[] | undefined,
   maxLen = 2000,
@@ -287,12 +287,12 @@ function fallbackErrorMessage(name: string, locale: Locale = "de"): string {
 }
 
 function toSessionMetaEvent(ev: V2Event, deleted: boolean): SessionMetaEvent | null {
-  // ev.data ist je Event-Union unterschiedlich breit; defensiv via unknown.
+  // ev.data differs in width per event union member; go via unknown defensively.
   const d = ev.data as unknown;
   if (!isRecord(d) || !isStr(d.sessionID)) return null;
-  // Zwei Wire-Formate: Legacy {sessionID, info:{...}} und die neue
-  // "durable"-Familie mit flachen Feldern ({sessionID, title?, model?, ...})
-  // bzw. nur {sessionID} bei session.deleted.
+  // Two wire formats: legacy {sessionID, info:{...}} and the new "durable"
+  // family with flat fields ({sessionID, title?, model?, ...}), or just
+  // {sessionID} for session.deleted.
   const src = isRecord(d.info) ? d.info : d;
   const time = isRecord(src.time) ? src.time : undefined;
   return {
@@ -314,25 +314,24 @@ function toQuestionInfo(q: unknown, locale: Locale = "de"): QuestionInfo | null 
     : [];
   let header = isStr(q.header) ? q.header : "";
   const question = isStr(q.question) ? q.question : "";
-  // Ohne Text ist die Frage leer, aber sie existiert: statt Silent-Drop
-  // ein Platzhalter-Header, damit die Karte sichtbar und beantwortbar bleibt.
+  // Without text the question is empty but still exists: instead of a silent
+  // drop, use a placeholder header so the card stays visible and answerable.
   if (header === "" && question === "") header = t(locale, "questionDefaultHeader");
   return {
     header,
     question,
     options,
     multiple: q.multiple === true,
-    // Ohne Optionen ist die Freitext-Eingabe der einzige Antwortweg.
+    // Without options, free text is the only way to answer.
     custom: q.custom === true || options.length === 0
   };
 }
 
 /**
- * Liefert eine `questions`-Payload als Liste mit garantiert mindestens
- * einer Frage: leere oder nur ungültige Einträge werden zu einer
- * beantwortbaren Platzhalter-Frage (stets Freitext) ersetzt. So kann
- * `question.v2.asked` nie unsichtbar verschwinden – das hatte Sessions
- * hängen lassen, die auf eine nicht darstellbare Antwort warteten.
+ * Returns a `questions` payload as a list with at least one question: empty
+ * or only invalid entries are replaced by an answerable placeholder question
+ * (always free text). So `question.v2.asked` can never vanish invisibly –
+ * that used to hang sessions waiting for an answer that could not be shown.
  */
 export function toQuestionInfos(raw: unknown, locale: Locale = "de"): QuestionInfo[] {
   const list = Array.isArray(raw)
@@ -351,9 +350,9 @@ export function toQuestionInfos(raw: unknown, locale: Locale = "de"): QuestionIn
 }
 
 /**
- * Form-Feld (Frage-Form des Servers 2.3.2) in eine Frage: `title` wird
- * Header, `description` Fragetext; der Option-`value` ist der Wire-Wert
- * der Antwort (fällt auf das Label zurück).
+ * Form field (question form of server 2.3.2) to a question: `title` becomes
+ * the header, `description` the question text; the option `value` is the
+ * answer's wire value (falls back to the label).
  */
 export function toFormFieldInfo(f: unknown, locale: Locale = "de"): QuestionInfo | null {
   if (!isRecord(f)) return null;
@@ -383,7 +382,7 @@ export function toFormFieldInfo(f: unknown, locale: Locale = "de"): QuestionInfo
   };
 }
 
-/** Wie `toQuestionInfos`, aber für Form-Felder (inkl. Platzhalter). */
+/** Like `toQuestionInfos`, but for form fields (incl. placeholder). */
 export function toFormFieldInfos(raw: unknown, locale: Locale = "de"): QuestionInfo[] {
   const list = Array.isArray(raw)
     ? raw.map((f) => toFormFieldInfo(f, locale)).filter((q): q is QuestionInfo => q !== null)
@@ -401,9 +400,9 @@ export function toFormFieldInfos(raw: unknown, locale: Locale = "de"): QuestionI
 }
 
 /**
- * Zerlegt das `error`-Feld der Server-Events. Die Server-Generation 2.x nutzt
- * Strukturierte-Fehler `{type, message, retryAfterMs?}`; ältere Events senden
- * `{name, data: {message, isRetryable?}}`. Beides wird erkannt.
+ * Parses the `error` field of server events. Server generation 2.x uses
+ * structured errors `{type, message, retryAfterMs?}`; older events send
+ * `{name, data: {message, isRetryable?}}`. Both are recognized.
  */
 function parseServerError(
   err: unknown,
@@ -426,12 +425,12 @@ function parseServerError(
   return { name, message, retryable };
 }
 
-/** Part-Identitaet aus der Server-Nummer `ordinal`; null, wenn das Feld fehlt. */
+/** Part identity from the server's `ordinal`; null if the field is missing. */
 function ordinalPartID(kind: "text" | "reasoning", d: Record<string, unknown>): string | null {
   return isNum(d.ordinal) ? `${kind}-${d.ordinal}` : null;
 }
 
-/** Datei-Pfade aus Tool-Content (file-Teile mit uri oder name). */
+/** File paths from tool content (file parts with uri or name). */
 function outputPathsOf(content: unknown): string[] | undefined {
   if (!Array.isArray(content)) return undefined;
   const out = content
@@ -443,7 +442,7 @@ function outputPathsOf(content: unknown): string[] | undefined {
 
 function filesOf(payload: Record<string, unknown> | undefined): MessageFile[] | undefined {
   if (!payload || !Array.isArray(payload.files)) return undefined;
-  // Beide Formen moeglich: {uri} (Input-Echo) und {data, mime} (gespeichert).
+  // Both forms possible: {uri} (input echo) and {data, mime} (stored).
   const files = payload.files.filter(
     (f): f is Record<string, unknown> => isRecord(f) && (isStr(f.uri) || isStr(f.data))
   );
@@ -451,30 +450,29 @@ function filesOf(payload: Record<string, unknown> | undefined): MessageFile[] | 
 }
 
 /**
- * Konvertiert ein SDK-V2Event in ein enges ChatEvent; null, wenn es nicht
- * relevant ist.
+ * Converts an SDK V2Event into a narrow ChatEvent; null if irrelevant.
  *
- * Der laufende Server (opencode 2.3.x) emittiert die Event-Familie
+ * The running server (opencode 2.3.x) emits the event family
  * `session.inbox.*`, `session.execution.*`, `session.step.*`, `session.text.*`
- * (mit `ordinal`), `session.reasoning.*`, `session.tool.*`, `session.shell.*`,
- * `session.renamed` und `permission.asked/replied/rejected` - die Namen, wie sie
- * hier primary behandelt werden. Die `session.next.*`-Familie aus dem SDK bleibt
- * als Fallback fuer andere Server-Versionen (z. B. `session.next.agent.switched`).
+ * (with `ordinal`), `session.reasoning.*`, `session.tool.*`, `session.shell.*`,
+ * `session.renamed` and `permission.asked/replied/rejected` – these names are
+ * handled primarily here. The SDK's `session.next.*` family remains as a
+ * fallback for other server versions (e.g. `session.next.agent.switched`).
  */
 export function toChatEvent(ev: V2Event, locale: Locale = "de"): ChatEvent | null {
   if (!ev || typeof ev !== "object" || typeof ev.type !== "string") return null;
   const rec = ev as Record<string, unknown>;
   const created = isNum(rec.created) ? rec.created : 0;
   const raw = isRecord(rec.data) ? rec.data : null;
-  // Server 2.3.2 nennt die Aufruf-ID der session.tool.*-Events `id` statt
-  // `callID` (live verifiziert) – ohne Angleichung fielen alle Tool-Events
-  // durch und Tool-Zeilen erschienen erst nach dem Historie-Laden.
+  // Server 2.3.2 names the call ID of session.tool.* events `id` instead of
+  // `callID` (live verified) – without normalizing, all tool events were
+  // dropped and tool rows only appeared after loading history.
   const data =
     raw !== null && /^session\.(next\.)?tool\./.test(String(rec.type)) && !isStr(raw.callID)
       ? { ...raw, callID: raw.id }
       : raw;
-  // Als string switchen: der Server emittiert Event-Namen, die im SDK-Typ
-  // noch nicht existieren (session.inbox.*, session.step.*, ...).
+  // Switch on string: the server emits event names not yet in the SDK type
+  // (session.inbox.*, session.step.*, ...).
   const type: string = ev.type;
   switch (type) {
     case "session.created":
@@ -509,10 +507,9 @@ export function toChatEvent(ev: V2Event, locale: Locale = "de"): ChatEvent | nul
     case "model.updated":
     case "skill.updated":
     case "command.updated": {
-      // Katalog-Änderung ohne Liste in der Payload: der Workspace-Katalog
-      // kann auch erst NACH dem Connect vollständig registriert sein
-      // (beobachtet am Live-Server), daher ist das Event das verlässliche
-      // Signal für einen Re-Fetch.
+      // Catalog change without a list in the payload: the workspace catalog
+      // may only be fully registered AFTER connecting (observed on the live
+      // server), so the event is the reliable signal for a re-fetch.
       if (type === "agent.updated") return { kind: "catalogChanged", what: "agents" };
       if (type === "model.updated") return { kind: "catalogChanged", what: "models" };
       if (type === "skill.updated") return { kind: "catalogChanged", what: "skills" };
@@ -549,9 +546,9 @@ export function toChatEvent(ev: V2Event, locale: Locale = "de"): ChatEvent | nul
       return data && isStr(data.sessionID) ? { kind: "idle", sessionID: data.sessionID } : null;
     }
     case "session.next.compaction.ended": {
-      // Die Kompaktierung schreibt die Historie asynchron um; das Ende-Event
-      // ist das verlässliche Signal, den Chat neu zu laden und die
-      // Nutzungsanzeige (Kontext + Kosten) darauf zu aktualisieren.
+      // Compaction rewrites history asynchronously; the end event is the
+      // reliable signal to reload the chat and update the usage display
+      // (context + cost).
       if (!data || !isStr(data.sessionID)) return null;
       return {
         kind: "compactionEnded",
@@ -578,8 +575,8 @@ export function toChatEvent(ev: V2Event, locale: Locale = "de"): ChatEvent | nul
       };
     }
     case "session.inbox.enqueued": {
-      // Echo der Nutzernachricht: item.type === "user", payload = PromptInput.
-      // item.type === "synthetic": z. B. Subagent-Ergebnis (live verifiziert,
+      // Echo of the user message: item.type === "user", payload = PromptInput.
+      // item.type === "synthetic": e.g. subagent result (live verified,
       // payload { text, description, metadata { source: "subagent", … } }).
       if (!data || !isStr(data.sessionID) || !isStr(data.inboxID)) return null;
       const item = data.item;
@@ -752,7 +749,7 @@ export function toChatEvent(ev: V2Event, locale: Locale = "de"): ChatEvent | nul
     }
     case "session.revert.staged":
     case "session.next.revert.staged": {
-      // Roh weitergeben: der Controller braucht auch die Patches (Diff-Anzeige).
+      // Pass through raw: the controller also needs the patches (diff view).
       if (!data || !isStr(data.sessionID) || !isRecord(data.revert)) return null;
       return { kind: "revertStaged", sessionID: data.sessionID, revert: data.revert };
     }
@@ -768,7 +765,7 @@ export function toChatEvent(ev: V2Event, locale: Locale = "de"): ChatEvent | nul
         : null;
     case "session.synthetic":
     case "session.next.synthetic": {
-      // Synthetische Nachricht (z. B. Subagent-Ergebnis, metadata.source).
+      // Synthetic message (e.g. subagent result, metadata.source).
       if (!data || !isStr(data.sessionID) || !isStr(data.text)) return null;
       const messageID = isStr(data.messageID) ? data.messageID : isStr(rec.id) ? rec.id : "";
       if (messageID.length === 0) return null;
@@ -924,7 +921,7 @@ export function toChatEvent(ev: V2Event, locale: Locale = "de"): ChatEvent | nul
     }
     case "session.shell.started":
     case "session.next.shell.started": {
-      // 2.3.x verschachtelt die Shell-Infos: {shell: {id, command, ...}}.
+      // 2.3.x nests the shell info: {shell: {id, command, ...}}.
       const shell = isRecord(data?.shell) ? data.shell : undefined;
       if (!data || !isStr(data.sessionID)) return null;
       const callID = shell !== undefined ? shell.id : data.callID;
@@ -1017,9 +1014,9 @@ export function toChatEvent(ev: V2Event, locale: Locale = "de"): ChatEvent | nul
       };
     }
     case "form.created": {
-      // Server 2.3.2: question-Tool-Calls erscheinen als Form statt als
-      // question.v2.asked; nur Frage-Forms (metadata.kind === "question")
-      // werden zu Karten, andere Form-Arten bleiben hier unsichtbar.
+      // Server 2.3.2: question tool calls appear as a form instead of
+      // question.v2.asked; only question forms (metadata.kind === "question")
+      // become cards, other form kinds stay invisible here.
       const form = data && isRecord(data.form) ? data.form : null;
       if (!form || !isStr(form.id) || !isStr(form.sessionID)) return null;
       const metadata = isRecord(form.metadata) ? form.metadata : null;
@@ -1033,8 +1030,8 @@ export function toChatEvent(ev: V2Event, locale: Locale = "de"): ChatEvent | nul
     }
     case "form.replied":
     case "form.cancelled": {
-      // Die Payload kennt kein Kind (Filter auf Frage-Forms unmöglich);
-      // das Auflösen einer unbekannten ID ist im State ein No-op.
+      // The payload has no kind (filtering for question forms impossible);
+      // resolving an unknown ID is a no-op in the state.
       return data && isStr(data.id) && isStr(data.sessionID)
         ? { kind: "questionResolved", sessionID: data.sessionID, requestID: data.id }
         : null;
@@ -1060,8 +1057,8 @@ export function toChatEvent(ev: V2Event, locale: Locale = "de"): ChatEvent | nul
 }
 
 /**
- * `Job.Info` (Jobs-API / `experimental.job.updated`) → JobView; Server-Status
- * `error` heißt hier `failed`. null = unbrauchbar.
+ * `Job.Info` (jobs API / `experimental.job.updated`) → JobView; server status
+ * `error` is called `failed` here. null = unusable.
  */
 export function toJobView(info: unknown): JobView | null {
   if (!isRecord(info) || !isStr(info.id) || !isStr(info.kind) || !isStr(info.sessionID)) {

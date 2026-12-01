@@ -1,17 +1,17 @@
 /**
- * Integrationstests gegen einen Mock-OpenCode-Server (echter HTTP-Stack,
- * echter SDK-Client aus buildClient, echte SSE-Verbindung).
+ * Integration tests against a mock OpenCode server (real HTTP stack,
+ * real SDK client from buildClient, real SSE connection).
  *
- * Abgedeckt:
- * - Auth (Basic, User "opencode"), Fehlerklassifikation (auth/unreachable/
+ * Covered:
+ * - auth (Basic, user "opencode"), error classification (auth/unreachable/
  *   not-found/server-version/timeout)
- * - Session-Lebenszyklus: create/list/get/messages/prompt/active/interrupt/
- *   switchModel/switchAgent/permission+question-Reply, Envelope-Auflösung
- * - EventStreamService über client.v2.event.subscribe: Turn-Events in
- *   Reihenfolge, SDK-internes Retry mit Last-Event-ID bei abruptem Abbruch,
- *   externes Reconnect bei sauberem Stream-Ende, 401 am SSE-Endpunkt
- * - Server 2.4.3: Session-Diff (`from` = erste Nachricht), Jobs-API
- *   (nur laufende Jobs, Abbruch + `experimental.job.updated`), `outcome`
+ * - session lifecycle: create/list/get/messages/prompt/active/interrupt/
+ *   switchModel/switchAgent/permission+question reply, envelope resolution
+ * - EventStreamService via client.v2.event.subscribe: turn events in
+ *   order, SDK-internal retry with Last-Event-ID on abrupt drop,
+ *   external reconnect on clean stream end, 401 on the SSE endpoint
+ * - server 2.4.3: session diff (`from` = first message), jobs API
+ *   (running jobs only, cancel + `experimental.job.updated`), `outcome`
  */
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -54,7 +54,7 @@ function agentFixture(over: Partial<AgentV2Info> = {}): AgentV2Info {
   return {
     id: "build",
     request: { headers: {}, body: {} },
-    description: "Baut und ändert Code.",
+    description: "Builds and modifies code.",
     mode: "primary",
     hidden: false,
     permissions: [],
@@ -69,7 +69,7 @@ function sessionFixture(id: string, over: Partial<SessionV2Info> = {}): SessionV
     cost: 0,
     tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
     time: { created: 1000, updated: 1000 },
-    title: "Sitzung " + id,
+    title: "Session " + id,
     location: { directory: DIR },
     ...over
   };
@@ -80,9 +80,9 @@ function userMessage(id: string, text: string): SessionMessage {
 }
 
 /**
- * Wartet, bis der Stream „open“ meldet UND der Mock-Server die
- * SSE-Verbindung tatsächlich registriert hat. Ohne Letzteres sind die Tests
- * unter CPU-Last flaky (reproduziert: Events gingen an null Verbindungen).
+ * Waits until the stream reports "open" AND the mock server has actually
+ * registered the SSE connection. Without the latter the tests are flaky
+ * under CPU load (reproduced: events went to zero connections).
  */
 async function waitForSse(
   es: { state: string },
@@ -98,23 +98,23 @@ async function waitFor(cond: () => boolean, timeoutMs = 5000, stepMs = 10): Prom
     if (cond()) return;
     await new Promise((r) => setTimeout(r, stepMs));
   }
-  throw new Error(`waitFor: Bedingung nach ${timeoutMs} ms nicht erfuellt`);
+  throw new Error(`waitFor: condition not met after ${timeoutMs} ms`);
 }
 
 const MODELS: ModelV2Info[] = [
   modelFixture({ variants: [{ id: "fast", headers: {}, body: {} }] }),
-  modelFixture({ id: "old-model", name: "Altes Modell", status: "deprecated" }),
-  modelFixture({ id: "off-model", name: "Deaktiviert", enabled: false })
+  modelFixture({ id: "old-model", name: "Old model", status: "deprecated" }),
+  modelFixture({ id: "off-model", name: "Disabled", enabled: false })
 ];
 
 const AGENTS: AgentV2Info[] = [
   agentFixture(),
-  agentFixture({ id: "plan", description: "Erstellt einen Leseplan." }),
-  agentFixture({ id: "explorer", mode: "subagent", description: "Nur Subagent" }),
-  agentFixture({ id: "versteckt", hidden: true })
+  agentFixture({ id: "plan", description: "Creates a reading plan." }),
+  agentFixture({ id: "explorer", mode: "subagent", description: "Subagent only" }),
+  agentFixture({ id: "hidden", hidden: true })
 ];
 
-describe("SessionService gegen Mock-Server", () => {
+describe("SessionService against mock server", () => {
   let mock: MockOpencode;
 
   beforeEach(async () => {
@@ -129,7 +129,7 @@ describe("SessionService gegen Mock-Server", () => {
     await mock.stop();
   });
 
-  it("ping() liefert mit richtigem Passwort und sendet Basic-Auth", async () => {
+  it("ping() succeeds with the correct password and sends Basic auth", async () => {
     await new SessionService(
       buildClient({ baseUrl: mock.baseUrl, password: PW }).v2,
       mock.baseUrl,
@@ -142,12 +142,12 @@ describe("SessionService gegen Mock-Server", () => {
     expect(req?.auth).toEqual({ user: "opencode", pass: PW });
   });
 
-  it("falsches Passwort wird als 'auth' klassifiziert", async () => {
+  it("wrong password is classified as 'auth'", async () => {
     const bad = new SessionService(
-      buildClient({ baseUrl: mock.baseUrl, password: "falsch" }).v2,
+      buildClient({ baseUrl: mock.baseUrl, password: "wrong" }).v2,
       mock.baseUrl,
       5000,
-      "falsch"
+      "wrong"
     );
     const err = await bad.ping().then(
       () => undefined,
@@ -156,10 +156,10 @@ describe("SessionService gegen Mock-Server", () => {
     expect(err).toBeInstanceOf(ChatServerError);
     expect((err as ChatServerError).code).toBe("auth");
     expect((err as ChatServerError).status).toBe(401);
-    expect(mock.requests.at(-1)?.auth?.pass).toBe("falsch");
+    expect(mock.requests.at(-1)?.auth?.pass).toBe("wrong");
   });
 
-  it("nicht erreichbarer Server wird als 'unreachable' klassifiziert", async () => {
+  it("unreachable server is classified as 'unreachable'", async () => {
     const dead = new SessionService(
       buildClient({ baseUrl: "http://127.0.0.1:1", password: PW }).v2,
       "http://127.0.0.1:1",
@@ -174,7 +174,7 @@ describe("SessionService gegen Mock-Server", () => {
     expect((err as ChatServerError).code).toBe("unreachable");
   });
 
-  it("text/html-Antwort wird als 'server-version' klassifiziert", async () => {
+  it("text/html response is classified as 'server-version'", async () => {
     const s = createServer((_req, res) => {
       res.writeHead(200, { "Content-Type": "text/html" });
       res.end("<html>not found</html>");
@@ -194,7 +194,7 @@ describe("SessionService gegen Mock-Server", () => {
     }
   });
 
-  it("createSession() POSTet model+location und registriert die Session", async () => {
+  it("createSession() POSTs model+location and registers the session", async () => {
     const svc = new SessionService(
       buildClient({ baseUrl: mock.baseUrl, password: PW }).v2,
       mock.baseUrl,
@@ -218,7 +218,7 @@ describe("SessionService gegen Mock-Server", () => {
     expect(list.map((s) => s.id)).toContain(info.id);
   });
 
-  it("listSessions() sortiert neueste zuerst und filtert server-seitig", async () => {
+  it("listSessions() sorts newest first and filters server-side", async () => {
     const svc = new SessionService(
       buildClient({ baseUrl: mock.baseUrl, password: PW }).v2,
       mock.baseUrl,
@@ -226,10 +226,10 @@ describe("SessionService gegen Mock-Server", () => {
       PW
     );
     mock.addSession(
-      sessionFixture("ses_a", { time: { created: 1, updated: 100 }, title: "Alpha Projekt" })
+      sessionFixture("ses_a", { time: { created: 1, updated: 100 }, title: "Alpha Project" })
     );
     mock.addSession(
-      sessionFixture("ses_b", { time: { created: 2, updated: 300 }, title: "Beta Projekt" })
+      sessionFixture("ses_b", { time: { created: 2, updated: 300 }, title: "Beta Project" })
     );
     mock.addSession(
       sessionFixture("ses_c", { time: { created: 3, updated: 200 }, title: "Gamma" })
@@ -237,12 +237,12 @@ describe("SessionService gegen Mock-Server", () => {
     const list = await svc.listSessions();
     expect(list.map((s) => s.id)).toEqual(["ses_b", "ses_c", "ses_a"]);
     expect(mock.requests.at(-1)?.query.limit).toBe("200");
-    const filtered = await svc.listSessions("projekt");
+    const filtered = await svc.listSessions("project");
     expect(filtered.map((s) => s.id)).toEqual(["ses_b", "ses_a"]);
-    expect(mock.requests.at(-1)?.query.search).toBe("projekt");
+    expect(mock.requests.at(-1)?.query.search).toBe("project");
   });
 
-  it("listSessions() filtert per directory exakt auf den Projektordner", async () => {
+  it("listSessions() filters by directory exactly to the project folder", async () => {
     const svc = new SessionService(
       buildClient({ baseUrl: mock.baseUrl, password: PW }).v2,
       mock.baseUrl,
@@ -250,17 +250,17 @@ describe("SessionService gegen Mock-Server", () => {
       PW
     );
     mock.addSession(sessionFixture("ses_here"));
-    mock.addSession(sessionFixture("ses_other", { location: { directory: "/andere/proj" } }));
+    mock.addSession(sessionFixture("ses_other", { location: { directory: "/other/proj" } }));
     mock.addSession(sessionFixture("ses_sub", { location: { directory: DIR + "/src" } }));
     const mine = await svc.listSessions(undefined, DIR);
     expect(mine.map((s) => s.id)).toEqual(["ses_here"]);
-    // Das SDK serialisiert flach als ?directory=… (nicht location[directory]).
+    // The SDK serializes flat as ?directory=… (not location[directory]).
     expect(mock.requests.at(-1)?.query.directory).toBe(DIR);
     const all = await svc.listSessions();
     expect(all.map((s) => s.id).sort()).toEqual(["ses_here", "ses_other", "ses_sub"]);
   });
 
-  it("unbekannte Session wird als 'not-found' klassifiziert", async () => {
+  it("unknown session is classified as 'not-found'", async () => {
     const svc = new SessionService(
       buildClient({ baseUrl: mock.baseUrl, password: PW }).v2,
       mock.baseUrl,
@@ -276,7 +276,7 @@ describe("SessionService gegen Mock-Server", () => {
     expect((err as ChatServerError).status).toBe(404);
   });
 
-  it("sendPrompt() liefert admitted, Session wird aktiv, interrupt macht sie idle", async () => {
+  it("sendPrompt() returns admitted, session becomes active, interrupt makes it idle", async () => {
     const svc = new SessionService(
       buildClient({ baseUrl: mock.baseUrl, password: PW }).v2,
       mock.baseUrl,
@@ -284,11 +284,11 @@ describe("SessionService gegen Mock-Server", () => {
       PW
     );
     const created = await svc.createSession();
-    const admitted = await svc.sendPrompt(created.id, { text: "Hallo Welt" });
+    const admitted = await svc.sendPrompt(created.id, { text: "Hello world" });
     expect(admitted.sessionID).toBe(created.id);
     expect(admitted.id).toMatch(/^in_/);
     const post = mock.requests.find((r) => r.path === `/api/session/${created.id}/prompt`);
-    expect(post?.body).toMatchObject({ text: "Hallo Welt" });
+    expect(post?.body).toMatchObject({ text: "Hello world" });
     const active = await svc.activeSessions();
     expect(active.has(created.id)).toBe(true);
     await svc.interrupt(created.id);
@@ -297,11 +297,11 @@ describe("SessionService gegen Mock-Server", () => {
     const ev = mock.emitted.find((e) => e.type === "session.inbox.enqueued");
     expect(ev?.data).toMatchObject({
       sessionID: created.id,
-      item: { type: "user", payload: { text: "Hallo Welt" }, delivery: "queue" }
+      item: { type: "user", payload: { text: "Hello world" }, delivery: "queue" }
     });
   });
 
-  it("switchModel() aktualisiert das Session-Modell (204)", async () => {
+  it("switchModel() updates the session model (204)", async () => {
     const svc = new SessionService(
       buildClient({ baseUrl: mock.baseUrl, password: PW }).v2,
       mock.baseUrl,
@@ -316,7 +316,7 @@ describe("SessionService gegen Mock-Server", () => {
     expect(post?.body).toMatchObject({ model: { id: "other", providerID: "twos" } });
   });
 
-  it("replyPermission() sendet decision+message (Server 2.4.x, 204)", async () => {
+  it("replyPermission() sends decision+message (server 2.4.x, 204)", async () => {
     const svc = new SessionService(
       buildClient({ baseUrl: mock.baseUrl, password: PW }).v2,
       mock.baseUrl,
@@ -324,14 +324,14 @@ describe("SessionService gegen Mock-Server", () => {
       PW
     );
     const created = await svc.createSession();
-    await svc.replyPermission(created.id, "perm_1", "always", "Ja, bitte");
+    await svc.replyPermission(created.id, "perm_1", "always", "Yes, please");
     const posts = mock.requests.filter(
       (r) => r.path === `/api/session/${created.id}/permission/perm_1/reply`
     );
-    expect(posts.map((p) => p.body)).toEqual([{ decision: "always", message: "Ja, bitte" }]);
+    expect(posts.map((p) => p.body)).toEqual([{ decision: "always", message: "Yes, please" }]);
   });
 
-  it("replyPermission() fällt bei Server 2.3.x auf reply zurück", async () => {
+  it("replyPermission() falls back to reply on server 2.3.x", async () => {
     await mock.stop();
     mock = await startMockOpencode({ password: PW, directory: DIR, legacyPermissionReply: true });
     const svc = new SessionService(
@@ -348,7 +348,7 @@ describe("SessionService gegen Mock-Server", () => {
     expect(posts.map((p) => p.body)).toEqual([{ decision: "once" }, { reply: "once" }]);
   });
 
-  it("answerQuestion() sendet questionV2Reply (204)", async () => {
+  it("answerQuestion() sends questionV2Reply (204)", async () => {
     const svc = new SessionService(
       buildClient({ baseUrl: mock.baseUrl, password: PW }).v2,
       mock.baseUrl,
@@ -356,15 +356,15 @@ describe("SessionService gegen Mock-Server", () => {
       PW
     );
     const created = await svc.createSession();
-    await svc.answerQuestion(created.id, "q_1", [["Optimal"], ["A", "B"]]);
+    await svc.answerQuestion(created.id, "q_1", [["Best"], ["A", "B"]]);
     const post = mock.requests.find(
       (r) => r.path === `/api/session/${created.id}/question/q_1/reply`
     );
-    // Die SDK-Parameter `questionV2Reply` wird direkt als Request-Body gesendet.
-    expect(post?.body).toEqual({ answers: [["Optimal"], ["A", "B"]] });
+    // The SDK parameter `questionV2Reply` is sent directly as the request body.
+    expect(post?.body).toEqual({ answers: [["Best"], ["A", "B"]] });
   });
 
-  it("answerForm() sendet die Feld-Map auf den Form-Reply-Endpunkt (204)", async () => {
+  it("answerForm() sends the field map to the form reply endpoint (204)", async () => {
     const svc = new SessionService(
       buildClient({ baseUrl: mock.baseUrl, password: PW }).v2,
       mock.baseUrl,
@@ -372,15 +372,15 @@ describe("SessionService gegen Mock-Server", () => {
       PW
     );
     const created = await svc.createSession();
-    await svc.answerForm(created.id, "frm_1", { q0: "Rot", q1: ["A", "B"] });
+    await svc.answerForm(created.id, "frm_1", { q0: "Red", q1: ["A", "B"] });
     const post = mock.requests.find(
       (r) => r.path === `/api/session/${created.id}/form/frm_1/reply`
     );
     expect(post?.method).toBe("POST");
-    expect(post?.body).toEqual({ answer: { q0: "Rot", q1: ["A", "B"] } });
+    expect(post?.body).toEqual({ answer: { q0: "Red", q1: ["A", "B"] } });
   });
 
-  it("listPendingQuestions() liest den Form-Endpunkt und filtert nicht-Frage-Forms", async () => {
+  it("listPendingQuestions() reads the form endpoint and filters non-question forms", async () => {
     const svc = new SessionService(
       buildClient({ baseUrl: mock.baseUrl, password: PW }).v2,
       mock.baseUrl,
@@ -397,10 +397,10 @@ describe("SessionService gegen Mock-Server", () => {
         fields: [
           {
             key: "q0",
-            title: "Farbe",
-            description: "Welche?",
+            title: "Color",
+            description: "Which one?",
             type: "string",
-            options: [{ value: "red", label: "Rot", description: "" }],
+            options: [{ value: "red", label: "Red", description: "" }],
             custom: true
           }
         ]
@@ -421,9 +421,9 @@ describe("SessionService gegen Mock-Server", () => {
         questions: [
           {
             key: "q0",
-            header: "Farbe",
-            question: "Welche?",
-            options: [{ label: "Rot", description: "", value: "red" }],
+            header: "Color",
+            question: "Which one?",
+            options: [{ label: "Red", description: "", value: "red" }],
             multiple: false,
             custom: true
           }
@@ -432,7 +432,7 @@ describe("SessionService gegen Mock-Server", () => {
     ]);
   });
 
-  it("getMessages() liefert die gespeicherte Historie", async () => {
+  it("getMessages() returns the stored history", async () => {
     const svc = new SessionService(
       buildClient({ baseUrl: mock.baseUrl, password: PW }).v2,
       mock.baseUrl,
@@ -440,16 +440,16 @@ describe("SessionService gegen Mock-Server", () => {
       PW
     );
     mock.addSession(sessionFixture("ses_h"));
-    mock.setMessages("ses_h", [userMessage("m1", "Hallo"), userMessage("m2", "Und die Antwort?")]);
+    mock.setMessages("ses_h", [userMessage("m1", "Hello"), userMessage("m2", "And the answer?")]);
     const msgs = await svc.getMessages("ses_h");
     expect(msgs).toHaveLength(2);
     expect(msgs.map((m) => m.id)).toEqual(["m1", "m2"]);
-    // limit > 200 wird vom Server abgelehnt – die Anfrage muss limit 200 senden.
+    // limit > 200 is rejected by the server – the request must send limit 200.
     expect(mock.requests.at(-1)?.query.limit).toBe("200");
     expect(mock.requests.at(-1)?.query.order).toBe("asc");
   });
 
-  it("getMessages() paginiert 200er-Seiten über Cursor und liefert die komplette Historie", async () => {
+  it("getMessages() paginates pages of 200 via cursor and returns the complete history", async () => {
     const svc = new SessionService(
       buildClient({ baseUrl: mock.baseUrl, password: PW }).v2,
       mock.baseUrl,
@@ -457,14 +457,14 @@ describe("SessionService gegen Mock-Server", () => {
       PW
     );
     mock.addSession(sessionFixture("ses_big"));
-    const many = Array.from({ length: 250 }, (_, i) => userMessage(`m${i}`, `Nachricht ${i}`));
+    const many = Array.from({ length: 250 }, (_, i) => userMessage(`m${i}`, `Message ${i}`));
     mock.setMessages("ses_big", many);
     const msgs = await svc.getMessages("ses_big");
     expect(msgs).toHaveLength(250);
     expect(msgs.map((m) => m.id)).toEqual(many.map((m) => m.id));
     const reqs = mock.requests.filter((r) => r.path === "/api/session/ses_big/message");
     expect(reqs).toHaveLength(2);
-    // Erste Seite: order asc, ohne Cursor. Zweite Seite: Cursor statt order.
+    // First page: order asc, no cursor. Second page: cursor instead of order.
     expect(reqs[0]?.query).toMatchObject({ limit: "200", order: "asc" });
     expect(reqs[0]?.query.cursor).toBeUndefined();
     expect(reqs[1]?.query).toMatchObject({ limit: "200" });
@@ -472,7 +472,7 @@ describe("SessionService gegen Mock-Server", () => {
     expect(reqs[1]?.query.order).toBeUndefined();
   });
 
-  it("listModels() liefert Picker-Eintraege, deprecated/deaktivierte gefiltert", async () => {
+  it("listModels() returns picker entries, deprecated/disabled filtered", async () => {
     const svc = new SessionService(
       buildClient({ baseUrl: mock.baseUrl, password: PW }).v2,
       mock.baseUrl,
@@ -480,7 +480,7 @@ describe("SessionService gegen Mock-Server", () => {
       PW
     );
     const choices = await svc.listModels();
-    // Ein Eintrag je Modell, Varianten als Liste am Eintrag.
+    // One entry per model, variants as a list on the entry.
     expect(choices).toContainEqual({
       ref: { id: "qwen3.8-27b", providerID: "twos" },
       label: "Qwen3.8 27B",
@@ -493,7 +493,7 @@ describe("SessionService gegen Mock-Server", () => {
     expect(choices.some((c) => c.ref.id === "off-model")).toBe(false);
   });
 
-  it("listAgents() liefert Picker-Eintraege, Subagenten/versteckte gefiltert", async () => {
+  it("listAgents() returns picker entries, subagents/hidden filtered", async () => {
     const svc = new SessionService(
       buildClient({ baseUrl: mock.baseUrl, password: PW }).v2,
       mock.baseUrl,
@@ -502,14 +502,14 @@ describe("SessionService gegen Mock-Server", () => {
     );
     const choices = await svc.listAgents();
     expect(choices).toEqual([
-      { id: "build", label: "build", description: "Baut und ändert Code." },
-      { id: "plan", label: "plan", description: "Erstellt einen Leseplan." }
+      { id: "build", label: "build", description: "Builds and modifies code." },
+      { id: "plan", label: "plan", description: "Creates a reading plan." }
     ]);
     const get = mock.requests.find((r) => r.path === "/api/agent");
     expect(get?.method).toBe("GET");
   });
 
-  it("switchAgent() aktualisiert den Session-Agenten (204)", async () => {
+  it("switchAgent() updates the session agent (204)", async () => {
     const svc = new SessionService(
       buildClient({ baseUrl: mock.baseUrl, password: PW }).v2,
       mock.baseUrl,
@@ -524,7 +524,7 @@ describe("SessionService gegen Mock-Server", () => {
     expect(post?.body).toEqual({ agent: "plan" });
   });
 
-  it("Timeout wird als 'unreachable' (Zeitueberschreitung) klassifiziert", async () => {
+  it("timeout is classified as 'unreachable'", async () => {
     const slow = await startMockOpencode({
       password: PW,
       slow: { match: (m, p) => m === "GET" && p === "/api/session", ms: 400 }
@@ -542,6 +542,7 @@ describe("SessionService gegen Mock-Server", () => {
       );
       expect(err).toBeInstanceOf(ChatServerError);
       expect((err as ChatServerError).code).toBe("unreachable");
+      // German UI string (DE catalog)
       expect((err as ChatServerError).message).toContain("Zeitüberschreitung");
     } finally {
       await slow.stop();
@@ -549,7 +550,7 @@ describe("SessionService gegen Mock-Server", () => {
   });
 });
 
-describe("EventStreamService + SDK gegen Mock-Server", () => {
+describe("EventStreamService + SDK against mock server", () => {
   let mock: MockOpencode;
 
   beforeEach(async () => {
@@ -574,21 +575,21 @@ describe("EventStreamService + SDK gegen Mock-Server", () => {
     });
   }
 
-  it("liefert einen kompletten Turn als ChatEvents in Reihenfolge", async () => {
+  it("delivers a complete turn as ChatEvents in order", async () => {
     const client = buildClient({ baseUrl: mock.baseUrl, password: PW });
     const collect = { events: [] as ChatEvent[], states: [] as EventStreamState[] };
     const es = makeStream(client, collect);
     es.start();
-    // „open“ meldet der Stream, sobald subscribe() zurückkehrt – das SDK
-    // liefert den Stream aber lazy, die HTTP-Verbindung entsteht erst beim
-    // Lesen. Deshalb zusätzlich auf die Verbindung am Server warten (sonst
-    // gingen Events unter Last verloren).
+    // The stream reports "open" as soon as subscribe() returns – the SDK
+    // delivers the stream lazily, though, and the HTTP connection only
+    // exists once reading starts. Hence also wait for the connection on the
+    // server (otherwise events were lost under load).
     await waitForSse(es, mock);
     expect(mock.sseConnectionCount).toBe(1);
 
     const sid = "ses_stream";
     const mid = "msg_1";
-    // Event-Ablauf wie vom echten Server (opencode 2.3.x):
+    // Event sequence as from the real server (opencode 2.3.x):
     mock.sendEvent("session.execution.started", { sessionID: sid });
     mock.sendEvent("session.step.started", {
       started: 1,
@@ -606,19 +607,19 @@ describe("EventStreamService + SDK gegen Mock-Server", () => {
       sessionID: sid,
       assistantMessageID: mid,
       ordinal: 0,
-      delta: "Hallo"
+      delta: "Hello"
     });
     mock.sendEvent("session.text.delta", {
       sessionID: sid,
       assistantMessageID: mid,
       ordinal: 0,
-      delta: " Welt"
+      delta: " world"
     });
     mock.sendEvent("session.text.ended", {
       sessionID: sid,
       assistantMessageID: mid,
       ordinal: 0,
-      text: "Hallo Welt"
+      text: "Hello world"
     });
     mock.sendEvent("session.step.ended", {
       sessionID: sid,
@@ -642,8 +643,8 @@ describe("EventStreamService + SDK gegen Mock-Server", () => {
       "idle"
     ]);
     expect(collect.events.filter((e) => e.kind === "textDelta").map((e) => e.delta)).toEqual([
-      "Hallo",
-      " Welt"
+      "Hello",
+      " world"
     ]);
     expect(collect.events[6]).toMatchObject({
       kind: "stepEnded",
@@ -655,53 +656,53 @@ describe("EventStreamService + SDK gegen Mock-Server", () => {
     expect(es.state).toBe("stopped");
   });
 
-  it("reconnectet intern bei abruptem Abbruch und sendet Last-Event-ID", async () => {
+  it("reconnects internally on abrupt drop and sends Last-Event-ID", async () => {
     const client = buildClient({ baseUrl: mock.baseUrl, password: PW });
     const collect = { events: [] as ChatEvent[], states: [] as EventStreamState[] };
     const es = makeStream(client, collect);
     es.start();
-    // „open“ meldet der Stream, sobald subscribe() zurückkehrt – das SDK
-    // liefert den Stream aber lazy, die HTTP-Verbindung entsteht erst beim
-    // Lesen. Deshalb zusätzlich auf die Verbindung am Server warten (sonst
-    // gingen Events unter Last verloren).
+    // The stream reports "open" as soon as subscribe() returns – the SDK
+    // delivers the stream lazily, though, and the HTTP connection only
+    // exists once reading starts. Hence also wait for the connection on the
+    // server (otherwise events were lost under load).
     await waitForSse(es, mock);
 
     const id = mock.sendEvent("session.status", { sessionID: "s", status: { type: "busy" } });
     await waitFor(() => collect.events.length === 1);
     mock.dropSse();
 
-    // SDK-interne Wiederholung: neue Verbindung mit Last-Event-ID.
+    // SDK-internal retry: new connection with Last-Event-ID.
     await waitFor(() => mock.lastEventIds.length >= 2 && mock.sseConnectionCount === 1, 5000);
     expect(mock.lastEventIds[1]).toBe(id);
     expect(es.state).toBe("open");
 
-    // Nach der Wiederholung laufen Events weiter.
+    // After the retry, events flow again.
     mock.sendEvent("session.idle", { sessionID: "s" });
     await waitFor(() => collect.events.length === 2);
     expect(collect.events[1]).toMatchObject({ kind: "idle", sessionID: "s" });
     es.stop();
   });
 
-  it("reconnectet aeußerlich bei sauberem Stream-Ende (reconnecting -> open)", async () => {
+  it("reconnects externally on clean stream end (reconnecting -> open)", async () => {
     const client = buildClient({ baseUrl: mock.baseUrl, password: PW });
     const collect = { events: [] as ChatEvent[], states: [] as EventStreamState[] };
     const es = makeStream(client, collect);
     es.start();
-    // „open“ meldet der Stream, sobald subscribe() zurückkehrt – das SDK
-    // liefert den Stream aber lazy, die HTTP-Verbindung entsteht erst beim
-    // Lesen. Deshalb zusätzlich auf die Verbindung am Server warten (sonst
-    // gingen Events unter Last verloren).
+    // The stream reports "open" as soon as subscribe() returns – the SDK
+    // delivers the stream lazily, though, and the HTTP connection only
+    // exists once reading starts. Hence also wait for the connection on the
+    // server (otherwise events were lost under load).
     await waitForSse(es, mock);
 
     mock.sendEvent("session.idle", { sessionID: "s" });
     await waitFor(() => collect.events.length === 1);
-    mock.endSse(); // sauberes Beenden der SSE-Antwort
+    mock.endSse(); // clean end of the SSE response
 
     await waitFor(() => es.state === "open" && collect.states.includes("reconnecting"), 5000);
-    // Die neue Verbindung muss am Server angekommen sein (siehe waitForSse).
+    // The new connection must have arrived at the server (see waitForSse).
     await waitFor(() => mock.lastEventIds.length >= 2 && mock.sseConnectionCount === 1, 5000);
     expect(mock.lastEventIds).toHaveLength(2);
-    // Aeußeres Reconnect erzeugt einen frischen subscribe: kein Last-Event-ID.
+    // The external reconnect creates a fresh subscribe: no Last-Event-ID.
     expect(mock.lastEventIds[1]).toBeUndefined();
 
     mock.sendEvent("session.status", { sessionID: "s", status: { type: "busy" } });
@@ -710,8 +711,8 @@ describe("EventStreamService + SDK gegen Mock-Server", () => {
     es.stop();
   });
 
-  it("SSE mit falschem Passwort endet nach Retry-Limit ohne Events", async () => {
-    const bad = buildClient({ baseUrl: mock.baseUrl, password: "falsch" });
+  it("SSE with wrong password ends after the retry limit without events", async () => {
+    const bad = buildClient({ baseUrl: mock.baseUrl, password: "wrong" });
     const controller = new AbortController();
     const res = await bad.v2.event.subscribe({
       signal: controller.signal,
@@ -729,15 +730,15 @@ describe("EventStreamService + SDK gegen Mock-Server", () => {
     expect(events).toHaveLength(0);
   });
 
-  it("ungueltige Events beenden den Stream nicht", async () => {
+  it("invalid events do not end the stream", async () => {
     const client = buildClient({ baseUrl: mock.baseUrl, password: PW });
     const collect = { events: [] as ChatEvent[], states: [] as EventStreamState[] };
     const es = makeStream(client, collect);
     es.start();
-    // „open“ meldet der Stream, sobald subscribe() zurückkehrt – das SDK
-    // liefert den Stream aber lazy, die HTTP-Verbindung entsteht erst beim
-    // Lesen. Deshalb zusätzlich auf die Verbindung am Server warten (sonst
-    // gingen Events unter Last verloren).
+    // The stream reports "open" as soon as subscribe() returns – the SDK
+    // delivers the stream lazily, though, and the HTTP connection only
+    // exists once reading starts. Hence also wait for the connection on the
+    // server (otherwise events were lost under load).
     await waitForSse(es, mock);
 
     mock.sendEvent("unknown.event", { whatever: 1 });
@@ -752,20 +753,20 @@ describe("EventStreamService + SDK gegen Mock-Server", () => {
     es.stop();
   });
 
-  it("agent/model.updated (Server 2.3.x) werden als catalogChanged geliefert", async () => {
+  it("agent/model.updated (server 2.3.x) are delivered as catalogChanged", async () => {
     const client = buildClient({ baseUrl: mock.baseUrl, password: PW });
     const collect = { events: [] as ChatEvent[], states: [] as EventStreamState[] };
     const es = makeStream(client, collect);
     es.start();
-    // „open“ meldet der Stream, sobald subscribe() zurückkehrt – das SDK
-    // liefert den Stream aber lazy, die HTTP-Verbindung entsteht erst beim
-    // Lesen. Deshalb zusätzlich auf die Verbindung am Server warten (sonst
-    // gingen Events unter Last verloren).
+    // The stream reports "open" as soon as subscribe() returns – the SDK
+    // delivers the stream lazily, though, and the HTTP connection only
+    // exists once reading starts. Hence also wait for the connection on the
+    // server (otherwise events were lost under load).
     await waitForSse(es, mock);
 
-    // Der Live-Server registriert die Workspace-Agenten lazy und pusht
-    // danach `agent.updated` mit leerem `data` (nur das Location) –
-    // das verlässliche Signal für einen Katalog-Re-Fetch.
+    // The live server registers workspace agents lazily and then pushes
+    // `agent.updated` with empty `data` (location only) –
+    // the reliable signal for a catalog re-fetch.
     mock.sendEvent("agent.updated", { location: { directory: DIR } });
     mock.sendEvent("model.updated", {});
     await waitFor(() => collect.events.length === 2);
@@ -775,7 +776,7 @@ describe("EventStreamService + SDK gegen Mock-Server", () => {
   });
 });
 
-describe("Änderungen, Subagent-Jobs und outcome gegen Mock-Server (Server 2.4.3)", () => {
+describe("Changes, subagent jobs and outcome against mock server (server 2.4.3)", () => {
   let mock: MockOpencode;
 
   beforeEach(async () => {
@@ -790,7 +791,7 @@ describe("Änderungen, Subagent-Jobs und outcome gegen Mock-Server (Server 2.4.3
     return { client, s: new SessionService(client.v2, mock.baseUrl, 5000, PW) };
   }
 
-  it("sessionDiff(): erste Nachricht als from, flacher Body, Patches", async () => {
+  it("sessionDiff(): first message as from, flat body, patches", async () => {
     const { s } = service();
     mock.addSession(sessionFixture("ses_d"));
     mock.setMessages("ses_d", [userMessage("msg_first", "a"), userMessage("msg_second", "b")]);
@@ -803,7 +804,7 @@ describe("Änderungen, Subagent-Jobs und outcome gegen Mock-Server (Server 2.4.3
         status: "modified"
       },
       {
-        file: "neu.md",
+        file: "new.md",
         patch: "@@ -0,0 +1,1 @@\n+x\n",
         additions: 1,
         deletions: 0,
@@ -815,16 +816,16 @@ describe("Änderungen, Subagent-Jobs und outcome gegen Mock-Server (Server 2.4.3
     const files = await s.sessionDiff("ses_d", from);
     expect(files.map((f) => [f.file, f.status, f.additions, f.deletions])).toEqual([
       ["src/a.ts", "modified", 1, 1],
-      ["neu.md", "added", 1, 0]
+      ["new.md", "added", 1, 0]
     ]);
     const req = mock.requests.find((r) => r.path === "/api/session/ses_d/diff");
     expect(req?.query.from).toBe("msg_first");
-    // Ohne from (nur letzte Runde) → hier leer; ungültiges from → Fehler.
+    // Without from (last round only) → empty here; invalid from → error.
     expect(await s.sessionDiff("ses_d")).toEqual([]);
-    await expect(s.sessionDiff("ses_d", "falsch")).rejects.toBeInstanceOf(ChatServerError);
+    await expect(s.sessionDiff("ses_d", "wrong")).rejects.toBeInstanceOf(ChatServerError);
   });
 
-  it("runningSubagents() / cancelJob(): nur laufende Jobs, Abbruch meldet das Event", async () => {
+  it("runningSubagents() / cancelJob(): running jobs only, cancel reports the event", async () => {
     const { client, s } = service();
     mock.addSubagentJob("ses_p", "ses_k1");
     mock.addSubagentJob("ses_p", "ses_k2", "completed");
@@ -853,10 +854,10 @@ describe("Änderungen, Subagent-Jobs und outcome gegen Mock-Server (Server 2.4.3
       }
     });
     expect(await s.runningSubagents("ses_p")).toEqual([]);
-    await expect(s.cancelJob("ses_unbekannt")).rejects.toBeInstanceOf(ChatServerError);
+    await expect(s.cancelJob("ses_unknown")).rejects.toBeInstanceOf(ChatServerError);
   });
 
-  it("sessionOutcome(): succeeded/failed/interrupted, fehlt solange die Session läuft", async () => {
+  it("sessionOutcome(): succeeded/failed/interrupted, missing while the session runs", async () => {
     const { s } = service();
     mock.addSession({ ...sessionFixture("ses_ok"), outcome: "succeeded" } as SessionV2Info);
     mock.addSession({ ...sessionFixture("ses_stop"), outcome: "interrupted" } as SessionV2Info);

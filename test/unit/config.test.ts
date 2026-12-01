@@ -1,14 +1,14 @@
 /**
- * ConfigService-Tests: effektives Passwort (Einstellung opencodeChat.password
- * vs. SecretStorage), setPassword (store/delete), hasPassword und die
- * Service-Discovery (erkannter Dienst vs. explizite serverUrl) – mit
- * mocktem "vscode"-Modul (getConfiguration + ExtensionContext.secrets) und
- * mocktem Discovery-Modul.
+ * ConfigService tests: effective password (setting opencodeChat.password
+ * vs. SecretStorage), setPassword (store/delete), hasPassword and service
+ * discovery (discovered service vs. explicit serverUrl) – with a mocked
+ * "vscode" module (getConfiguration + ExtensionContext.secrets) and a
+ * mocked discovery module.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type * as vscode from "vscode";
 
-/** Gemeinsamer Zustand für Mock-Factory und Tests (hoisted). */
+/** Shared state for the mock factory and tests (hoisted). */
 const { configValues, secrets, discoveryState } = vi.hoisted(() => ({
   configValues: new Map<string, unknown>([["password", ""]]),
   secrets: new Map<string, string>(),
@@ -50,7 +50,7 @@ import {
   resolvePassword
 } from "../../src/config";
 
-/** Schlüssel, den der ConfigService im Test (remoteName "wsl") nutzt. */
+/** Key the ConfigService uses in the test (remoteName "wsl"). */
 const PASSWORD_SECRET_KEY = passwordSecretKey("wsl");
 
 function makeContext(): vscode.ExtensionContext {
@@ -76,7 +76,7 @@ function service(): ConfigService {
 
 const discoveredService = {
   baseUrl: "http://127.0.0.1:28894",
-  password: "service-passwort",
+  password: "service-password",
   version: "2.4.3",
   pid: 40952
 };
@@ -90,50 +90,50 @@ beforeEach(() => {
 });
 
 describe("resolvePassword", () => {
-  it("nutzt das Secret, wenn die Einstellung leer ist", () => {
-    expect(resolvePassword("", "geheim")).toBe("geheim");
+  it("uses the secret when the setting is empty", () => {
+    expect(resolvePassword("", "secret")).toBe("secret");
     expect(resolvePassword("", undefined)).toBeUndefined();
   });
 
-  it("gibt der nicht-leeren Einstellung den Vorrang", () => {
-    expect(resolvePassword("aus-einstellung", "geheim")).toBe("aus-einstellung");
-    expect(resolvePassword("aus-einstellung", undefined)).toBe("aus-einstellung");
+  it("gives precedence to a non-empty setting", () => {
+    expect(resolvePassword("from-setting", "secret")).toBe("from-setting");
+    expect(resolvePassword("from-setting", undefined)).toBe("from-setting");
   });
 });
 
 describe("explicitServerUrl", () => {
-  it("liefert null, wenn serverUrl nicht explizit gesetzt ist", () => {
+  it("returns null when serverUrl is not set explicitly", () => {
     expect(explicitServerUrl()).toBeNull();
   });
 
-  it("liefert den gesetzten Wert (abschließender Slash wird gestrippt)", () => {
+  it("returns the set value (trailing slash stripped)", () => {
     configValues.set("serverUrl", "http://10.0.0.5:9999/");
     expect(explicitServerUrl()).toBe("http://10.0.0.5:9999");
   });
 
-  it("liefert null bei leerem gesetztem Wert", () => {
+  it("returns null for an empty set value", () => {
     configValues.set("serverUrl", "");
     expect(explicitServerUrl()).toBeNull();
   });
 });
 
 describe("ConfigService.get", () => {
-  it("gibt das Secret zurueck, wenn die Einstellung leer ist", async () => {
-    secrets.set(PASSWORD_SECRET_KEY, "geheim");
-    expect((await service().get()).password).toBe("geheim");
+  it("returns the secret when the setting is empty", async () => {
+    secrets.set(PASSWORD_SECRET_KEY, "secret");
+    expect((await service().get()).password).toBe("secret");
   });
 
-  it("gibt das Setting zurueck, wenn es nicht leer ist (Vorrang)", async () => {
-    configValues.set("password", "aus-einstellung");
-    secrets.set(PASSWORD_SECRET_KEY, "geheim");
-    expect((await service().get()).password).toBe("aus-einstellung");
+  it("returns the setting when non-empty (precedence)", async () => {
+    configValues.set("password", "from-setting");
+    secrets.set(PASSWORD_SECRET_KEY, "secret");
+    expect((await service().get()).password).toBe("from-setting");
   });
 
-  it("gibt undefined zurueck, wenn weder Setting noch Secret vorhanden ist", async () => {
+  it("returns undefined when neither setting nor secret exists", async () => {
     expect((await service().get()).password).toBeUndefined();
   });
 
-  it("liest die uebrigen Einstellungen normal", async () => {
+  it("reads the remaining settings normally", async () => {
     const cfg = await service().get();
     expect(cfg.baseUrl).toBe("http://127.0.0.1:4096");
     expect(cfg.discoveredService).toBeUndefined();
@@ -143,7 +143,7 @@ describe("ConfigService.get", () => {
     expect(cfg.serverCommand).toBe("opencode");
   });
 
-  it("nutzt einen erkannten Dienst (URL + Passwort), wenn serverUrl nicht gesetzt ist", async () => {
+  it("uses a discovered service (URL + password) when serverUrl is not set", async () => {
     discoveryState.result = discoveredService;
     const cfg = await service().get();
     expect(cfg.baseUrl).toBe(discoveredService.baseUrl);
@@ -151,39 +151,39 @@ describe("ConfigService.get", () => {
     expect(cfg.discoveredService).toBe(true);
   });
 
-  it("nutzt für einen erkannten Dienst immer dessen Passwort (alte Einstellung → sonst 401)", async () => {
+  it("always uses a discovered service's own password (old setting → 401 otherwise)", async () => {
     discoveryState.result = discoveredService;
-    configValues.set("password", "aus-einstellung");
+    configValues.set("password", "from-setting");
     const cfg = await service().get();
     expect(cfg.baseUrl).toBe(discoveredService.baseUrl);
     expect(cfg.password).toBe(discoveredService.password);
     expect(cfg.discoveredService).toBe(true);
   });
 
-  it("gibt dem Passwort des erkannten Dienstes Vorrang vor dem Secret", async () => {
+  it("prefers the discovered service's password over the secret", async () => {
     discoveryState.result = discoveredService;
-    secrets.set(PASSWORD_SECRET_KEY, "geheim");
+    secrets.set(PASSWORD_SECRET_KEY, "secret");
     const cfg = await service().get();
     expect(cfg.baseUrl).toBe(discoveredService.baseUrl);
-    expect(cfg.password).toBe("service-passwort");
+    expect(cfg.password).toBe("service-password");
     expect(cfg.discoveredService).toBe(true);
   });
 
-  it("springt auf den Default zurueck, wenn die Discovery nichts findet", async () => {
+  it("falls back to the default when discovery finds nothing", async () => {
     discoveryState.result = null;
     const cfg = await service().get();
     expect(cfg.baseUrl).toBe("http://127.0.0.1:4096");
     expect(cfg.discoveredService).toBeUndefined();
   });
 
-  it("springt auf den Default zurueck, wenn die Discovery wirft", async () => {
+  it("falls back to the default when discovery throws", async () => {
     discoveryState.error = new Error("boom");
     const cfg = await service().get();
     expect(cfg.baseUrl).toBe("http://127.0.0.1:4096");
     expect(cfg.discoveredService).toBeUndefined();
   });
 
-  it("respektiert eine explizit gesetzte serverUrl (keine Discovery)", async () => {
+  it("respects an explicitly set serverUrl (no discovery)", async () => {
     configValues.set("serverUrl", "http://10.0.0.5:9999");
     discoveryState.result = discoveredService;
     const cfg = await service().get();
@@ -193,47 +193,47 @@ describe("ConfigService.get", () => {
   });
 });
 
-describe("passwordSecretKey (WSL und Windows getrennt)", () => {
-  it("trennt WSL-Remote und lokales Windows", () => {
+describe("passwordSecretKey (WSL and Windows separate)", () => {
+  it("separates WSL remote and local Windows", () => {
     expect(passwordSecretKey("wsl", "linux")).toBe("opencodeChat.serverPassword.wsl-linux");
     expect(passwordSecretKey(undefined, "win32")).toBe("opencodeChat.serverPassword.local-win32");
     expect(passwordSecretKey("wsl", "linux")).not.toBe(passwordSecretKey(undefined, "win32"));
   });
 
-  it("ignoriert den alten gemeinsamen Schlüssel (Passwort der anderen Umgebung)", async () => {
-    secrets.set(LEGACY_PASSWORD_SECRET_KEY, "passwort-der-windows-seite");
+  it("ignores the old shared key (password of the other environment)", async () => {
+    secrets.set(LEGACY_PASSWORD_SECRET_KEY, "windows-side-password");
     expect((await service().get()).password).toBeUndefined();
   });
 
-  it("setPassword schreibt nur den umgebungsspezifischen Schlüssel", async () => {
-    await service().setPassword("geheim");
-    expect(secrets.get(PASSWORD_SECRET_KEY)).toBe("geheim");
+  it("setPassword writes only the environment-specific key", async () => {
+    await service().setPassword("secret");
+    expect(secrets.get(PASSWORD_SECRET_KEY)).toBe("secret");
     expect(secrets.has(LEGACY_PASSWORD_SECRET_KEY)).toBe(false);
   });
 });
 
 describe("ConfigService.setPassword", () => {
-  it("speichert ein nicht-leeres Passwort im SecretStorage", async () => {
-    await new ConfigService(makeContext()).setPassword("geheim");
-    expect(secrets.get(PASSWORD_SECRET_KEY)).toBe("geheim");
+  it("stores a non-empty password in SecretStorage", async () => {
+    await new ConfigService(makeContext()).setPassword("secret");
+    expect(secrets.get(PASSWORD_SECRET_KEY)).toBe("secret");
   });
 
-  it("entfernt das Secret bei leerem Passwort", async () => {
+  it("removes the secret on an empty password", async () => {
     const svc = new ConfigService(makeContext());
-    await svc.setPassword("geheim");
+    await svc.setPassword("secret");
     await svc.setPassword("");
     expect(secrets.has(PASSWORD_SECRET_KEY)).toBe(false);
   });
 });
 
 describe("ConfigService.hasPassword", () => {
-  it("erkennt das effektive Passwort (Setting oder Secret)", async () => {
+  it("detects the effective password (setting or secret)", async () => {
     const svc = new ConfigService(makeContext());
     expect(await svc.hasPassword()).toBe(false);
-    secrets.set(PASSWORD_SECRET_KEY, "geheim");
+    secrets.set(PASSWORD_SECRET_KEY, "secret");
     expect(await svc.hasPassword()).toBe(true);
     secrets.delete(PASSWORD_SECRET_KEY);
-    configValues.set("password", "aus-einstellung");
+    configValues.set("password", "from-setting");
     expect(await svc.hasPassword()).toBe(true);
   });
 });

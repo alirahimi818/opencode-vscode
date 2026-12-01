@@ -18,9 +18,9 @@ const extensionConfig = {
   platform: "node",
   target: "node18.19",
   format: "cjs",
-  // ESM-Einstieg bevorzugen: der UMD-Build von jsonc-parser lädt seine
-  // Module per dynamischem require("./impl/…"), das esbuild nicht
-  // auflöst – im .vsix (ohne node_modules) würde die Aktivierung scheitern.
+  // Prefer the ESM entry: jsonc-parser's UMD build loads its modules via
+  // dynamic require("./impl/…"), which esbuild does not resolve – activation
+  // would fail in the .vsix (no node_modules).
   mainFields: ["module", "main"],
   external: ["vscode"]
 };

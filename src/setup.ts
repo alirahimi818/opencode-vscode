@@ -1,17 +1,17 @@
 /**
- * Ersteinrichtung und Selbstheilung der Server-Verbindung (VS-Code-Seite).
+ * Initial setup and self-healing of the server connection (VS Code side).
  *
- * Ohne explizite Server-Adresse nutzt die Extension den offiziellen
- * OpenCode-Hintergrund-Dienst (`opencode service`, wie die Desktop-App):
- * eine Instanz pro Benutzer und Umgebung, unabhängig von VS-Code-Fenstern
- * und Reloads – keine verwaisten Server-Prozesse mehr pro Fenster, kein
- * Passwort-Abgleich (die Discovery liest es aus `service.json`).
+ * Without an explicit server address the extension uses the official
+ * OpenCode background service (`opencode service`, like the desktop app):
+ * one instance per user and environment, independent of VS Code windows
+ * and reloads – no orphaned server processes per window anymore, no
+ * password reconciliation (the discovery reads it from `service.json`).
  *
- * Fehlt etwas, meldet der Ablauf einen SetupIssue an Chat-Banner und
- * Statusleiste, jeweils mit der passenden Aktion: installieren (im
- * Terminal, offizieller Installer), CLI-Datei wählen, aktualisieren,
- * Provider verbinden, Log zeigen. Nach einer Installation wartet der
- * Ablauf auf die CLI und startet den Dienst dann von selbst.
+ * If something is missing, the flow reports a SetupIssue to the chat
+ * banner and the status bar, each with the matching action: install (in
+ * the terminal, official installer), pick the CLI file, upgrade,
+ * connect a provider, show the log. After an install the flow waits for
+ * the CLI and then starts the service on its own.
  */
 import * as vscode from "vscode";
 import * as fs from "node:fs/promises";
@@ -32,17 +32,17 @@ import type { SetupAction, SetupIssue } from "./protocol";
 
 export interface SetupDeps {
   locale: Locale;
-  /** Zeile ins Server-Log ("OpenCode Server"). */
+  /** Line to the server log ("OpenCode Server"). */
   log: (line: string) => void;
   showLog: () => void;
-  /** Aktueller Wert von opencodeChat.serverCommand. */
+  /** Current value of opencodeChat.serverCommand. */
   configuredCommand: () => Promise<string>;
   getIssue: () => SetupIssue | null;
   setIssue: (issue: SetupIssue | null) => void;
   reconnect: () => void | Promise<void>;
 }
 
-/** Anzeigename der Umgebung für Meldungen. */
+/** Display name of the environment for messages. */
 export function environmentLabel(remoteName: string | undefined, platform: string): string {
   if (remoteName === "wsl") return "WSL";
   if (remoteName) return `Remote: ${remoteName}`;
@@ -51,7 +51,7 @@ export function environmentLabel(remoteName: string | undefined, platform: strin
   return "Linux";
 }
 
-/** Wie lange nach einer Installation auf die CLI gewartet wird. */
+/** How long to wait for the CLI after an installation. */
 const WATCH_TIMEOUT_MS = 20 * 60 * 1000;
 const WATCH_INTERVAL_MS = 3000;
 
@@ -60,7 +60,7 @@ export class SetupFlow implements vscode.Disposable {
   private watchTimer: NodeJS.Timeout | undefined;
   private readonly terminals = new Map<vscode.Terminal, "install" | "login">();
   private readonly disposables: vscode.Disposable[] = [];
-  /** Benachrichtigung (zusätzlich zum Banner) nur einmal pro Fenster. */
+  /** Notification (in addition to the banner) only once per window. */
   private notified = false;
 
   constructor(
@@ -73,7 +73,7 @@ export class SetupFlow implements vscode.Disposable {
         const kind = this.terminals.get(term);
         if (kind === undefined) return;
         this.terminals.delete(term);
-        // Login beendet → Modelle neu laden; Installation → sofort prüfen.
+        // Login finished → reload models; install → check right away.
         if (kind === "login") void this.deps.reconnect();
         else void this.checkInstalled();
       })
@@ -85,8 +85,8 @@ export class SetupFlow implements vscode.Disposable {
   }
 
   /**
-   * Stellt sicher, dass der Hintergrund-Dienst läuft (CLI finden, Version
-   * prüfen, `service start`). Parallele Aufrufe teilen sich einen Lauf.
+   * Makes sure the background service is running (find the CLI, check the
+   * version, `service start`). Concurrent calls share one run.
    */
   ensureService(reason: "auto" | "manual"): Promise<void> {
     if (this.running) return this.running;
@@ -139,12 +139,12 @@ export class SetupFlow implements vscode.Disposable {
     await this.deps.reconnect();
   }
 
-  /** Gefundene CLI (für Terminal-Befehle), null = keine. */
+  /** Found CLI (for terminal commands), null = none. */
   async cliCommand(): Promise<string | null> {
     return locateCli(await this.deps.configuredCommand(), this.cliEnv())?.command ?? null;
   }
 
-  /** `opencode service restart|stop`; true = erfolgreich. */
+  /** `opencode service restart|stop`; true = successful. */
   async service(verb: "restart" | "stop"): Promise<boolean> {
     const cli = await this.cliCommand();
     if (!cli) {
@@ -171,7 +171,7 @@ export class SetupFlow implements vscode.Disposable {
     return true;
   }
 
-  /** Aktion aus Banner, Benachrichtigung oder Befehl. */
+  /** Action from banner, notification, or command. */
   async runAction(action: SetupAction): Promise<void> {
     switch (action) {
       case "install": {
@@ -189,7 +189,7 @@ export class SetupFlow implements vscode.Disposable {
       case "upgrade": {
         const cli = await this.cliCommand();
         if (!cli) return this.runAction("install");
-        // OpenCode 1 → 2: `upgrade --major` (Hinweis des offiziellen Installers).
+        // OpenCode 1 → 2: `upgrade --major` (note from the official installer).
         this.openTerminal(
           "install",
           terminalCommand(cli, ["upgrade", "--major"], process.platform)
@@ -222,7 +222,7 @@ export class SetupFlow implements vscode.Disposable {
     }
   }
 
-  /** Dateiauswahl für die CLI; übernimmt sie als serverCommand (global). */
+  /** File picker for the CLI; adopts it as serverCommand (global). */
   private async locateCli(): Promise<void> {
     const picked = await vscode.window.showOpenDialog({
       canSelectMany: false,
@@ -250,7 +250,7 @@ export class SetupFlow implements vscode.Disposable {
   private openTerminal(kind: "install" | "login", commandLine: string): void {
     const term = vscode.window.createTerminal({
       name: kind === "install" ? "OpenCode Setup" : "OpenCode Login",
-      // Windows: PowerShell fest, damit terminalCommand() passend quotet.
+      // Windows: fixed to PowerShell so terminalCommand() quotes accordingly.
       ...(process.platform === "win32" && !vscode.env.remoteName
         ? { shellPath: "powershell.exe" }
         : {})
@@ -265,7 +265,7 @@ export class SetupFlow implements vscode.Disposable {
     }
   }
 
-  /** Nach einer Installation regelmäßig prüfen, bis die CLI (v2) da ist. */
+  /** After an install, check regularly until the CLI (v2) is there. */
   private watchForCli(): void {
     this.stopWatching();
     const deadline = Date.now() + WATCH_TIMEOUT_MS;
@@ -285,7 +285,7 @@ export class SetupFlow implements vscode.Disposable {
     this.watchTimer = undefined;
   }
 
-  /** Prüft (billig per Dateisuche, dann Version), ob die Installation fertig ist. */
+  /** Checks (cheap via file lookup, then version) whether the install is done. */
   private async checkInstalled(): Promise<void> {
     if (this.running) return;
     const configured = await this.deps.configuredCommand();
@@ -293,8 +293,8 @@ export class SetupFlow implements vscode.Disposable {
     const ready =
       locateCli(configured, this.cliEnv()) !== null &&
       (await checkCli(configured, this.cliEnv(), this.run)).kind === "ok";
-    // Fertig → Dienst starten. Terminal geschlossen, aber (noch) keine
-    // brauchbare CLI → ensureService zeigt wieder den passenden Fehler.
+    // Done → start the service. Terminal closed, but (still) no
+    // usable CLI → ensureService shows the matching error again.
     if (ready || !installTerminalOpen) {
       this.stopWatching();
       await this.ensureService("manual");

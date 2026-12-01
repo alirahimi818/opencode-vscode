@@ -1,4 +1,4 @@
-/** Reine Hilfsfunktionen für Modell-Referenzen ("providerID/modelID[/variante]"). */
+/** Pure helpers for model references ("providerID/modelID[/variant]"). */
 
 export interface ModelRefLite {
   id: string;

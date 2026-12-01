@@ -1,45 +1,44 @@
 /**
- * UI-Richtung des Chat-Webviews (LTR/RTL) und Textlaufrichtung einzelner
- * Eingaben.
+ * UI direction of the chat webview (LTR/RTL) and text direction of
+ * individual inputs.
  *
- * Der Extension-Host kennt die VS-Code-UI-Sprache und übergibt sie per
- * data-Attribut; die Webview kennt zusätzlich die Browsersprachen des
- * Clients (navigator.languages). Bei "auto" gilt: eine einzige
- * rechtsläufige Sprache reicht für RTL. Eine explizite Einstellung hat
- * immer Vorrang.
+ * The extension host knows the VS Code UI language and passes it via a data
+ * attribute; the webview also knows the client's browser languages
+ * (navigator.languages). With "auto", a single RTL language is enough for
+ * RTL. An explicit setting always wins.
  */
 
 export type UiDirection = "ltr" | "rtl";
 
-/** BCP-47-Basis-Sprachen, deren Standardschrift Rechts-nach-Links ist. */
+/** BCP 47 base languages whose default script is right-to-left. */
 const RTL_BASE_LANGUAGES: ReadonlySet<string> = new Set([
-  "ar", // Arabisch
-  "bqi", // Bachtiari
+  "ar", // Arabic
+  "bqi", // Bakhtiari
   "dv", // Dhivehi
-  "fa", // Persisch
+  "fa", // Persian
   "glk", // Gilaki
-  "he", // Hebräisch
+  "he", // Hebrew
   "lrc", // Luri
   "mzn", // Mazanderani
-  "ps", // Paschtu
-  "ug", // Uigurisch
+  "ps", // Pashto
+  "ug", // Uyghur
   "ur", // Urdu
-  "yi" // Jiddisch
+  "yi" // Yiddish
 ]);
 
 /**
- * Rechtshändige Unicode-Schriften (ISO 15924), z. B. Arabisch (deckt
- * Persisch/Urdu und die Präsitationsformen ab), Hebräisch, Syrisch,
- * Thaana, Samaritanisch, Mandaic, Eglshin, Nordsorani, Brahmi.
- * (V8 unterstützt \p{Bidi_R} nicht – Script ist der portable Weg.)
+ * Right-to-left Unicode scripts (ISO 15924), e.g. Arabic (covers
+ * Persian/Urdu and the presentation forms), Hebrew, Syriac, Thaana,
+ * Samaritan, Mandaic, Caucasian Albanian, Hanifi Rohingya, Brahmi.
+ * (V8 does not support \p{Bidi_R} – Script is the portable way.)
  */
 const RTL_SCRIPT_RE =
   /\p{Script=Arab}|\p{Script=Hebr}|\p{Script=Syrc}|\p{Script=Thaa}|\p{Script=Samr}|\p{Script=Mand}|\p{Script=Aghb}|\p{Script=Rohg}|\p{Script=Brah}/u;
 
-/** Jeder Buchstabe (ohne Ziffern/Symbole) bestimmt die Laufrichtung. */
+/** Any letter (not digits/symbols) determines the direction. */
 const LETTER_RE = /\p{L}/u;
 
-/** Extrahiert die Basis-Sprache aus einem BCP-47-Tag ("fa-IR" → "fa"). */
+/** Extracts the base language from a BCP 47 tag ("fa-IR" → "fa"). */
 export function baseLanguage(language: string | null | undefined): string {
   return (language ?? "").toLowerCase().split(/[-_]/)[0] ?? "";
 }
@@ -49,9 +48,9 @@ export function isRtlLanguage(language: string | null | undefined): boolean {
 }
 
 /**
- * Ermittelt die UI-Richtung. Eine explizite Wahl ("ltr"/"rtl") hat immer
- * Vorrang; sonst reicht eine einzige rechtsläufige Kandidatensprache
- * (VS-Code-Sprache oder Browsersprachen des Clients) für RTL.
+ * Resolves the UI direction. An explicit choice ("ltr"/"rtl") always wins;
+ * otherwise a single RTL candidate language (VS Code language or the
+ * client's browser languages) is enough for RTL.
  */
 export function resolveUiDirection(
   preferred: string | null | undefined,
@@ -64,9 +63,9 @@ export function resolveUiDirection(
 }
 
 /**
- * Laufrichtung des ersten "starken" Zeichens im Text: eine
- * rechtsläufige Schrift → "rtl", ein sonstiger Buchstabe → "ltr",
- * nur Neutrale (Ziffern, Symbole, Leerzeichen) → null.
+ * Direction of the first "strong" character in the text: RTL script →
+ * "rtl", any other letter → "ltr", only neutrals (digits, symbols,
+ * whitespace) → null.
  */
 export function textDirectionOf(text: string): UiDirection | null {
   for (const ch of text) {

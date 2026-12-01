@@ -1,8 +1,8 @@
 /**
- * Tests für die CLI-Erkennung der Ersteinrichtung (src/opencodeCli.ts):
- * Suche (Einstellung → PATH → bekannte Orte), Versionsprüfung,
- * Installationsweg pro Plattform, Terminal-Quoting und `service`-Aufrufe –
- * mit injizierter Umgebung und Fake-Runner (kein echtes Dateisystem).
+ * Tests for first-time-setup CLI detection (src/opencodeCli.ts):
+ * search (setting → PATH → known locations), version check,
+ * install path per platform, terminal quoting, and `service` calls –
+ * with injected environment and fake runner (no real filesystem).
  */
 import { describe, expect, it } from "vitest";
 import {
@@ -48,25 +48,25 @@ const runner =
   };
 
 describe("locateCli", () => {
-  it("findet opencode im PATH", () => {
+  it("finds opencode on the PATH", () => {
     expect(locateCli("opencode", linux(["/usr/local/bin/opencode"]))).toEqual({
       command: "/usr/local/bin/opencode",
       source: "path"
     });
   });
 
-  it("findet ~/.opencode/bin, auch wenn es im PATH des Extension Hosts fehlt", () => {
+  it("finds ~/.opencode/bin, even when missing from the extension host PATH", () => {
     expect(locateCli("opencode", linux(["/home/u/.opencode/bin/opencode"]))).toEqual({
       command: "/home/u/.opencode/bin/opencode",
       source: "known"
     });
   });
 
-  it("nimmt einen gesetzten, vorhandenen Pfad", () => {
+  it("accepts a configured, existing path", () => {
     expect(locateCli("/opt/oc/opencode", linux(["/opt/oc/opencode"]))?.source).toBe("setting");
   });
 
-  it("fällt bei einem hier nicht vorhandenen Pfad (Settings-Sync) auf die Suche zurück", () => {
+  it("falls back to the search for a path that does not exist here (settings sync)", () => {
     const e = windows(["C:\\Users\\u\\AppData\\Local\\Programs\\opencode-cli\\opencode.exe"]);
     expect(locateCli("/home/ali/.opencode/bin/opencode", e)).toEqual({
       command: "C:\\Users\\u\\AppData\\Local\\Programs\\opencode-cli\\opencode.exe",
@@ -74,7 +74,7 @@ describe("locateCli", () => {
     });
   });
 
-  it("findet unter Windows den npm-Shim und den Sidecar der Desktop-App", () => {
+  it("finds the npm shim and the desktop app sidecar on Windows", () => {
     const shim = "C:\\Users\\u\\AppData\\Roaming\\npm\\opencode.cmd";
     expect(locateCli("opencode", windows([shim]))?.command).toBe(shim);
     const sidecar =
@@ -82,24 +82,24 @@ describe("locateCli", () => {
     expect(locateCli("opencode", windows([sidecar]))?.command).toBe(sidecar);
   });
 
-  it("findet opencode.exe im Windows-PATH", () => {
+  it("finds opencode.exe on the Windows PATH", () => {
     const e = windows(["D:\\tools\\opencode.exe"], "C:\\Windows;D:\\tools");
     expect(locateCli("opencode", e)?.command).toBe("D:\\tools\\opencode.exe");
   });
 
-  it("übernimmt Befehlszeilen (wsl.exe -e …) ungeprüft", () => {
+  it("accepts command lines (wsl.exe -e …) unchecked", () => {
     expect(locateCli("wsl.exe -e opencode", windows([]))).toEqual({
       command: "wsl.exe -e opencode",
       source: "setting"
     });
   });
 
-  it("liefert null, wenn nichts gefunden wird", () => {
+  it("returns null when nothing is found", () => {
     expect(locateCli("opencode", linux([]))).toBeNull();
     expect(locateCli("opencode", windows([]))).toBeNull();
   });
 
-  it("kennt plattformgerechte Kandidaten", () => {
+  it("knows platform-appropriate candidates", () => {
     expect(knownCliPaths(linux([]))[0]).toBe("/home/u/.opencode/bin/opencode");
     expect(knownCliPaths(windows([]))).toContain(
       "C:\\Users\\u\\AppData\\Local\\Programs\\opencode-cli\\opencode.exe"
@@ -108,7 +108,7 @@ describe("locateCli", () => {
 });
 
 describe("isCommandLine", () => {
-  it("erkennt Befehlszeilen, aber keine (vorhandenen) Pfade", () => {
+  it("recognizes command lines, but not (existing) paths", () => {
     expect(isCommandLine("wsl.exe -e opencode", () => false)).toBe(true);
     expect(isCommandLine("opencode", () => false)).toBe(false);
     expect(isCommandLine("C:\\Program Files\\oc\\opencode.exe", () => true)).toBe(false);
@@ -116,7 +116,7 @@ describe("isCommandLine", () => {
 });
 
 describe("parseCliVersion", () => {
-  it("liest gängige Formate", () => {
+  it("parses common formats", () => {
     expect(parseCliVersion("opencode v2.3.2\n")).toEqual({ text: "2.3.2", major: 2 });
     expect(parseCliVersion("1.19.6")).toEqual({ text: "1.19.6", major: 1 });
     expect(parseCliVersion("2.5.0-beta.1")?.major).toBe(2);
@@ -128,17 +128,17 @@ describe("checkCli", () => {
   const cli = "/home/u/.opencode/bin/opencode";
   const e = linux([cli]);
 
-  it("ok bei OpenCode 2", async () => {
+  it("ok with OpenCode 2", async () => {
     const r = await checkCli("opencode", e, runner({ [`${cli} --version`]: { stdout: "v2.3.2" } }));
     expect(r).toEqual({ kind: "ok", command: cli, version: "2.3.2", source: "known" });
   });
 
-  it("outdated bei OpenCode 1", async () => {
+  it("outdated with OpenCode 1", async () => {
     const r = await checkCli("opencode", e, runner({ [`${cli} --version`]: { stdout: "1.19.6" } }));
     expect(r).toEqual({ kind: "outdated", command: cli, version: "1.19.6" });
   });
 
-  it("broken, wenn keine Version erkennbar ist", async () => {
+  it("broken when no version is recognizable", async () => {
     const r = await checkCli(
       "opencode",
       e,
@@ -147,13 +147,13 @@ describe("checkCli", () => {
     expect(r).toEqual({ kind: "broken", command: cli, message: "Segmentation fault" });
   });
 
-  it("missing ohne CLI", async () => {
+  it("missing without CLI", async () => {
     expect(await checkCli("opencode", linux([]), runner({}))).toEqual({ kind: "missing" });
   });
 });
 
 describe("installPlan", () => {
-  it("Linux/WSL: offizieller v2-Installer (curl, sonst wget)", () => {
+  it("Linux/WSL: official v2 installer (curl, else wget)", () => {
     expect(installPlan(linux(["/usr/bin/curl"]))).toEqual({
       commandLine: "curl -fsSL https://opencode.ai/v2/install | bash"
     });
@@ -163,7 +163,7 @@ describe("installPlan", () => {
     expect(installPlan(linux([]))).toBeNull();
   });
 
-  it("Windows: PowerShell-Skript ohne npm (Tarball aus der npm-Registry)", () => {
+  it("Windows: PowerShell script without npm (tarball from the npm registry)", () => {
     const plan = installPlan({ ...windows([]), env: { ...windows([]).env, TEMP: "C:\\T" } });
     expect(plan?.commandLine).toBe(
       'powershell -NoProfile -ExecutionPolicy Bypass -File "C:\\T\\opencode-chat-install.ps1"'
@@ -178,7 +178,7 @@ describe("installPlan", () => {
 });
 
 describe("terminalCommand", () => {
-  it("quotet für POSIX-Shells und PowerShell", () => {
+  it("quotes for POSIX shells and PowerShell", () => {
     expect(terminalCommand("/home/u/my oc/opencode", ["auth", "login"], "linux", () => true)).toBe(
       "'/home/u/my oc/opencode' auth login"
     );
@@ -187,7 +187,7 @@ describe("terminalCommand", () => {
     ).toBe('& "C:\\Program Files\\oc\\opencode.exe" auth login');
   });
 
-  it("lässt Befehlszeilen unverändert", () => {
+  it("leaves command lines unchanged", () => {
     expect(terminalCommand("wsl.exe -e opencode", ["auth", "login"], "win32", () => false)).toBe(
       "wsl.exe -e opencode auth login"
     );
@@ -195,20 +195,20 @@ describe("terminalCommand", () => {
 });
 
 describe("service", () => {
-  it("parseServiceUrl nimmt die letzte URL-Zeile", () => {
+  it("parseServiceUrl takes the last URL line", () => {
     expect(parseServiceUrl("starting…\nhttp://127.0.0.1:49374/\n")).toBe("http://127.0.0.1:49374");
     expect(parseServiceUrl("stopped")).toBeNull();
   });
 
-  it("serviceCommand meldet Erfolg mit URL bzw. die erste Fehlerzeile", async () => {
+  it("serviceCommand reports success with URL, or the first error line", async () => {
     const run = runner({
       "oc service start": { stdout: "http://127.0.0.1:49374\n" },
-      "oc service stop": { code: 1, stderr: "\nkein Dienst\nstack" }
+      "oc service stop": { code: 1, stderr: "\nno service\nstack" }
     });
     expect(await serviceCommand("oc", "start", run)).toEqual({
       ok: true,
       url: "http://127.0.0.1:49374"
     });
-    expect(await serviceCommand("oc", "stop", run)).toEqual({ ok: false, message: "kein Dienst" });
+    expect(await serviceCommand("oc", "stop", run)).toEqual({ ok: false, message: "no service" });
   });
 });

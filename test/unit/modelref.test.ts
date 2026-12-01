@@ -2,11 +2,11 @@ import { describe, expect, it } from "vitest";
 import { formatModelRef, parseModelRef } from "../../src/modelref";
 
 describe("parseModelRef", () => {
-  it("parst providerID/modelID", () => {
+  it("parses providerID/modelID", () => {
     expect(parseModelRef("twos/qwen3.8-27b")).toEqual({ providerID: "twos", id: "qwen3.8-27b" });
   });
 
-  it("parst providerID/modelID/variante", () => {
+  it("parses providerID/modelID/variant", () => {
     expect(parseModelRef("twos/qwen3.8-27b/high")).toEqual({
       providerID: "twos",
       id: "qwen3.8-27b",
@@ -14,7 +14,7 @@ describe("parseModelRef", () => {
     });
   });
 
-  it("behält Schrägstriche in der Variante bei", () => {
+  it("keeps slashes in the variant", () => {
     expect(parseModelRef("prov/model/var/sub")).toEqual({
       providerID: "prov",
       id: "model",
@@ -22,27 +22,27 @@ describe("parseModelRef", () => {
     });
   });
 
-  it("trimmt Leerzeichen", () => {
+  it("trims whitespace", () => {
     expect(parseModelRef("  prov/model  ")).toEqual({ providerID: "prov", id: "model" });
   });
 
   it.each([
-    ["", "leer"],
-    ["   ", "nur Leerzeichen"],
-    ["noparameter", "ohne Schrägstrich"],
-    ["/model", "leeres Provider"],
-    ["prov/", "leeres Modell"]
+    ["", "empty"],
+    ["   ", "whitespace only"],
+    ["noparameter", "no slash"],
+    ["/model", "empty provider"],
+    ["prov/", "empty model"]
   ] as [string, string][])("%s → undefined", (input) => {
     expect(parseModelRef(input)).toBeUndefined();
   });
 });
 
 describe("formatModelRef", () => {
-  it("ohne Variante", () => {
+  it("without variant", () => {
     expect(formatModelRef({ providerID: "twos", id: "qwen3.8-27b" })).toBe("twos/qwen3.8-27b");
   });
 
-  it("mit Variante", () => {
+  it("with variant", () => {
     expect(formatModelRef({ providerID: "twos", id: "qwen3.8-27b", variant: "high" })).toBe(
       "twos/qwen3.8-27b/high"
     );

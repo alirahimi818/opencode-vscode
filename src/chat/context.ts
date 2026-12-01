@@ -1,15 +1,14 @@
-/** Wandelt Nutzereingabe plus Anhaengte in ein PromptInput fuer den Server um. */
+/** Converts user input plus attachments into a PromptInput for the server. */
 import type { PromptInput } from "@opencode-ai/sdk/v2/types";
 import type { AttachmentRef } from "../protocol";
 
 /**
- * Wire-Form eines Prompt-Dateianhangs (Server 2.3.x, live verifiziert).
- * Der SDK-Typ `PromptInputFileAttachment` ist hier ungenau: der
- * Auswahl-Ausschnitt kommt **nicht** in `source` (das erwartet der Server
- * als `Prompt.FileSource` = `{type: "inline"} | {type: "uri", uri}`),
- * sondern in `mention` (`Prompt.Mention`). Ein flaches
- * `{start, end, text}` in `source` wird mit
- * `InvalidRequestError "Expected Prompt.FileSource"` abgewiesen.
+ * Wire form of a prompt file attachment (server 2.3.x, live verified).
+ * The SDK type `PromptInputFileAttachment` is inaccurate here: the selection
+ * excerpt does **not** go into `source` (the server expects
+ * `Prompt.FileSource` = `{type: "inline"} | {type: "uri", uri}` there) but
+ * into `mention` (`Prompt.Mention`). A flat `{start, end, text}` in `source`
+ * is rejected with `InvalidRequestError "Expected Prompt.FileSource"`.
  */
 export interface PromptFileInput {
   uri: string;
@@ -21,30 +20,30 @@ export interface PromptFileInput {
 export interface WirePromptInput extends Omit<PromptInput, "files"> {
   files?: PromptFileInput[];
   /**
-   * Zustellung bei laufender Antwort (`Session.Inbox.Delivery`, Server 2.4.3):
-   * "steer" (Standard) vor dem nächsten Modellaufruf, "queue" nach der
-   * laufenden Arbeit. Das SDK 1.19.6 kennt das Feld nicht.
+   * Delivery while a response is running (`Session.Inbox.Delivery`, server
+   * 2.4.3): "steer" (default) before the next model call, "queue" after the
+   * current work. SDK 1.19.6 lacks this field.
    */
   delivery?: "steer" | "queue";
   /**
-   * Explizit angehängte Skills (`PromptInput.SkillAttachment`, Server 2.3.x,
-   * live verifiziert: unbekannte ID → 400 `field: "skills"`). Das SDK
-   * 1.19.6 kennt das Feld nicht.
+   * Explicitly attached skills (`PromptInput.SkillAttachment`, server 2.3.x,
+   * live verified: unknown ID → 400 `field: "skills"`). SDK 1.19.6 lacks
+   * this field.
    */
   skills?: { id: string }[];
   /**
-   * Explizit angesprochene Agenten (`PromptInput.AgentAttachment`): der
-   * Haupt-Agent soll den Subagenten nutzen.
+   * Explicitly addressed agents (`PromptInput.AgentAttachment`): the main
+   * agent should use the subagent.
    */
   agents?: { name: string }[];
 }
 
 /**
- * - "file"/"selection" mit URI werden zu Prompt-Dateianhaengungen
- *   (Auswahl mit Start/Ende uebergeht `mention`).
- * - "image"-Anhaengte werden als data-URI-Dateien uebergeben.
- * - "workspace"-Anhaengte werden als Text-Praeambul vor die Eingabe gesetzt.
- * - "skill"-Anhaengte werden zu `skills: [{ id }]` (doppelte IDs einmal).
+ * - "file"/"selection" with a URI become prompt file attachments
+ *   (a selection with start/end is passed as `mention`).
+ * - "image" attachments are passed as data-URI files.
+ * - "workspace" attachments become a text preamble before the input.
+ * - "skill" attachments become `skills: [{ id }]` (duplicate IDs once).
  */
 export function toPromptInput(text: string, attachments: AttachmentRef[]): WirePromptInput {
   const files: NonNullable<WirePromptInput["files"]> = [];

@@ -1,15 +1,15 @@
 /**
- * MCP-Server dauerhaft in opencode.json(c) eintragen, (de)aktivieren und
- * entfernen. Bewusst vscode-frei (unit-testbar); Textänderungen laufen über
- * jsonc-parser, damit Kommentare und Formatierung der Datei erhalten bleiben.
+ * Persistently add, enable/disable and remove MCP servers in
+ * opencode.json(c). Deliberately vscode-free (unit-testable); text edits go
+ * through jsonc-parser so the file's comments and formatting are preserved.
  *
- * Live verifiziert (Server 2.3.2):
- * - Der Server liest beide Formen: v2 `mcp: { servers: { <name>: {…} } }`
- *   und v1 `mcp: { <name>: {…} }`.
- * - Änderungen an der Datei lädt er nach ~2 s selbst neu (kein Neustart).
- * - v2 deaktiviert mit `disabled: true`, v1 mit `enabled: false`.
- * - `PUT /api/experimental/mcp/{name}` wirkt nur zur Laufzeit und schreibt
- *   nichts – deshalb dieses Modul für die Persistenz.
+ * Live verified (server 2.3.2):
+ * - The server reads both forms: v2 `mcp: { servers: { <name>: {…} } }`
+ *   and v1 `mcp: { <name>: {…} }`.
+ * - It reloads file changes on its own after ~2 s (no restart).
+ * - v2 disables with `disabled: true`, v1 with `enabled: false`.
+ * - `PUT /api/experimental/mcp/{name}` only affects the runtime and writes
+ *   nothing – hence this module for persistence.
  */
 import { applyEdits, modify, parse, type JSONPath } from "jsonc-parser";
 import * as os from "node:os";
@@ -18,7 +18,7 @@ import * as path from "node:path";
 export interface McpLocalEntry {
   type: "local";
   command: string[];
-  /** Arbeitsverzeichnis; relativ = zum Projektordner (muss existieren). */
+  /** Working directory; relative = to the project folder (must exist). */
   cwd?: string;
   environment?: Record<string, string>;
 }
@@ -33,26 +33,26 @@ export type McpEntry = McpLocalEntry | McpRemoteEntry;
 
 export type McpConfigFormat = "v2" | "v1";
 
-/** Ein in einer Konfigurationsdatei eingetragener MCP-Server. */
+/** An MCP server entered in a config file. */
 export interface ConfiguredMcp {
   name: string;
   disabled: boolean;
   format: McpConfigFormat;
 }
 
-/** Vorlagen für den Schnell-Eintrag (Name = Vorschlag für den Schlüssel). */
+/** Presets for quick add (name = suggested key). */
 export interface McpPreset {
   id: string;
   name: string;
   entry: McpEntry;
 }
 
-/** Ablage für Playwright-Dateien (Screenshots, Snapshots) im Projekt. */
+/** Location for Playwright files (screenshots, snapshots) in the project. */
 export const PLAYWRIGHT_DIR = ".playwright-mcp";
 
 export const MCP_PRESETS: readonly McpPreset[] = [
   {
-    // Headless: unter WSL/Remote gibt es meist kein Display.
+    // Headless: WSL/remote usually has no display.
     id: "playwright",
     name: "playwright",
     entry: { type: "local", command: ["npx", "-y", "@playwright/mcp@latest", "--headless"] }
@@ -65,15 +65,15 @@ export const MCP_PRESETS: readonly McpPreset[] = [
 ];
 
 /**
- * Konkreter Eintrag einer Vorlage für den Ziel-Scope.
+ * Concrete entry of a preset for the target scope.
  *
- * Playwright (live verifiziert): Dateien mit explizitem Namen landen in der
- * „Workspace-Root“ – OpenCode meldet per MCP-roots den Projektordner, daher
- * lagen Screenshots wie `ui-main.png` im Projekt. Projekt-Scope: `cwd`
- * `.playwright-mcp` (relativ zum Projekt, muss existieren) + `--ignore-roots`
- * + `--output-dir .` → alle Dateien landen dort. Global gibt es den Ordner
- * nicht in jedem Projekt (fehlendes `cwd` = Startfehler), daher nur
- * `--output-dir` für automatisch benannte Dateien.
+ * Playwright (live verified): explicitly named files land in the "workspace
+ * root" – OpenCode reports the project folder via MCP roots, so screenshots
+ * like `ui-main.png` ended up in the project. Project scope: `cwd`
+ * `.playwright-mcp` (relative to the project, must exist) + `--ignore-roots`
+ * + `--output-dir .` → all files land there. Globally the folder does not
+ * exist in every project (missing `cwd` = startup error), so only
+ * `--output-dir` for automatically named files.
  */
 export function presetEntry(id: string, scope: "project" | "global"): McpEntry | undefined {
   const preset = MCP_PRESETS.find((p) => p.id === id);
@@ -88,7 +88,7 @@ export function presetEntry(id: string, scope: "project" | "global"): McpEntry |
     : { type: "local", command: [...preset.entry.command, "--output-dir", PLAYWRIGHT_DIR] };
 }
 
-/** Erlaubte Schlüssel für MCP-Server (Pfad-Segment der Server-API). */
+/** Allowed MCP server keys (path segment of the server API). */
 export function isValidMcpName(name: string): boolean {
   return /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(name);
 }
@@ -107,8 +107,8 @@ function parseRoot(text: string): Record<string, unknown> {
 }
 
 /**
- * Format der vorhandenen mcp-Sektion: `servers` → v2; Einträge mit
- * `type` direkt unter `mcp` → v1; leer/fehlend → v2 (Server-2.x-Form).
+ * Format of the existing mcp section: `servers` → v2; entries with `type`
+ * directly under `mcp` → v1; empty/missing → v2 (server 2.x form).
  */
 export function detectFormat(text: string): McpConfigFormat {
   const mcp = parseRoot(text).mcp;
@@ -118,7 +118,7 @@ export function detectFormat(text: string): McpConfigFormat {
   return v1 ? "v1" : "v2";
 }
 
-/** Alle in der Datei eingetragenen MCP-Server (beide Formen). */
+/** All MCP servers entered in the file (both forms). */
 export function listConfigured(text: string): ConfiguredMcp[] {
   const mcp = parseRoot(text).mcp;
   if (!isRecord(mcp)) return [];
@@ -145,39 +145,39 @@ function edit(text: string, p: JSONPath, value: unknown): string {
   return applyEdits(text, modify(text, p, value, FORMAT));
 }
 
-/** Trägt einen Server ein (überschreibt einen gleichnamigen Eintrag). */
+/** Adds a server (overwrites an entry with the same name). */
 export function addServer(text: string, name: string, entry: McpEntry): string {
   const base = text.trim().length === 0 ? EMPTY_CONFIG : text;
   return edit(base, entryPath(detectFormat(base), name), entry);
 }
 
-/** Setzt den dauerhaften Aktiv-Zustand; unbekannter Name → Text unverändert. */
+/** Sets the persistent enabled state; unknown name → text unchanged. */
 export function setServerDisabled(text: string, name: string, disabled: boolean): string {
   const found = listConfigured(text).find((c) => c.name === name);
   if (!found) return text;
   const p = entryPath(found.format, name);
-  // Aktiv = Schalter entfernen (Default des Servers), statt false/true zu schreiben.
+  // Enabled = remove the switch (server default) instead of writing false/true.
   return found.format === "v2"
     ? edit(text, [...p, "disabled"], disabled ? true : undefined)
     : edit(text, [...p, "enabled"], disabled ? false : undefined);
 }
 
-/** Entfernt einen Server; unbekannter Name → Text unverändert. */
+/** Removes a server; unknown name → text unchanged. */
 export function removeServer(text: string, name: string): string {
   const found = listConfigured(text).find((c) => c.name === name);
   if (!found) return text;
   return edit(text, entryPath(found.format, name), undefined);
 }
 
-/** Basisverzeichnis der globalen OpenCode-Konfiguration (XDG). */
+/** Base directory of the global OpenCode config (XDG). */
 export function globalConfigDir(env: NodeJS.ProcessEnv = process.env): string {
   const xdg = env.XDG_CONFIG_HOME;
   return path.join(xdg && xdg.length > 0 ? xdg : path.join(os.homedir(), ".config"), "opencode");
 }
 
 /**
- * Kandidaten der Konfigurationsdatei in Lese-Reihenfolge. Die erste
- * vorhandene wird bearbeitet; gibt es keine, wird die erste angelegt.
+ * Config file candidates in read order. The first existing one is edited;
+ * if none exists, the first is created.
  */
 export function configCandidates(scope: "project" | "global", workspaceDir?: string): string[] {
   if (scope === "global") {
@@ -194,21 +194,21 @@ export function configCandidates(scope: "project" | "global", workspaceDir?: str
 }
 
 // ---------------------------------------------------------------------------
-// Aufgabenliste des Agenten (`experimental.todo`)
+// Agent todo list (`experimental.todo`)
 // ---------------------------------------------------------------------------
 //
-// Schaltet das Tool `todowrite` frei – laut Server-Schema „Off by default in
-// every build“ (2.4.3). Der Server lädt die Datei nach ~2–4 s selbst neu
-// (live verifiziert); die Projekt-Datei überschreibt die globale.
+// Enables the `todowrite` tool – per the server schema "Off by default in
+// every build" (2.4.3). The server reloads the file on its own after ~2–4 s
+// (live verified); the project file overrides the global one.
 
-/** Wert von `experimental.todo` in der Datei (undefined = nicht gesetzt). */
+/** Value of `experimental.todo` in the file (undefined = not set). */
 export function todoFlag(text: string): boolean | undefined {
   const experimental = parseRoot(text).experimental;
   if (!isRecord(experimental)) return undefined;
   return typeof experimental.todo === "boolean" ? experimental.todo : undefined;
 }
 
-/** Setzt `experimental.todo` (Kommentare/Formatierung bleiben erhalten). */
+/** Sets `experimental.todo` (comments/formatting are preserved). */
 export function setTodoFlag(text: string, enabled: boolean): string {
   const base = text.trim().length === 0 ? EMPTY_CONFIG : text;
   return edit(base, ["experimental", "todo"], enabled);

@@ -1,11 +1,11 @@
 /**
- * Eigene Agenten anlegen (Markdown mit Frontmatter). vscode-frei.
+ * Creating custom agents (Markdown with frontmatter). vscode-free.
  *
- * Live verifiziert (Server 2.3.2): Projekt-Agenten liest der Server aus
- * `.opencode/agents/` und `.opencode/agent/`, globale aus
- * `~/.config/opencode/agents/`; `.claude/agents/` wird NICHT gelesen.
- * Frontmatter `description` + `mode` (primary | subagent | all), der Rumpf
- * ist der System-Prompt.
+ * Live verified (server 2.3.2): the server reads project agents from
+ * `.opencode/agents/` and `.opencode/agent/`, global ones from
+ * `~/.config/opencode/agents/`; `.claude/agents/` is NOT read.
+ * Frontmatter `description` + `mode` (primary | subagent | all), the body is
+ * the system prompt.
  */
 import * as path from "node:path";
 import { globalConfigDir } from "./mcpConfig";
@@ -20,7 +20,7 @@ export function agentFilePath(
   return path.join(workspaceDir, ".opencode", "agents", `${name}.md`);
 }
 
-/** Mögliche Dateien eines Agenten (Projekt vor global) – für "Datei öffnen". */
+/** Possible files of an agent (project before global) – for "Open file". */
 export function agentFileCandidates(
   id: string,
   workspaceDir?: string
@@ -42,7 +42,7 @@ function yamlString(value: string): string {
   return /^[\w ,.()/-]+$/.test(v) && !/^[\s-]/.test(v) ? v : JSON.stringify(v);
 }
 
-/** Agenten-Datei: Frontmatter + System-Prompt (leer → Gerüst). */
+/** Agent file: frontmatter + system prompt (empty → scaffold). */
 export function agentTemplate(
   description: string,
   mode: "primary" | "subagent",
@@ -63,7 +63,7 @@ export function agentTemplate(
   ].join("\n");
 }
 
-/** Prompt, mit dem der Agent die Agenten-Datei selbst schreibt (nur vorbereitet). */
+/** Prompt for the agent to write the agent file itself (only prepared, not sent). */
 export function agentAuthoringPrompt(
   name: string,
   description: string,

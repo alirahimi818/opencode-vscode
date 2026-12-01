@@ -1,8 +1,8 @@
 /**
- * ChatController-Tests: kompletter Ablauf gegen einen Fake-SDK-Client und
- * einen Fake-SSE-Stream (kein Netzwerk). Abgedeckt: Verbindung (ok, 401,
- * unerreichbar), Senden/Stoppen/Wiederholen, Live-Events, Permissions,
- * Fragen, Modellwahl, Webview-Handshake und -Nachrichten, Dispose.
+ * ChatController tests: complete flow against a fake SDK client and a fake
+ * SSE stream (no network). Covers: connection (ok, 401, unreachable),
+ * send/stop/retry, live events, permissions, questions, model selection,
+ * webview handshake and messages, dispose.
  */
 import type { OpencodeClient } from "@opencode-ai/sdk/v2/client";
 import type { ModelV2Info, SessionV2Info, V2Event } from "@opencode-ai/sdk/v2/types";
@@ -61,7 +61,7 @@ function ev(type: string, data: unknown, id = "evt_1"): V2Event {
   return { id, type, data } as unknown as V2Event;
 }
 
-/** Einfache Ereignis-Queue, die als AsyncGenerator (SSE-Stream-Fake) gelesen wird. */
+/** Simple event queue, read as an AsyncGenerator (SSE stream fake). */
 class EventQueue {
   private items: V2Event[] = [];
   private waiters: Array<() => void> = [];
@@ -204,11 +204,11 @@ interface Harness {
   permissionList: ReturnType<typeof vi.fn>;
   questionList: ReturnType<typeof vi.fn>;
   messages: ReturnType<typeof vi.fn>;
-  /** Fetch-Aufrufe an die Form-Endpunkte (Server 2.3.2), separat vom prompt. */
+  /** Fetch calls to the form endpoints (server 2.3.2), separate from prompt. */
   formFetch: ReturnType<typeof vi.fn>;
   catalog: ReturnType<typeof vi.fn>;
   sessionMutate: ReturnType<typeof vi.fn>;
-  /** Jobs-API (`/api/experimental/job…`, Server 2.4.3): Liste + cancel. */
+  /** Jobs API (`/api/experimental/job…`, server 2.4.3): list + cancel. */
   jobFetch: ReturnType<typeof vi.fn>;
   revertFetch: ReturnType<typeof vi.fn>;
   modelList: ReturnType<typeof vi.fn>;
@@ -228,9 +228,9 @@ function makeHarness(options: { includeWorkspace?: boolean } = {}): Harness {
   const list = vi.fn().mockResolvedValue(ok({ data: [sessionInfo()], cursor: undefined }));
   const create = vi
     .fn()
-    .mockResolvedValue(ok({ data: sessionInfo({ id: "ses_new", title: "Neu" }) }));
-  // sendPrompt geht per direktem fetch (flache Wire-Shape) – der globale
-  // fetch wird hier gestubbt; die Aufrufe landen im `prompt`-Spy.
+    .mockResolvedValue(ok({ data: sessionInfo({ id: "ses_new", title: "New" }) }));
+  // sendPrompt goes via direct fetch (flat wire shape) – the global
+  // fetch is stubbed here; the calls land in the `prompt` spy.
   const prompt = vi.fn(
     async (_input?: string, _init?: RequestInit) =>
       new Response(JSON.stringify({ data: { id: "adm_1", sessionID: "ses_new" } }), {
@@ -238,9 +238,9 @@ function makeHarness(options: { includeWorkspace?: boolean } = {}): Harness {
         headers: { "Content-Type": "application/json" }
       })
   );
-  // Form-Endpunkte (Server 2.3.2, listPendingQuestions/answerForm): GET
-  // liefert standardmaeßig 404 (älterer Server → Fallback auf die
-  // Legacy-`question.list`-Mocks), POST (Reply) 204.
+  // Form endpoints (server 2.3.2, listPendingQuestions/answerForm): GET
+  // returns 404 by default (older server → fallback to the legacy
+  // `question.list` mocks), POST (reply) 204.
   const formFetch = vi.fn(async (_url: string, init?: RequestInit) => {
     if (String(init?.method ?? "GET").toUpperCase() === "POST") {
       return new Response(null, { status: 204 });
@@ -250,9 +250,9 @@ function makeHarness(options: { includeWorkspace?: boolean } = {}): Harness {
       headers: { "Content-Type": "application/json" }
     });
   });
-  // Das Compact-Endpunkt geht ebenfalls per direktem fetch (das SDK
-  // 1.19.6 kann keinen Body senden; der Server verlangt ein leeres
-  // `{}`) – die Aufrufe landen im `compact`-Spy.
+  // The compact endpoint also goes via direct fetch (SDK 1.19.6 cannot
+  // send a body; the server requires an empty `{}`) – the calls land in
+  // the `compact` spy.
   const compact = vi.fn(
     async (_url: string, _init?: RequestInit) =>
       new Response(
@@ -260,14 +260,14 @@ function makeHarness(options: { includeWorkspace?: boolean } = {}): Harness {
         { status: 200, headers: { "Content-Type": "application/json" } }
       )
   );
-  // Katalog-Endpunkte (Server 2.3.x, direkter fetch): Skills und MCP.
+  // Catalog endpoints (server 2.3.x, direct fetch): skills and MCP.
   const catalog = vi.fn(async (url: string, _init?: RequestInit) => {
     const data = /\/api\/skill/.test(url)
       ? [
           {
             id: "review-pr",
             name: "review-pr",
-            description: "PRs reviewen",
+            description: "Review PRs",
             path: "/w/proj/.opencode/skills/review-pr/SKILL.md",
             content: "x"
           },
@@ -282,7 +282,7 @@ function makeHarness(options: { includeWorkspace?: boolean } = {}): Harness {
       headers: { "Content-Type": "application/json" }
     });
   });
-  // Zurückspulen (Server 2.3.2): stage liefert einen flachen `{ data }`-Body.
+  // Rewind (server 2.3.2): stage returns a flat `{ data }` body.
   const revertFetch = vi.fn(async (url: string, _init?: RequestInit) => {
     if (/\/revert\/stage$/.test(url)) {
       return new Response(
@@ -306,7 +306,7 @@ function makeHarness(options: { includeWorkspace?: boolean } = {}): Harness {
     }
     return new Response(null, { status: 204 });
   });
-  // Session umbenennen/löschen (PATCH/DELETE /api/session/{id}, Server 2.3.2).
+  // Session rename/delete (PATCH/DELETE /api/session/{id}, server 2.3.2).
   const sessionMutate = vi.fn(
     async (_url: string, _init?: RequestInit) => new Response(null, { status: 204 })
   );
@@ -322,8 +322,8 @@ function makeHarness(options: { includeWorkspace?: boolean } = {}): Harness {
     const url = String(input);
     const method = String(init?.method ?? "GET").toUpperCase();
     if (/\/api\/experimental\/job/.test(url)) return jobFetch(url, init);
-    // Permission-Antwort (Server 2.4.x: direkter POST mit `decision`) → auf
-    // den bisherigen Spy abbilden, damit die Erwartungen gleich bleiben.
+    // Permission reply (server 2.4.x: direct POST with `decision`) → map
+    // onto the existing spy so expectations stay the same.
     const perm = /\/api\/session\/([^/]+)\/permission\/([^/]+)\/reply$/.exec(url);
     if (perm) {
       const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, string>;
@@ -350,9 +350,9 @@ function makeHarness(options: { includeWorkspace?: boolean } = {}): Harness {
     if (/\/api\/(skill|mcp)|\/api\/experimental\/mcp\//.test(url)) return catalog(url, init);
     if (/\/form(\/|$)/.test(url)) return formFetch(input, init);
     if (/\/compact(\/|$)/.test(url)) return compact(input, init);
-    // createSession geht per direktem fetch (das SDK löscht leere
-    // Bodies) – über den `create`-Spy weiterleiten, damit die
-    // Bestands-Assertions an `h.create` gültig bleiben.
+    // createSession goes via direct fetch (the SDK drops empty bodies) –
+    // route through the `create` spy so the existing assertions on
+    // `h.create` stay valid.
     if (url.endsWith("/api/session")) {
       const body = init?.body ? JSON.parse(String(init.body)) : {};
       const result = (await create(body)) as {
@@ -381,10 +381,10 @@ function makeHarness(options: { includeWorkspace?: boolean } = {}): Harness {
       data: [
         {
           name: "init",
-          template: "Initialisiere das Projekt.",
-          description: "Initialisiert das Projekt."
+          template: "Initialize the project.",
+          description: "Initializes the project."
         },
-        { name: "review", template: "Reviewe den Code." }
+        { name: "review", template: "Review the code." }
       ]
     })
   );
@@ -399,7 +399,7 @@ function makeHarness(options: { includeWorkspace?: boolean } = {}): Harness {
           mode: "primary",
           hidden: false,
           permissions: [],
-          description: "Baut und ändert Code."
+          description: "Builds and modifies code."
         },
         {
           id: "plan",
@@ -506,7 +506,7 @@ function makeController(
 
 const tick = (ms = 0): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Gibt das Event-Loop Zeit, damit asynchrone Aeste (Stream, Refreshes) ankommen. */
+/** Gives the event loop time so async parts (stream, refreshes) arrive. */
 async function settle(n = 4): Promise<void> {
   for (let i = 0; i < n; i++) await tick();
 }
@@ -516,19 +516,19 @@ async function connect(c: ControllerSetup): Promise<void> {
   await settle();
 }
 
-/** Erstes Argument des i-ten Mock-Aufrufs (undefined, wenn nicht aufgerufen). */
+/** First argument of the i-th mock call (undefined if not called). */
 function argOf(fn: ReturnType<typeof vi.fn>, i = 0): unknown {
   const calls = fn.mock.calls[i];
   return calls ? calls[0] : undefined;
 }
 
-/** JSON-Body des i-ten Prompt-POST-Aufrufs (fetch-Spy aus dem Harness). */
+/** JSON body of the i-th prompt POST call (fetch spy from the harness). */
 function promptBodyOf(fn: ReturnType<typeof vi.fn>, i = 0): Record<string, unknown> {
   const call = fn.mock.calls[i] as [string, RequestInit | undefined] | undefined;
   return JSON.parse(String(call?.[1]?.body)) as Record<string, unknown>;
 }
 
-/** URL des i-ten Prompt-POST-Aufrufs (fetch-Spy aus dem Harness). */
+/** URL of the i-th prompt POST call (fetch spy from the harness). */
 function promptUrlOf(fn: ReturnType<typeof vi.fn>, i = 0): string | undefined {
   const call = fn.mock.calls[i] as [string] | undefined;
   return call?.[0];
@@ -536,8 +536,8 @@ function promptUrlOf(fn: ReturnType<typeof vi.fn>, i = 0): string | undefined {
 
 afterEach(() => vi.unstubAllGlobals());
 
-/** Verbunden + Prompt gesendet (aktive Session "ses_new"); Webview registriert. */
-async function sendInConnected(c: ControllerSetup, text = "Hallo Welt"): Promise<FakeWebview> {
+/** Connected + prompt sent (active session "ses_new"); webview registered. */
+async function sendInConnected(c: ControllerSetup, text = "Hello world"): Promise<FakeWebview> {
   await connect(c);
   const wv = makeWebview();
   c.controller.registerWebview(wv.wv);
@@ -547,8 +547,8 @@ async function sendInConnected(c: ControllerSetup, text = "Hallo Welt"): Promise
 
 // ---------------------------------------------------------------------------
 
-describe("ChatController: Einrichtung", () => {
-  it("meldet no-models, wenn der Server keine Modelle liefert, und hebt es wieder auf", async () => {
+describe("ChatController: Setup", () => {
+  it("reports no-models when the server delivers no models, and clears it again", async () => {
     const h = makeHarness();
     h.modelList.mockResolvedValue(ok({ location: { directory: "/w/proj" }, data: [] }));
     const c = makeController(h);
@@ -564,7 +564,7 @@ describe("ChatController: Einrichtung", () => {
     expect(wv.last("setupIssue")).toEqual({ type: "setupIssue", issue: null });
   });
 
-  it("schickt den Einrichtungs-Zustand im Snapshot und leitet Aktionen weiter", async () => {
+  it("sends the setup state in the snapshot and forwards actions", async () => {
     const h = makeHarness();
     const setupAction = vi.fn();
     h.actions.setupAction = setupAction;
@@ -584,8 +584,8 @@ describe("ChatController: Einrichtung", () => {
   });
 });
 
-describe("ChatController: Verbindung", () => {
-  it("Ping ok -> verbunden, Stream offen, Modelle und Sessions geladen", async () => {
+describe("ChatController: Connection", () => {
+  it("Ping ok -> connected, stream open, models and sessions loaded", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = makeWebview();
@@ -614,7 +614,7 @@ describe("ChatController: Verbindung", () => {
     expect(c.statuses.some((s) => s.status === "connected")).toBe(true);
   });
 
-  it("falsches Passwort -> auth-error, Stream wird nicht geöffnet", async () => {
+  it("wrong password -> auth-error, stream is not opened", async () => {
     const h = makeHarness();
     h.list.mockResolvedValue(
       fail(401, { _tag: "UnauthorizedError", message: "Authentication required" })
@@ -627,7 +627,7 @@ describe("ChatController: Verbindung", () => {
     expect(c.statuses.some((s) => s.status === "auth-error")).toBe(true);
   });
 
-  it("Server unerreichbar -> unreachable", async () => {
+  it("server unreachable -> unreachable", async () => {
     const h = makeHarness();
     h.list.mockRejectedValue(new Error("fetch failed"));
     const c = makeController(h);
@@ -638,20 +638,20 @@ describe("ChatController: Verbindung", () => {
   });
 });
 
-describe("ChatController: Senden / Stoppen / Wiederholen", () => {
-  it("send legt Session an (mit Workspace) und übermittelt den Prompt", async () => {
+describe("ChatController: Send / Stop / Retry", () => {
+  it("send creates the session (with workspace) and transmits the prompt", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = makeWebview();
     c.controller.registerWebview(wv.wv);
     await connect(c);
-    await c.controller.send("Hallo Welt", []);
+    await c.controller.send("Hello world", []);
     expect(h.create).toHaveBeenCalledTimes(1);
     const createArg = argOf(h.create) as { location?: { directory?: string } };
     expect(createArg.location?.directory).toBe("/w/proj");
     expect(h.prompt).toHaveBeenCalledTimes(1);
     expect(promptUrlOf(h.prompt)).toBe("http://127.0.0.1:4096/api/session/ses_new/prompt");
-    expect(promptBodyOf(h.prompt)).toEqual({ text: "Hallo Welt" });
+    expect(promptBodyOf(h.prompt)).toEqual({ text: "Hello world" });
     expect(h.memento.map.get("opencodeChat.activeSession")).toBe("ses_new");
     expect(wv.last("sessionList")).toMatchObject({ type: "sessionList", activeID: "ses_new" });
     expect(wv.last("attachments")).toMatchObject({
@@ -661,9 +661,9 @@ describe("ChatController: Senden / Stoppen / Wiederholen", () => {
     });
   });
 
-  it("verbraucht Composer-Chips nach erfolgreichem Senden", async () => {
-    // Regression: klebte der Chip nach dem Senden, versendete ein leeres
-    // Enter dieselben Anhänge erneut.
+  it("consumes the composer chips after a successful send", async () => {
+    // Regression: if the chip stuck around after sending, an empty
+    // Enter would resend the same attachments.
     const h = makeHarness();
     const c = makeController(h);
     const wv = makeWebview();
@@ -675,7 +675,7 @@ describe("ChatController: Senden / Stoppen / Wiederholen", () => {
       label: "bild.png",
       dataUrl: "data:image/png;base64,QUJD"
     };
-    await c.controller.send("Blick", [chip]);
+    await c.controller.send("Glance", [chip]);
     expect(h.prompt).toHaveBeenCalledTimes(1);
     expect(wv.last("attachments")).toMatchObject({
       type: "attachments",
@@ -684,26 +684,26 @@ describe("ChatController: Senden / Stoppen / Wiederholen", () => {
     });
   });
 
-  it("Workspace-Kontext wird als Praeambul vor die Eingabe gesetzt", async () => {
+  it("workspace context is set as a preamble before the input", async () => {
     const h = makeHarness({ includeWorkspace: true });
     const c = makeController(h);
-    await sendInConnected(c, "Hallo");
+    await sendInConnected(c, "Hello");
     const text = promptBodyOf(h.prompt).text as string;
     expect(text).toContain("proj (/w/proj)");
-    expect(text).toContain("Hallo");
+    expect(text).toContain("Hello");
   });
 
-  it("send ohne Verbindung blockt und meldet sich", async () => {
+  it("send without a connection blocks and notifies", async () => {
     const h = makeHarness();
     const c = makeController(h);
-    await c.controller.send("Hallo", []);
+    await c.controller.send("Hello", []);
     expect(h.create).not.toHaveBeenCalled();
     expect(h.prompt).not.toHaveBeenCalled();
     expect(c.notified.length).toBe(1);
     expect(c.notified[0]?.kind).toBe("error");
   });
 
-  it("send bei auth-error blockt und meldet sich", async () => {
+  it("send on auth-error blocks and notifies", async () => {
     const h = makeHarness();
     h.list.mockResolvedValue(
       fail(401, { _tag: "UnauthorizedError", message: "Authentication required" })
@@ -711,13 +711,13 @@ describe("ChatController: Senden / Stoppen / Wiederholen", () => {
     const c = makeController(h);
     await c.controller.reconnect();
     await settle();
-    await c.controller.send("Hallo", []);
+    await c.controller.send("Hello", []);
     expect(h.create).not.toHaveBeenCalled();
     expect(h.prompt).not.toHaveBeenCalled();
     expect(c.notified[0]?.kind).toBe("error");
   });
 
-  it("stop unterbricht die aktive Session", async () => {
+  it("stop interrupts the active session", async () => {
     const h = makeHarness();
     const c = makeController(h);
     await sendInConnected(c);
@@ -727,19 +727,19 @@ describe("ChatController: Senden / Stoppen / Wiederholen", () => {
     expect(arg.sessionID).toBe("ses_new");
   });
 
-  it("compact kompaktiert die Session und laedt die Historie neu", async () => {
+  it("compact compacts the session and reloads the history", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = await sendInConnected(c);
     const messagesBefore = h.messages.mock.calls.length;
     await c.controller.compact();
     expect(h.compact).toHaveBeenCalledTimes(1);
-    // Direkter POST mit leerem JSON-Body (der Server lehnt einen
-    // POST ohne Body ab) an die korrekte Session.
+    // Direct POST with an empty JSON body (the server rejects a
+    // POST without body) to the correct session.
     expect(promptUrlOf(h.compact)).toBe("http://127.0.0.1:4096/api/session/ses_new/compact");
     const compactCall = h.compact.mock.calls[0] as [string, RequestInit | undefined];
     expect(JSON.parse(String(compactCall[1]?.body))).toEqual({});
-    // Historie wird nach dem Aufruf neu geladen und frischer chatState verschickt.
+    // History is reloaded after the call and a fresh chatState is sent.
     expect(h.messages.mock.calls.length).toBeGreaterThan(messagesBefore);
     expect(c.notified.some((n) => n.kind === "info")).toBe(true);
     const st = wv.last("chatState");
@@ -749,23 +749,23 @@ describe("ChatController: Senden / Stoppen / Wiederholen", () => {
     }
   });
 
-  it("Zustellart: queue/steer gehen als delivery mit, interrupt stoppt erst", async () => {
+  it("delivery type: queue/steer go along as delivery, interrupt stops first", async () => {
     const h = makeHarness();
     const c = makeController(h);
     await sendInConnected(c);
     h.queue.push(ev("session.status", { sessionID: "ses_new", status: { type: "busy" } }));
     await settle();
-    await c.controller.send("später bitte", [], undefined, "queue");
-    expect(promptBodyOf(h.prompt, 1)).toEqual({ text: "später bitte", delivery: "queue" });
-    await c.controller.send("sofort", [], undefined, "steer");
-    expect(promptBodyOf(h.prompt, 2)).toEqual({ text: "sofort", delivery: "steer" });
+    await c.controller.send("later please", [], undefined, "queue");
+    expect(promptBodyOf(h.prompt, 1)).toEqual({ text: "later please", delivery: "queue" });
+    await c.controller.send("now", [], undefined, "steer");
+    expect(promptBodyOf(h.prompt, 2)).toEqual({ text: "now", delivery: "steer" });
     h.interrupt.mockClear();
-    await c.controller.send("neu anfangen", [], undefined, "interrupt");
+    await c.controller.send("start over", [], undefined, "interrupt");
     expect(h.interrupt).toHaveBeenCalledWith({ sessionID: "ses_new" }, expect.anything());
-    expect(promptBodyOf(h.prompt, 3)).toEqual({ text: "neu anfangen" });
+    expect(promptBodyOf(h.prompt, 3)).toEqual({ text: "start over" });
   });
 
-  it("compact bei busy Session wird abgelehnt (kein Serveraufruf)", async () => {
+  it("compact on a busy session is rejected (no server call)", async () => {
     const h = makeHarness();
     const c = makeController(h);
     await sendInConnected(c);
@@ -776,13 +776,13 @@ describe("ChatController: Senden / Stoppen / Wiederholen", () => {
     expect(c.notified.some((n) => n.kind === "error")).toBe(true);
   });
 
-  it("compact-Fehler wird als Fehler benachrichtigt", async () => {
+  it("compact errors are notified as errors", async () => {
     const h = makeHarness();
     const c = makeController(h);
     await sendInConnected(c);
     h.compact.mockImplementation(
       async () =>
-        new Response(JSON.stringify({ _tag: "ConflictError", message: "Session aktiv" }), {
+        new Response(JSON.stringify({ _tag: "ConflictError", message: "Session active" }), {
           status: 409,
           headers: { "Content-Type": "application/json" }
         })
@@ -791,7 +791,7 @@ describe("ChatController: Senden / Stoppen / Wiederholen", () => {
     expect(c.notified.some((n) => n.kind === "error")).toBe(true);
   });
 
-  it("retry sendet den letzten User-Prompt erneut", async () => {
+  it("retry resends the last user prompt", async () => {
     const h = makeHarness();
     const c = makeController(h);
     await sendInConnected(c);
@@ -802,17 +802,17 @@ describe("ChatController: Senden / Stoppen / Wiederholen", () => {
       data: {
         inboxID: "msg_u1",
         sessionID: "ses_new",
-        item: { type: "user", payload: { text: "Hallo Welt" }, delivery: "steer" }
+        item: { type: "user", payload: { text: "Hello world" }, delivery: "steer" }
       }
     } as unknown as V2Event);
     await settle();
     await c.controller.retry();
     expect(h.prompt).toHaveBeenCalledTimes(2);
     expect(promptUrlOf(h.prompt, 1)).toBe("http://127.0.0.1:4096/api/session/ses_new/prompt");
-    expect(promptBodyOf(h.prompt, 1).text).toBe("Hallo Welt");
+    expect(promptBodyOf(h.prompt, 1).text).toBe("Hello world");
   });
 
-  it("retry ohne Nutzernachricht meldet Fehler", async () => {
+  it("retry without a user message reports an error", async () => {
     const h = makeHarness();
     const c = makeController(h);
     await connect(c);
@@ -824,7 +824,7 @@ describe("ChatController: Senden / Stoppen / Wiederholen", () => {
 });
 
 describe("ChatController: Live-Events", () => {
-  it("leitet Text-Deltas der aktiven Session an den Webview weiter", async () => {
+  it("forwards text deltas of the active session to the webview", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = await sendInConnected(c);
@@ -835,7 +835,7 @@ describe("ChatController: Live-Events", () => {
       data: {
         inboxID: "msg_u1",
         sessionID: "ses_new",
-        item: { type: "user", payload: { text: "Hallo Welt" }, delivery: "steer" }
+        item: { type: "user", payload: { text: "Hello world" }, delivery: "steer" }
       }
     } as unknown as V2Event);
     h.queue.push(ev("session.execution.started", { sessionID: "ses_new" }));
@@ -884,7 +884,7 @@ describe("ChatController: Live-Events", () => {
     expect(roles).toEqual(["user", "assistant"]);
   });
 
-  it("Busy-Statuswechsel emittiert busyChanged", async () => {
+  it("busy status changes emit busyChanged", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = await sendInConnected(c);
@@ -899,8 +899,8 @@ describe("ChatController: Live-Events", () => {
   });
 });
 
-describe("ChatController: Permissions und Fragen", () => {
-  it("Permission-Karte erscheint und verschwindet nach Antwort", async () => {
+describe("ChatController: Permissions and Questions", () => {
+  it("permission card appears and disappears after the answer", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = await sendInConnected(c);
@@ -939,7 +939,7 @@ describe("ChatController: Permissions und Fragen", () => {
     }
   });
 
-  it("Frage wird ueber die Server-API beantwortet", async () => {
+  it("question is answered via the server API", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = await sendInConnected(c);
@@ -949,9 +949,9 @@ describe("ChatController: Permissions und Fragen", () => {
         sessionID: "ses_new",
         questions: [
           {
-            header: "Farbe",
-            question: "Welche Farbe?",
-            options: [{ label: "Rot", description: "" }],
+            header: "Color",
+            question: "Which color?",
+            options: [{ label: "Red", description: "" }],
             multiple: false,
             custom: false
           }
@@ -962,23 +962,23 @@ describe("ChatController: Permissions und Fragen", () => {
     expect(wv.last("questionRequested")).toMatchObject({
       type: "questionRequested",
       sessionID: "ses_new",
-      question: { id: "q1", questions: [{ header: "Farbe", question: "Welche Farbe?" }] }
+      question: { id: "q1", questions: [{ header: "Color", question: "Which color?" }] }
     });
-    await c.controller.answerQuestion("ses_new", "q1", [["Rot"]]);
+    await c.controller.answerQuestion("ses_new", "q1", [["Red"]]);
     expect(h.questionReply).toHaveBeenCalledTimes(1);
     const arg = argOf(h.questionReply) as {
       sessionID: string;
       requestID: string;
       questionV2Reply: { answers: string[][] };
     };
-    expect(arg.questionV2Reply.answers).toEqual([["Rot"]]);
+    expect(arg.questionV2Reply.answers).toEqual([["Red"]]);
     expect(wv.last("questionResolved")).toMatchObject({
       type: "questionResolved",
       requestID: "q1"
     });
   });
 
-  it("beantwortet Frage-Forms (Server 2.3.2) ueber den Form-Endpunkt", async () => {
+  it("answers question forms (server 2.3.2) via the form endpoint", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = await sendInConnected(c);
@@ -992,16 +992,16 @@ describe("ChatController: Permissions und Fragen", () => {
           fields: [
             {
               key: "q0",
-              title: "Farbe",
-              description: "Welche Farbe?",
+              title: "Color",
+              description: "Which color?",
               type: "string",
-              options: [{ value: "Rot", label: "Rot", description: "" }],
+              options: [{ value: "Red", label: "Red", description: "" }],
               custom: true
             },
             {
               key: "q1",
-              title: "Groesse",
-              description: "Mehrere moeglich.",
+              title: "Size",
+              description: "Multiple possible.",
               type: "multiselect",
               options: [
                 { value: "A", label: "A", description: "" },
@@ -1018,22 +1018,22 @@ describe("ChatController: Permissions und Fragen", () => {
       sessionID: "ses_new",
       question: { id: "frm_1", questions: [{ key: "q0" }, { key: "q1" }] }
     });
-    await c.controller.answerQuestion("ses_new", "frm_1", [["Rot"], ["A", "B"]]);
+    await c.controller.answerQuestion("ses_new", "frm_1", [["Red"], ["A", "B"]]);
     expect(h.questionReply).not.toHaveBeenCalled();
     expect(h.formFetch).toHaveBeenCalledTimes(1);
     const [url, init] = h.formFetch.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("http://127.0.0.1:4096/api/session/ses_new/form/frm_1/reply");
     expect(init?.method).toBe("POST");
-    expect(JSON.parse(String(init?.body))).toEqual({ answer: { q0: "Rot", q1: ["A", "B"] } });
+    expect(JSON.parse(String(init?.body))).toEqual({ answer: { q0: "Red", q1: ["A", "B"] } });
     expect(wv.last("questionResolved")).toMatchObject({
       type: "questionResolved",
       requestID: "frm_1"
     });
   });
 
-  it("openSession stellt ausstehende Requests aus dem Server wieder her", async () => {
-    // Regression: nach einem Reconnect wurden question.v2.asked-Events nicht
-    // erneut gesendet; die Session blieb "busy", ohne dass eine Karte kam.
+  it("openSession restores pending requests from the server", async () => {
+    // Regression: after a reconnect, question.v2.asked events were not
+    // resent; the session stayed "busy" without any card coming.
     const h = makeHarness();
     h.questionList.mockResolvedValue(
       ok({
@@ -1043,9 +1043,9 @@ describe("ChatController: Permissions und Fragen", () => {
             sessionID: "ses_new",
             questions: [
               {
-                header: "Farbe",
-                question: "Welche?",
-                options: [{ label: "Rot", description: "" }],
+                header: "Color",
+                question: "Which?",
+                options: [{ label: "Red", description: "" }],
                 custom: true
               }
             ]
@@ -1073,9 +1073,9 @@ describe("ChatController: Permissions und Fragen", () => {
           sessionID: "ses_new",
           questions: [
             {
-              header: "Farbe",
-              question: "Welche?",
-              options: [{ label: "Rot", description: "" }],
+              header: "Color",
+              question: "Which?",
+              options: [{ label: "Red", description: "" }],
               multiple: false,
               custom: true
             }
@@ -1088,7 +1088,7 @@ describe("ChatController: Permissions und Fragen", () => {
     }
   });
 
-  it("behaelt bei Fetch-Fehler die lokalen Karten", async () => {
+  it("keeps local cards on a fetch error", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = await sendInConnected(c);
@@ -1097,7 +1097,7 @@ describe("ChatController: Permissions und Fragen", () => {
         id: "q1",
         sessionID: "ses_new",
         questions: [
-          { header: "Farbe", question: "Welche?", options: [{ label: "Rot", description: "" }] }
+          { header: "Color", question: "Which?", options: [{ label: "Red", description: "" }] }
         ]
       })
     );
@@ -1112,7 +1112,7 @@ describe("ChatController: Permissions und Fragen", () => {
     }
   });
 
-  it("holt bei busy ohne Karten ausstehende Requests per Stuck-Check nach", async () => {
+  it("fetches pending requests via the stuck-check when busy without cards", async () => {
     const h = makeHarness();
     h.questionList.mockResolvedValue(
       ok({
@@ -1120,7 +1120,7 @@ describe("ChatController: Permissions und Fragen", () => {
           {
             id: "q1",
             sessionID: "ses_new",
-            questions: [{ header: "Farbe", question: "Welche?", options: [], custom: true }]
+            questions: [{ header: "Color", question: "Which?", options: [], custom: true }]
           }
         ]
       })
@@ -1139,7 +1139,7 @@ describe("ChatController: Permissions und Fragen", () => {
           id: "q1",
           sessionID: "ses_new",
           questions: [
-            { header: "Farbe", question: "Welche?", options: [], multiple: false, custom: true }
+            { header: "Color", question: "Which?", options: [], multiple: false, custom: true }
           ]
         }
       ]);
@@ -1147,8 +1147,8 @@ describe("ChatController: Permissions und Fragen", () => {
   });
 });
 
-describe("ChatController: Webview-Handshake und -Nachrichten", () => {
-  it("sendet beim Registrieren und auf ready den vollen Snapshot", async () => {
+describe("ChatController: Webview Handshake and Messages", () => {
+  it("sends the full snapshot on registration and on ready", async () => {
     const h = makeHarness();
     const c = makeController(h);
     await connect(c);
@@ -1167,7 +1167,7 @@ describe("ChatController: Webview-Handshake und -Nachrichten", () => {
     expect(wv.count("chatState")).toBe(1);
   });
 
-  it("liefert focusInput genau einmal an den naechsten Webview", () => {
+  it("delivers focusInput exactly once to the next webview", () => {
     const h = makeHarness();
     const c = makeController(h);
     c.controller.requestFocusInput();
@@ -1179,7 +1179,7 @@ describe("ChatController: Webview-Handshake und -Nachrichten", () => {
     expect(wv2.received.some((m) => m.type === "focusInput")).toBe(false);
   });
 
-  it("newSession raeumt die aktive Session", async () => {
+  it("newSession clears the active session", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = await sendInConnected(c);
@@ -1189,22 +1189,22 @@ describe("ChatController: Webview-Handshake und -Nachrichten", () => {
     expect(wv.last("chatState")).toMatchObject({ type: "chatState", sessionID: "" });
   });
 
-  it("renameSession: der Server-Titel erscheint in der Session-Liste", async () => {
+  it("renameSession: the server title appears in the session list", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = await sendInConnected(c);
-    // Der Server liefert nach dem PATCH den neuen Titel.
-    h.list.mockResolvedValue(ok({ data: [sessionInfo({ id: "ses_a", title: "Mein Titel" })] }));
-    wv.send({ type: "renameSession", sessionID: "ses_a", title: "Mein Titel" });
+    // The server delivers the new title after the PATCH.
+    h.list.mockResolvedValue(ok({ data: [sessionInfo({ id: "ses_a", title: "My title" })] }));
+    wv.send({ type: "renameSession", sessionID: "ses_a", title: "My title" });
     await settle();
     const sl = wv.last("sessionList");
     expect(sl && sl.type === "sessionList" ? sl.sessions.map((s) => s.title) : []).toContain(
-      "Mein Titel"
+      "My title"
     );
     expect(h.titles.titleOf("ses_a")).toBeUndefined();
   });
 
-  it("searchSessions gibt den Suchbegriff an den Server weiter", async () => {
+  it("searchSessions passes the search term to the server", async () => {
     const h = makeHarness();
     const c = makeController(h);
     await connect(c);
@@ -1216,7 +1216,7 @@ describe("ChatController: Webview-Handshake und -Nachrichten", () => {
     );
   });
 
-  it("Chat-Liste ist standardmäßig auf den Projektordner beschränkt", async () => {
+  it("chat list is restricted to the project folder by default", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = makeWebview();
@@ -1230,7 +1230,7 @@ describe("ChatController: Webview-Handshake und -Nachrichten", () => {
     expect(wv.last("sessionList")).toMatchObject({ scope: "project", projectAvailable: true });
   });
 
-  it("setSessionScope 'all' lädt ohne Filter und wird gespeichert", async () => {
+  it("setSessionScope 'all' loads without a filter and is stored", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = makeWebview();
@@ -1242,12 +1242,12 @@ describe("ChatController: Webview-Handshake und -Nachrichten", () => {
     expect(last.directory).toBeUndefined();
     expect(wv.last("sessionList")).toMatchObject({ scope: "all" });
     expect(h.memento.map.get("opencodeChat.sessionScope")).toBe("all");
-    // Neuer Controller übernimmt den gespeicherten Umfang.
+    // A new controller takes over the stored scope.
     const c2 = makeController(h);
     await connect(c2);
     await settle();
     expect((h.list.mock.calls.at(-1)?.[0] as Record<string, unknown>).directory).toBeUndefined();
-    // Zurück auf Projekt: Schlüssel wird entfernt.
+    // Back to project: the key is removed.
     await c2.controller.setSessionScope("project");
     expect(h.memento.map.has("opencodeChat.sessionScope")).toBe(false);
     expect(h.list).toHaveBeenLastCalledWith(
@@ -1256,7 +1256,7 @@ describe("ChatController: Webview-Handshake und -Nachrichten", () => {
     );
   });
 
-  it("ohne Workspace-Ordner: alle Chats, kein Umschalter", async () => {
+  it("without a workspace folder: all chats, no toggle", async () => {
     const h = makeHarness();
     h.workspace = null;
     const c = makeController(h);
@@ -1268,7 +1268,7 @@ describe("ChatController: Webview-Handshake und -Nachrichten", () => {
     expect(wv.last("sessionList")).toMatchObject({ scope: "all", projectAvailable: false });
   });
 
-  it("stop-Nachricht aus dem Webview unterbricht", async () => {
+  it("stop message from the webview interrupts", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = await sendInConnected(c);
@@ -1277,7 +1277,7 @@ describe("ChatController: Webview-Handshake und -Nachrichten", () => {
     expect(h.interrupt).toHaveBeenCalledTimes(1);
   });
 
-  it("compactSession-Nachricht aus dem Webview kompaktiert", async () => {
+  it("compactSession message from the webview compacts", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = await sendInConnected(c);
@@ -1289,21 +1289,21 @@ describe("ChatController: Webview-Handshake und -Nachrichten", () => {
     expect(JSON.parse(String(compactCall[1]?.body))).toEqual({});
   });
 
-  it("compactionEnded laedt die Historie neu (asynchrone Server-Zusammenfassung)", async () => {
+  it("compactionEnded reloads the history (async server summary)", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = await sendInConnected(c);
     const callsBefore = h.messages.mock.calls.length;
     h.queue.push(ev("session.next.compaction.ended", { sessionID: "ses_new", timestamp: 500 }));
     await settle(8);
-    // Der Server hat die Historie umgeschrieben – die Extension lädt sie
-    // neu und verschickt einen frischen chatState.
+    // The server rewrote the history – the extension reloads it
+    // and sends a fresh chatState.
     expect(h.messages.mock.calls.length).toBeGreaterThan(callsBefore);
     const st = wv.last("chatState");
     expect(st).toMatchObject({ type: "chatState", sessionID: "ses_new" });
   });
 
-  it("ignoriert unbekannte und fehlformatierte Nachrichten", async () => {
+  it("ignores unknown and malformed messages", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = makeWebview();
@@ -1316,8 +1316,8 @@ describe("ChatController: Webview-Handshake und -Nachrichten", () => {
   });
 });
 
-describe("ChatController: Modelle", () => {
-  it("selectModel speichert die Auswahl und broadcastet sie", async () => {
+describe("ChatController: Models", () => {
+  it("selectModel stores the selection and broadcasts it", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = makeWebview();
@@ -1334,7 +1334,7 @@ describe("ChatController: Modelle", () => {
     });
   });
 
-  it("selectModel wechselt das Modell der aktiven Session", async () => {
+  it("selectModel switches the model of the active session", async () => {
     const h = makeHarness();
     const c = makeController(h);
     await sendInConnected(c);
@@ -1346,8 +1346,8 @@ describe("ChatController: Modelle", () => {
   });
 });
 
-describe("ChatController: Permission-Modi", () => {
-  it("chatState enthaelt den Permission-Modus (Standard: ask)", async () => {
+describe("ChatController: Permission Modes", () => {
+  it("chatState contains the permission mode (default: ask)", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = await sendInConnected(c);
@@ -1358,7 +1358,7 @@ describe("ChatController: Permission-Modi", () => {
     }
   });
 
-  it("setPermissionMode aus dem Webview speichert den Modus (chatState-Bestaetigung)", async () => {
+  it("setPermissionMode from the webview stores the mode (chatState confirmation)", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = await sendInConnected(c);
@@ -1370,7 +1370,7 @@ describe("ChatController: Permission-Modi", () => {
     }
   });
 
-  it("bypass fragt vorher nach; Ablehnen laesst den Modus unveraendert", async () => {
+  it("bypass asks beforehand; declining leaves the mode unchanged", async () => {
     const h = makeHarness();
     const confirm = vi.fn(async () => false);
     h.actions.confirmBypassMode = confirm;
@@ -1385,7 +1385,7 @@ describe("ChatController: Permission-Modi", () => {
     }
   });
 
-  it("bypass nach Bestaetigung aktiv; erneute Wahl fragt nicht noch einmal", async () => {
+  it("bypass active after confirmation; re-selecting does not ask again", async () => {
     const h = makeHarness();
     const confirm = vi.fn(async () => true);
     h.actions.confirmBypassMode = confirm;
@@ -1400,7 +1400,7 @@ describe("ChatController: Permission-Modi", () => {
     expect(confirm).toHaveBeenCalledTimes(1);
   });
 
-  it("auto fragt nicht nach", async () => {
+  it("auto does not ask", async () => {
     const h = makeHarness();
     const confirm = vi.fn(async () => false);
     h.actions.confirmBypassMode = confirm;
@@ -1411,7 +1411,7 @@ describe("ChatController: Permission-Modi", () => {
     expect(confirm).not.toHaveBeenCalled();
   });
 
-  it("Modus auto genehmigt Datei-Permissionen automatisch (reply once)", async () => {
+  it("mode auto approves file permissions automatically (reply once)", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = await sendInConnected(c);
@@ -1432,12 +1432,12 @@ describe("ChatController: Permission-Modi", () => {
       requestID: "perm1",
       reply: "once"
     });
-    // Die Karte erscheint als autoApproved …
+    // The card appears as autoApproved …
     const req = wv.last("permissionRequested");
     if (req && req.type === "permissionRequested") {
       expect(req.permission.autoApproved).toBe(true);
     }
-    // … und wird sofort lokal aufgelöst (Server-Echo unabhängeig davon).
+    // … and is resolved locally immediately (server echo independent of that).
     expect(wv.last("permissionResolved")).toMatchObject({
       type: "permissionResolved",
       sessionID: "ses_new",
@@ -1446,7 +1446,7 @@ describe("ChatController: Permission-Modi", () => {
     });
   });
 
-  it("Modus bypass genehmigt auch nicht-Datei-Permissionen", async () => {
+  it("mode bypass also approves non-file permissions", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = await sendInConnected(c);
@@ -1473,7 +1473,7 @@ describe("ChatController: Permission-Modi", () => {
     }
   });
 
-  it("Modus auto laesst andere Actions (z. B. bash) beim Nutzer", async () => {
+  it("mode auto leaves other actions (e.g. bash) with the user", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = await sendInConnected(c);
@@ -1495,7 +1495,7 @@ describe("ChatController: Permission-Modi", () => {
     }
   });
 
-  it("Modus ask (Standard) genehmigt nichts automatisch", async () => {
+  it("mode ask (default) approves nothing automatically", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = await sendInConnected(c);
@@ -1515,11 +1515,11 @@ describe("ChatController: Permission-Modi", () => {
     }
   });
 
-  it("Moduswechsel genehmigt bereits offene Karten automatisch", async () => {
+  it("mode change auto-approves already open cards", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = await sendInConnected(c);
-    // Zuerst in ask: die Karte bleibt offen, es geht kein Reply raus.
+    // First in ask: the card stays open, no reply goes out.
     h.queue.push(
       ev("permission.v2.asked", {
         id: "perm5",
@@ -1530,7 +1530,7 @@ describe("ChatController: Permission-Modi", () => {
     );
     await settle();
     expect(h.permissionReply).not.toHaveBeenCalled();
-    // Auf bypass wechseln → die offene Karte wird sofort freigegeben.
+    // Switch to bypass → the open card is released immediately.
     wv.send({ type: "setPermissionMode", mode: "bypass" });
     await settle();
     expect(h.permissionReply).toHaveBeenCalledTimes(1);
@@ -1553,14 +1553,14 @@ describe("ChatController: Permission-Modi", () => {
     }
   });
 
-  it("Fehlgeschlagene Auto-Freigabe macht die Karte wieder bedienbar", async () => {
+  it("a failed auto-approval makes the card operable again", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = await sendInConnected(c);
     wv.send({ type: "setPermissionMode", mode: "auto" });
     await settle();
     h.permissionReply.mockRejectedValueOnce(
-      fail(404, { _tag: "NotFoundError", message: "abgelaufen" })
+      fail(404, { _tag: "NotFoundError", message: "expired" })
     );
     h.queue.push(
       ev("permission.v2.asked", {
@@ -1571,23 +1571,23 @@ describe("ChatController: Permission-Modi", () => {
       })
     );
     await settle();
-    // Die Karte bleibt stehen, aber ohne autoApproved-Markierung.
+    // The card stays, but without the autoApproved marker.
     const cs = wv.last("chatState");
     if (cs && cs.type === "chatState") {
       expect(cs.permissions.length).toBe(1);
       expect(cs.permissions[0]!.id).toBe("perm6");
       expect(cs.permissions[0]!.autoApproved).toBeUndefined();
     }
-    expect(c.log.some((l) => l.includes("Auto-Freigabe fehlgeschlagen"))).toBe(true);
+    expect(c.log.some((l) => l.includes("Auto-approval failed"))).toBe(true);
   });
 
-  it("agentSwitched-Event pflegt die Session-Liste (fremde Session: kein Chat-Broadcast)", async () => {
+  it("agentSwitched event maintains the session list (foreign session: no chat broadcast)", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = await sendInConnected(c);
-    // Die Session gehört NICHT zum Webview (das sitzt auf ses_new):
-    // für fremde Sessions ändert sich nur die Liste, der chatState-Broadcast
-    // (Modus-Pill) geht nur an die Webviews der betroffenen Session.
+    // The session does NOT belong to the webview (it sits on ses_new):
+    // for foreign sessions only the list changes, the chatState broadcast
+    // (mode pill) only goes to the webviews of the affected session.
     h.queue.push(ev("session.next.agent.switched", { sessionID: "ses_a", agent: "plan" }));
     await settle();
     const sl = wv.last("sessionList");
@@ -1598,36 +1598,36 @@ describe("ChatController: Permission-Modi", () => {
     }
   });
 
-  it("agent.updated wird ignoriert (kein Agenten-Menü mehr)", async () => {
+  it("agent.updated is ignored (no agent menu anymore)", async () => {
     const h = makeHarness();
     const c = makeController(h, { catalogRefreshDelayMs: 20 });
     c.controller.registerWebview(makeWebview().wv);
     await connect(c);
-    // Das Connect laedt nur noch Modelle und Befehle – keine Agenten.
+    // Connect now only loads models and commands – no agents.
     expect(h.modelList).toHaveBeenCalledTimes(1);
     expect(h.commandList).toHaveBeenCalledTimes(1);
     expect(h.agentList).not.toHaveBeenCalled();
     h.queue.push(ev("agent.updated", {}));
     await tick(80);
-    // Kein Re-Fetch, kein Broadcast.
+    // No re-fetch, no broadcast.
     expect(h.agentList).not.toHaveBeenCalled();
   });
 });
 
-describe("ChatController: Plan-Modus", () => {
-  /** Harness, in dessen Session-Liste ses_new mit Agent "build" steht. */
+describe("ChatController: Plan Mode", () => {
+  /** Harness whose session list contains ses_new with agent "build". */
   function harnessWithNewSession(): Harness {
     const h = makeHarness();
     h.list.mockResolvedValue(
       ok({
-        data: [sessionInfo(), sessionInfo({ id: "ses_new", title: "Neu", agent: "build" })],
+        data: [sessionInfo(), sessionInfo({ id: "ses_new", title: "New", agent: "build" })],
         cursor: undefined
       })
     );
     return h;
   }
 
-  it("enterPlan stellt die Session auf den Plan-Agenten um", async () => {
+  it("enterPlan switches the session to the plan agent", async () => {
     const h = harnessWithNewSession();
     const c = makeController(h);
     const wv = await sendInConnected(c);
@@ -1637,7 +1637,7 @@ describe("ChatController: Plan-Modus", () => {
     expect(argOf(h.switchAgent)).toEqual({ sessionID: "ses_new", agent: "plan" });
   });
 
-  it("enterPlan ist ein No-op, waehrend der Plan-Agent aktiv ist", async () => {
+  it("enterPlan is a no-op while the plan agent is active", async () => {
     const h = harnessWithNewSession();
     const c = makeController(h);
     const wv = await sendInConnected(c);
@@ -1650,7 +1650,7 @@ describe("ChatController: Plan-Modus", () => {
     expect(h.switchAgent).not.toHaveBeenCalled();
   });
 
-  it("Agent-Wechsel erreicht das Webview im chatState (agent: plan)", async () => {
+  it("agent switch reaches the webview in chatState (agent: plan)", async () => {
     const h = harnessWithNewSession();
     const c = makeController(h);
     const wv = await sendInConnected(c);
@@ -1664,7 +1664,7 @@ describe("ChatController: Plan-Modus", () => {
     }
   });
 
-  it("Moduswahl verlaesst den Plan-Agenten (Rueckkehr zum gemerkten Agenten)", async () => {
+  it("mode selection leaves the plan agent (return to the remembered agent)", async () => {
     const h = harnessWithNewSession();
     const c = makeController(h);
     const wv = await sendInConnected(c);
@@ -1675,18 +1675,18 @@ describe("ChatController: Plan-Modus", () => {
       ev("session.next.agent.switched", { sessionID: "ses_new", agent: "plan" }, "evt_plan3")
     );
     await settle();
-    // Zurueck auf einen Arbeitsmodus: der gemerkte Agent ("build") kommt zurueck.
+    // Back to a working mode: the remembered agent ("build") comes back.
     wv.send({ type: "setPermissionMode", mode: "auto" });
     await settle();
     expect(h.switchAgent).toHaveBeenCalledTimes(2);
     expect(argOf(h.switchAgent, 1)).toEqual({ sessionID: "ses_new", agent: "build" });
   });
 
-  it("Ohne gemerkten Agenten geht der Plan-Exit zu build", async () => {
+  it("without a remembered agent, the plan exit goes to build", async () => {
     const h = harnessWithNewSession();
     const c = makeController(h);
     const wv = await sendInConnected(c);
-    // Plan per TUI betreten (kein enterPlan aus dem Webview, kein Merk-Eintrag).
+    // Plan entered via TUI (no enterPlan from the webview, no memo entry).
     h.queue.push(
       ev("session.next.agent.switched", { sessionID: "ses_new", agent: "plan" }, "evt_plan4")
     );
@@ -1697,24 +1697,24 @@ describe("ChatController: Plan-Modus", () => {
     expect(argOf(h.switchAgent)).toEqual({ sessionID: "ses_new", agent: "build" });
   });
 
-  it("enterPlan aktualisiert das Webview sofort (Optimistic, ohne Server-Echo)", async () => {
+  it("enterPlan updates the webview immediately (optimistic, without server echo)", async () => {
     const h = harnessWithNewSession();
     const c = makeController(h);
     const wv = await sendInConnected(c);
     wv.send({ type: "enterPlan" });
     await settle(1);
-    // Das Server-Echo (message-scoped) kommt erst mit der naechsten
-    // Nachricht – das chatState muss den Wechsel trotzdem sofort zeigen.
+    // The server echo (message-scoped) only arrives with the next
+    // message – the chatState must still show the switch immediately.
     const cs = wv.last("chatState");
     expect(cs?.type).toBe("chatState");
     if (cs && cs.type === "chatState") expect(cs.agent).toBe("plan");
   });
 
-  it("enterPlan rollt bei Server-Fehler zurueck und meldet den Fehler", async () => {
+  it("enterPlan rolls back on a server error and reports it", async () => {
     const h = harnessWithNewSession();
     const c = makeController(h);
     const wv = await sendInConnected(c);
-    h.switchAgent.mockRejectedValueOnce(new Error("plan-agent fehlt"));
+    h.switchAgent.mockRejectedValueOnce(new Error("plan agent missing"));
     wv.send({ type: "enterPlan" });
     await settle();
     const cs = wv.last("chatState");
@@ -1722,7 +1722,7 @@ describe("ChatController: Plan-Modus", () => {
     expect(c.notified.some((n) => n.kind === "error")).toBe(true);
   });
 
-  it("Moduswahl wechselt die Pill sofort vom Plan-Agenten zurueck (ohne Server-Echo)", async () => {
+  it("mode selection moves the pill back from the plan agent immediately (no server echo)", async () => {
     const h = harnessWithNewSession();
     const c = makeController(h);
     const wv = await sendInConnected(c);
@@ -1737,7 +1737,7 @@ describe("ChatController: Plan-Modus", () => {
     expect(argOf(h.switchAgent, 1)).toEqual({ sessionID: "ses_new", agent: "build" });
   });
 
-  it("enterPlan im leeren Chat merkt den Plan und erzeugt die Session auf plan", async () => {
+  it("enterPlan in an empty chat remembers the plan and creates the session on plan", async () => {
     const h = makeHarness();
     const c = makeController(h);
     await connect(c);
@@ -1750,12 +1750,12 @@ describe("ChatController: Plan-Modus", () => {
       expect(cs.sessionID).toBe("");
       expect(cs.agent).toBe("plan");
     }
-    await c.controller.send("Hallo", [], wv.wv);
+    await c.controller.send("Hello", [], wv.wv);
     await settle();
     expect(argOf(h.create, 0)).toMatchObject({ agent: "plan" });
   });
 
-  it("Arbeitsmodus im leeren Chat hebt den gemerkten Plan auf", async () => {
+  it("a working mode in an empty chat clears the remembered plan", async () => {
     const h = makeHarness();
     const c = makeController(h);
     await connect(c);
@@ -1771,11 +1771,11 @@ describe("ChatController: Plan-Modus", () => {
       expect(cs.agent).toBeUndefined();
       expect(cs.permissionMode).toBe("auto");
     }
-    await c.controller.send("Hallo", [], wv.wv);
+    await c.controller.send("Hello", [], wv.wv);
     await settle();
     const body = argOf(h.create, 0) as Record<string, unknown>;
     expect(body.agent).toBeUndefined();
-    // Der gewaehlte Modus gilt fuer die neue Session.
+    // The chosen mode applies to the new session.
     cs = wv.last("chatState");
     if (cs && cs.type === "chatState") {
       expect(cs.sessionID).toBe("ses_new");
@@ -1783,7 +1783,7 @@ describe("ChatController: Plan-Modus", () => {
     }
   });
 
-  it("im leeren Chat gewaehlter Modus gilt fuer die naechste Session", async () => {
+  it("the mode chosen in an empty chat applies to the next session", async () => {
     const h = makeHarness();
     const c = makeController(h);
     await connect(c);
@@ -1796,7 +1796,7 @@ describe("ChatController: Plan-Modus", () => {
       expect(cs.sessionID).toBe("");
       expect(cs.permissionMode).toBe("bypass");
     }
-    await c.controller.send("Hallo", [], wv.wv);
+    await c.controller.send("Hello", [], wv.wv);
     await settle();
     cs = wv.last("chatState");
     if (cs && cs.type === "chatState") {
@@ -1805,7 +1805,7 @@ describe("ChatController: Plan-Modus", () => {
     }
   });
 
-  it("Wechsel auf eine bestehende Session hebt den gemerkten Plan auf", async () => {
+  it("switching to an existing session clears the remembered plan", async () => {
     const h = harnessWithNewSession();
     const c = makeController(h);
     await connect(c);
@@ -1815,7 +1815,7 @@ describe("ChatController: Plan-Modus", () => {
     await settle(1);
     wv.send({ type: "switchSession", sessionID: "ses_a" });
     await settle();
-    // Zurueck im leeren Chat: der Plan ist NICHT mehr gemerkt.
+    // Back in the empty chat: the plan is no longer remembered.
     wv.send({ type: "newSession" });
     await settle(1);
     const cs = wv.last("chatState");
@@ -1826,8 +1826,8 @@ describe("ChatController: Plan-Modus", () => {
   });
 });
 
-describe("ChatController: Slash-Befehle", () => {
-  it("laedt die Befehle nach der Verbindung und teilt sie mit", async () => {
+describe("ChatController: Slash Commands", () => {
+  it("loads the commands after connecting and shares them", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = makeWebview();
@@ -1837,15 +1837,15 @@ describe("ChatController: Slash-Befehle", () => {
     expect(argOf(h.commandList)).toEqual({ location: { directory: "/w/proj" } });
     expect(wv.last("commands")).toEqual({
       type: "commands",
-      commands: [{ name: "init", description: "Initialisiert das Projekt." }, { name: "review" }]
+      commands: [{ name: "init", description: "Initializes the project." }, { name: "review" }]
     });
   });
 
-  it("runCommand postet { name, text } auf den Command-Endpunkt und verbraucht die Chips", async () => {
+  it("runCommand posts { name, text } to the command endpoint and consumes the chips", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = await sendInConnected(c);
-    // Chip an die aktive Session haengen (Webview ist an ses_new gebunden).
+    // Attach a chip to the active session (the webview is bound to ses_new).
     wv.send({
       type: "attachImages",
       images: [{ name: "p.png", mime: "image/png", dataUrl: "data:image/png;base64,AA==" }]
@@ -1857,10 +1857,10 @@ describe("ChatController: Slash-Befehle", () => {
       expect(att.attachments).toHaveLength(1);
     }
 
-    await c.controller.runCommand("review", "fokus auf tests", wv.wv);
+    await c.controller.runCommand("review", "focus on tests", wv.wv);
     expect(h.prompt).toHaveBeenCalledTimes(2);
     expect(promptUrlOf(h.prompt, 1)).toBe("http://127.0.0.1:4096/api/session/ses_new/command");
-    expect(promptBodyOf(h.prompt, 1)).toEqual({ name: "review", text: "fokus auf tests" });
+    expect(promptBodyOf(h.prompt, 1)).toEqual({ name: "review", text: "focus on tests" });
     att = wv.last("attachments");
     expect(att).toMatchObject({
       type: "attachments",
@@ -1869,7 +1869,7 @@ describe("ChatController: Slash-Befehle", () => {
     });
   });
 
-  it("runCommand ohne aktive Session legt eine mit Location an", async () => {
+  it("runCommand without an active session creates one with a location", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = makeWebview();
@@ -1885,18 +1885,18 @@ describe("ChatController: Slash-Befehle", () => {
     expect(wv.last("sessionList")).toMatchObject({ type: "sessionList", activeID: "ses_new" });
   });
 
-  it("runCommand-Nachricht aus dem Webview wird dekodiert und ausgefuehrt", async () => {
+  it("runCommand message from the webview is decoded and executed", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = await sendInConnected(c);
-    wv.send({ type: "runCommand", name: "review", text: "fokus auf tests" });
+    wv.send({ type: "runCommand", name: "review", text: "focus on tests" });
     await settle();
     expect(h.prompt).toHaveBeenCalledTimes(2);
     expect(promptUrlOf(h.prompt, 1)).toBe("http://127.0.0.1:4096/api/session/ses_new/command");
-    expect(promptBodyOf(h.prompt, 1)).toEqual({ name: "review", text: "fokus auf tests" });
+    expect(promptBodyOf(h.prompt, 1)).toEqual({ name: "review", text: "focus on tests" });
   });
 
-  it("runCommand ohne Verbindung blockt und meldet sich", async () => {
+  it("runCommand without a connection blocks and notifies", async () => {
     const h = makeHarness();
     const c = makeController(h);
     await c.controller.runCommand("init", undefined);
@@ -1907,8 +1907,8 @@ describe("ChatController: Slash-Befehle", () => {
   });
 });
 
-describe("ChatController: Pro-Webview-Isolation", () => {
-  it("zwei Webviews senden parallel in eigene Sessions", async () => {
+describe("ChatController: Per-Webview Isolation", () => {
+  it("two webviews send in parallel to their own sessions", async () => {
     const h = makeHarness();
     h.create
       .mockResolvedValueOnce(ok({ data: sessionInfo({ id: "ses_A", title: "A" }) }))
@@ -1919,25 +1919,25 @@ describe("ChatController: Pro-Webview-Isolation", () => {
     const wv2 = makeWebview();
     c.controller.registerWebview(wv1.wv, null);
     c.controller.registerWebview(wv2.wv, null);
-    await c.controller.send("Erste", [], wv1.wv);
-    await c.controller.send("Zweite", [], wv2.wv);
-    // Jedes Webview liegt genau auf seiner eigenen Session.
+    await c.controller.send("First", [], wv1.wv);
+    await c.controller.send("Second", [], wv2.wv);
+    // Each webview sits exactly on its own session.
     expect(c.controller.webviewSession(wv1.wv)).toBe("ses_A");
     expect(c.controller.webviewSession(wv2.wv)).toBe("ses_B");
-    // Je Webview der chatState der eigenen Session.
+    // Per webview: the chatState of its own session.
     expect(wv1.last("chatState")).toMatchObject({ type: "chatState", sessionID: "ses_A" });
     expect(wv2.last("chatState")).toMatchObject({ type: "chatState", sessionID: "ses_B" });
-    // Session-Liste je Webview mit eigener aktiver ID.
+    // Session list per webview with its own active ID.
     const sl1 = wv1.last("sessionList");
     const sl2 = wv2.last("sessionList");
     if (sl1 && sl1.type === "sessionList") expect(sl1.activeID).toBe("ses_A");
     if (sl2 && sl2.type === "sessionList") expect(sl2.activeID).toBe("ses_B");
-    // Global aktiv ist die zuletzt verwendete Session.
+    // Globally active is the most recently used session.
     expect(c.controller.getActiveSessionID()).toBe("ses_B");
     expect(h.memento.map.get("opencodeChat.activeSession")).toBe("ses_B");
   });
 
-  it("switchSession bindet nur das sendende Webview um", async () => {
+  it("switchSession rebinds only the sending webview", async () => {
     const h = makeHarness();
     h.create.mockResolvedValueOnce(ok({ data: sessionInfo({ id: "ses_A", title: "A" }) }));
     const c = makeController(h);
@@ -1946,8 +1946,8 @@ describe("ChatController: Pro-Webview-Isolation", () => {
     const wv2 = makeWebview();
     c.controller.registerWebview(wv1.wv, null);
     c.controller.registerWebview(wv2.wv, null);
-    await c.controller.send("Erste", [], wv1.wv);
-    // Das zweite Webview (leerer Chat) wechselt zu ses_a; wv1 bleibt auf ses_A.
+    await c.controller.send("First", [], wv1.wv);
+    // The second webview (empty chat) switches to ses_a; wv1 stays on ses_A.
     wv2.send({ type: "switchSession", sessionID: "ses_a" });
     await settle();
     expect(c.controller.webviewSession(wv1.wv)).toBe("ses_A");
@@ -1957,7 +1957,7 @@ describe("ChatController: Pro-Webview-Isolation", () => {
     expect(wv1.last("chatState")).toMatchObject({ type: "chatState", sessionID: "ses_A" });
   });
 
-  it("openInEditor ruft die Aktion mit der gebundenen Session auf", async () => {
+  it("openInEditor invokes the action with the bound session", async () => {
     const h = makeHarness();
     const c = makeController(h);
     await connect(c);
@@ -1973,7 +1973,7 @@ describe("ChatController: Pro-Webview-Isolation", () => {
     expect(h.actions.openEditorPanel).toHaveBeenLastCalledWith(null);
   });
 
-  it("newChatTab ruft die Chat-Tab-Aktion auf (ohne Sessionwechsel)", async () => {
+  it("newChatTab invokes the chat-tab action (without a session switch)", async () => {
     const h = makeHarness();
     const c = makeController(h);
     await connect(c);
@@ -1982,11 +1982,11 @@ describe("ChatController: Pro-Webview-Isolation", () => {
     wv.send({ type: "newChatTab" });
     await settle();
     expect(h.actions.openNewChatTab).toHaveBeenCalledTimes(1);
-    // Die gebundene Session bleibt unangetastet.
+    // The bound session stays untouched.
     expect(c.controller.webviewSession(wv.wv)).toBe("ses_a");
   });
 
-  it("restartServer ruft die Server-Neustart-Aktion auf", async () => {
+  it("restartServer invokes the server-restart action", async () => {
     const h = makeHarness();
     const c = makeController(h);
     await connect(c);
@@ -1997,7 +1997,7 @@ describe("ChatController: Pro-Webview-Isolation", () => {
     expect(h.actions.restartServer).toHaveBeenCalledTimes(1);
   });
 
-  it("setPassword ruft die Passwort-Aktion auf", async () => {
+  it("setPassword invokes the password action", async () => {
     const h = makeHarness();
     const c = makeController(h);
     await connect(c);
@@ -2008,7 +2008,7 @@ describe("ChatController: Pro-Webview-Isolation", () => {
     expect(h.actions.requestPasswordChange).toHaveBeenCalledTimes(1);
   });
 
-  it("attachImages und attachLocalFiles haeften Chips am leeren Chat", async () => {
+  it("attachImages and attachLocalFiles attach chips to the empty chat", async () => {
     const h = makeHarness();
     h.actions.saveLocalFiles = vi.fn(async () => [
       {
@@ -2046,16 +2046,16 @@ describe("ChatController: Pro-Webview-Isolation", () => {
     }
   });
 
-  it("laedt nach fertigem Reconnect die Historie der gebundenen Session nach", async () => {
-    // Reihenfolge beim Window-Restore mit externem Server: die Verbindung
-    // (und ihr Historie-Reload) ist fertig, bevor der Tab registriert wird –
-    // ohne den Nachladeschutz bliebe der Tab leer.
+  it("loads the history of the bound session after a finished reconnect", async () => {
+    // Order on window restore with an external server: the connection
+    // (and its history reload) is done before the tab is registered –
+    // without the catch-up load, the tab would stay empty.
     const h = makeHarness();
     const c = makeController(h);
     await connect(c);
     h.messages.mockResolvedValue(
       ok({
-        data: [{ id: "msg_1", time: { created: 100 }, text: "Hallo", type: "user" }]
+        data: [{ id: "msg_1", time: { created: 100 }, text: "Hello", type: "user" }]
       })
     );
     const wv = makeWebview();
@@ -2068,11 +2068,11 @@ describe("ChatController: Pro-Webview-Isolation", () => {
     const st = wv.last("chatState");
     expect(st).toMatchObject({ type: "chatState", sessionID: "ses_a" });
     if (st && st.type === "chatState") {
-      expect(st.messages.map((m) => m.text)).toContain("Hallo");
+      expect(st.messages.map((m) => m.text)).toContain("Hello");
     }
   });
 
-  it("chatState traegt die Session-Nutzung (Kontext, Token-Summe, Kosten)", async () => {
+  it("chatState carries the session usage (context, token sum, costs)", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = makeWebview();
@@ -2080,7 +2080,7 @@ describe("ChatController: Pro-Webview-Isolation", () => {
     h.messages.mockResolvedValue(
       ok({
         data: [
-          { id: "msg_u1", time: { created: 100 }, text: "Hallo", type: "user" },
+          { id: "msg_u1", time: { created: 100 }, text: "Hello", type: "user" },
           {
             id: "msg_a1",
             time: { created: 200 },
@@ -2093,7 +2093,7 @@ describe("ChatController: Pro-Webview-Isolation", () => {
             id: "msg_a2",
             time: { created: 300 },
             type: "assistant",
-            content: [{ type: "text", id: "p2", text: "Nochmal" }],
+            content: [{ type: "text", id: "p2", text: "Again" }],
             tokens: { input: 1800, output: 200, reasoning: 0 },
             cost: 0.02
           }
@@ -2102,13 +2102,13 @@ describe("ChatController: Pro-Webview-Isolation", () => {
     );
     c.controller.registerWebview(wv.wv, "ses_a");
     await settle(8);
-    // Kontextfenster des gewaehlten Modells (limit.context = 100000).
+    // Context window of the chosen model (limit.context = 100000).
     wv.send({ type: "selectModel", model: { id: "gpt", providerID: "openai" } });
     await settle(8);
     const st = wv.last("chatState");
-    if (!st || st.type !== "chatState") throw new Error("kein chatState erhalten");
-    // Kontext = Input-Tokens der letzten Assistant-Nachricht; Summen laeuft
-    // ueber alle Nachrichten; Kosten wird summiert.
+    if (!st || st.type !== "chatState") throw new Error("no chatState received");
+    // Context = input tokens of the last assistant message; totals run
+    // over all messages; costs are summed.
     expect(st.usage).toEqual({
       contextUsed: 1800,
       contextTotal: 100000,
@@ -2119,8 +2119,8 @@ describe("ChatController: Pro-Webview-Isolation", () => {
   });
 });
 
-describe("ChatController: Session-Lebenszyklus und Dispose", () => {
-  it("loescht die aktive Session bei serverseitiger Loeschung", async () => {
+describe("ChatController: Session Lifecycle and Dispose", () => {
+  it("clears the active session on a server-side deletion", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = await sendInConnected(c);
@@ -2130,12 +2130,12 @@ describe("ChatController: Session-Lebenszyklus und Dispose", () => {
         info: { id: "ses_new", title: "X", time: { created: 1, updated: 5 }, directory: "/w" }
       })
     );
-    await tick(700); // Entprellung der Listen-Refresh (500 ms)
+    await tick(700); // debounce of the list refresh (500 ms)
     expect(h.memento.map.get("opencodeChat.activeSession")).toBeNull();
     expect(wv.last("chatState")).toMatchObject({ type: "chatState", sessionID: "" });
   });
 
-  it("fuehrt nach dispose keine Verbindung mehr auf", async () => {
+  it("does not connect anymore after dispose", async () => {
     const h = makeHarness();
     const c = makeController(h);
     await connect(c);
@@ -2146,25 +2146,25 @@ describe("ChatController: Session-Lebenszyklus und Dispose", () => {
   });
 });
 
-describe("ChatController: Diagnose-Logging", () => {
-  it("logged: Verbindungsversuch, Ping-OK, Status- und Stream-Wechsel", async () => {
+describe("ChatController: Diagnostic Logging", () => {
+  it("logged: connection attempt, ping OK, status and stream changes", async () => {
     const h = makeHarness();
     const c = makeController(h);
     await connect(c);
     expect(
       c.log.some(
         (l) =>
-          l.startsWith("Verbindungsversuch: http://127.0.0.1:4096 (Timeout 2000 ms, ") &&
-          l.includes("Passwort: vorhanden")
+          l.startsWith("Connecting: http://127.0.0.1:4096 (timeout 2000 ms, ") &&
+          l.includes("password: set")
       )
     ).toBe(true);
     expect(c.log.some((l) => l.startsWith("Ping OK in "))).toBe(true);
     expect(c.log).toContain("Status: disconnected -> connecting");
     expect(c.log).toContain("Status: connecting -> connected");
-    expect(c.log.some((l) => l.startsWith("Stream-Zustand: open"))).toBe(true);
+    expect(c.log.some((l) => l.startsWith("Stream state: open"))).toBe(true);
   });
 
-  it("logged: Ping-Fehlschlag mit Code, Message und Ursache", async () => {
+  it("logged: ping failure with code, message, and cause", async () => {
     const h = makeHarness();
     h.list.mockRejectedValue(
       Object.assign(new Error("fetch failed"), { cause: new Error("ECONNREFUSED 127.0.0.1:4096") })
@@ -2176,7 +2176,7 @@ describe("ChatController: Diagnose-Logging", () => {
     expect(
       c.log.some(
         (l) =>
-          l.startsWith("Ping Fehlschlag nach ") &&
+          l.startsWith("Ping failed after ") &&
           l.includes("code=unreachable") &&
           l.includes('message="OpenCode-Server nicht erreichbar unter') &&
           l.includes("cause=Error: ECONNREFUSED 127.0.0.1:4096")
@@ -2184,43 +2184,42 @@ describe("ChatController: Diagnose-Logging", () => {
     ).toBe(true);
   });
 
-  it("logged: send ohne Verbindung wird als Abbruch protokolliert", async () => {
+  it("logged: send without a connection is logged as an abort", async () => {
     const h = makeHarness();
     h.list.mockRejectedValue(new Error("fetch failed"));
     const c = makeController(h);
     await c.controller.reconnect();
     await settle();
-    await c.controller.send("Hallo", []);
-    expect(c.log.some((l) => l.startsWith("Senden abgelehnt: status=unreachable"))).toBe(true);
+    await c.controller.send("Hello", []);
+    expect(c.log.some((l) => l.startsWith("Send rejected: status=unreachable"))).toBe(true);
   });
 
-  it("logged: erfolgreiches Senden (Session-Anlage + Prompt)", async () => {
+  it("logged: successful send (session creation + prompt)", async () => {
     const h = makeHarness();
     const c = makeController(h);
-    await sendInConnected(c, "Testmeldung");
-    expect(c.log.some((l) => l.startsWith("Session erstellt: ses_new"))).toBe(true);
+    await sendInConnected(c, "Test message");
+    expect(c.log.some((l) => l.startsWith("Session created: ses_new"))).toBe(true);
     expect(
-      c.log.some((l) => l.startsWith("Prompt gesendet: session=ses_new, Zeichen=11, Anhänge=0"))
+      c.log.some((l) => l.startsWith("Prompt sent: session=ses_new, chars=12, attachments=0"))
     ).toBe(true);
   });
 
-  it("logged: Senden-Fehlschlag mit Ursache", async () => {
+  it("logged: send failure with cause", async () => {
     const h = makeHarness();
     h.create.mockRejectedValue(
       Object.assign(new Error("boom create"), { cause: new Error("ECONNRESET") })
     );
     const c = makeController(h);
     await connect(c);
-    await c.controller.send("Hallo", []);
+    await c.controller.send("Hello", []);
     expect(
       c.log.some(
-        (l) =>
-          l.startsWith("Senden Fehlschlag: boom create") && l.includes("cause=Error: ECONNRESET")
+        (l) => l.startsWith("Send failed: boom create") && l.includes("cause=Error: ECONNRESET")
       )
     ).toBe(true);
   });
 
-  it("logged: Webview-ready und Webview-Fehler", async () => {
+  it("logged: webview ready and webview error", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = makeWebview();
@@ -2228,25 +2227,25 @@ describe("ChatController: Diagnose-Logging", () => {
     wv.send({ type: "ready" });
     wv.send({ type: "webviewError", message: "Uncaught TypeError: x is not a function" });
     await settle();
-    expect(c.log.some((l) => l.startsWith("Webview bereit (aktueller Status: "))).toBe(true);
-    expect(c.log).toContain("Webview-Fehler: Uncaught TypeError: x is not a function");
+    expect(c.log.some((l) => l.startsWith("Webview ready (current status: "))).toBe(true);
+    expect(c.log).toContain("Webview error: Uncaught TypeError: x is not a function");
   });
 
-  it("logged: unbekannter Event-Typ kommt genau einmal in den Log", async () => {
+  it("logged: unknown event type appears in the log exactly once", async () => {
     const h = makeHarness();
     const c = makeController(h);
     await connect(c);
     h.queue.push(ev("project.updated", { id: "p1" }));
     h.queue.push(ev("project.updated", { id: "p1" }));
     await settle();
-    expect(c.log.filter((l) => l.startsWith("Unbekannter Event-Typ"))).toEqual([
-      "Unbekannter Event-Typ (einmalig gemeldet): project.updated"
+    expect(c.log.filter((l) => l.startsWith("Unknown event type"))).toEqual([
+      "Unknown event type (reported once): project.updated"
     ]);
   });
 });
 
-describe("ChatController: Panel-Tabs", () => {
-  it("seedet den Tab-Strip mit der zuletzt aktiven Session", () => {
+describe("ChatController: Panel Tabs", () => {
+  it("seeds the tab strip with the last active session", () => {
     const h = makeHarness();
     h.memento.map.set("opencodeChat.activeSession", "ses_a");
     const c = makeController(h);
@@ -2261,7 +2260,7 @@ describe("ChatController: Panel-Tabs", () => {
     expect(c.controller.webviewSession(panel.wv)).toBe("ses_a");
   });
 
-  it("newChatTab aus dem Panel legt einen Tab an, aus dem Editor einen VS-Code-Tab", async () => {
+  it("newChatTab from the panel creates a tab, from the editor a VS Code tab", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const panel = makeWebview();
@@ -2281,12 +2280,12 @@ describe("ChatController: Panel-Tabs", () => {
     const editor = makeWebview();
     c.controller.registerWebview(editor.wv, "ses_a", "editor");
     editor.send({ type: "newChatTab" });
-    await settle(); // safeRun laeuft ueber ein Microtask
+    await settle(); // safeRun runs via a microtask
     expect(h.actions.openNewChatTab).toHaveBeenCalledTimes(1);
     expect(editor.count("chatTabs")).toBe(0);
   });
 
-  it("createPanelTab: neuer Tab bzw. bestehenden Tab der Session aktivieren", () => {
+  it("createPanelTab: new tab or activate the existing tab of the session", () => {
     const h = makeHarness();
     const c = makeController(h);
     const panel = makeWebview();
@@ -2303,7 +2302,7 @@ describe("ChatController: Panel-Tabs", () => {
     expect(c.controller.webviewSession(panel.wv)).toBe("ses_a");
     expect(c.controller.getActiveSessionID()).toBe("ses_a");
 
-    // Zweiter leerer Tab, dann dieselbe Session erneut: kein Duplikat.
+    // Second empty tab, then the same session again: no duplicate.
     c.controller.createPanelTab(null);
     c.controller.createPanelTab("ses_a");
     expect(panel.last("chatTabs")).toEqual({
@@ -2317,19 +2316,19 @@ describe("ChatController: Panel-Tabs", () => {
     });
   });
 
-  it("selectChatTab und closeChatTab wechseln und schließen Tabs", () => {
+  it("selectChatTab and closeChatTab switch and close tabs", () => {
     const h = makeHarness();
     const c = makeController(h);
     const panel = makeWebview();
     c.controller.registerWebview(panel.wv, undefined, "panel");
     c.controller.createPanelTab("ses_a");
-    c.controller.createPanelTab(null); // tab-3 leer, aktiv
+    c.controller.createPanelTab(null); // tab-3 empty, active
 
     panel.send({ type: "selectChatTab", id: "tab-2" });
     expect(c.controller.getActiveSessionID()).toBe("ses_a");
     expect(c.controller.webviewSession(panel.wv)).toBe("ses_a");
 
-    // Aktiven Tab schließen: Nachbar (rechts, sonst letzter) wird aktiv.
+    // Close the active tab: the neighbor (right, else last) becomes active.
     panel.send({ type: "closeChatTab", id: "tab-2" });
     expect(panel.last("chatTabs")).toEqual({
       type: "chatTabs",
@@ -2342,7 +2341,7 @@ describe("ChatController: Panel-Tabs", () => {
     expect(c.controller.getActiveSessionID()).toBeNull();
   });
 
-  it("der letzte Tab wird durch einen neuen, leeren Tab ersetzt", () => {
+  it("the last tab is replaced by a new, empty tab", () => {
     const h = makeHarness();
     const c = makeController(h);
     const panel = makeWebview();
@@ -2355,7 +2354,7 @@ describe("ChatController: Panel-Tabs", () => {
     });
   });
 
-  it("persistiert den Tab-Zustand und stellt ihn beim Neustart wieder her", () => {
+  it("persists the tab state and restores it on restart", () => {
     const h = makeHarness();
     const c1 = makeController(h);
     const panel = makeWebview();
@@ -2383,7 +2382,7 @@ describe("ChatController: Panel-Tabs", () => {
       activeId: "tab-2"
     });
     expect(c2.controller.getActiveSessionID()).toBe("ses_a");
-    // Tab-Zähler wird fortgeführt.
+    // The tab counter continues.
     c2.controller.createPanelTab(null);
     expect(panel2.last("chatTabs")).toMatchObject({
       tabs: [
@@ -2395,13 +2394,13 @@ describe("ChatController: Panel-Tabs", () => {
     });
   });
 
-  it("promovt den leeren Tab beim Senden zur neuen Server-Session", async () => {
+  it("promotes the empty tab to a new server session on send", async () => {
     const h = makeHarness();
     const c = makeController(h);
     await connect(c);
     const panel = makeWebview();
     c.controller.registerWebview(panel.wv, undefined, "panel");
-    await c.controller.send("Hallo", [], panel.wv);
+    await c.controller.send("Hello", [], panel.wv);
     expect(panel.last("chatTabs")).toEqual({
       type: "chatTabs",
       tabs: [{ id: "tab-1", sessionID: "ses_new" }],
@@ -2411,15 +2410,15 @@ describe("ChatController: Panel-Tabs", () => {
     expect(c.controller.getActiveSessionID()).toBe("ses_new");
   });
 
-  it("schließt den aktiven Panel-Tab bei serverseitiger Loeschung der Session", async () => {
+  it("closes the active panel tab on a server-side session deletion", async () => {
     const h = makeHarness();
     const c = makeController(h);
     await connect(c);
     const panel = makeWebview();
     c.controller.registerWebview(panel.wv, undefined, "panel");
-    c.controller.createPanelTab("ses_a"); // tab-2, aktiv
+    c.controller.createPanelTab("ses_a"); // tab-2, active
     h.queue.push(ev("session.deleted", { sessionID: "ses_a" }));
-    await tick(700); // Entprellung der Listen-Refresh
+    await tick(700); // debounce of the list refresh
     expect(panel.last("chatTabs")).toEqual({
       type: "chatTabs",
       tabs: [{ id: "tab-1", sessionID: null }],
@@ -2429,14 +2428,14 @@ describe("ChatController: Panel-Tabs", () => {
     expect(c.controller.webviewSession(panel.wv)).toBeNull();
   });
 
-  it("macht Hintergrund-Tabs einer gelöschten Session zu leeren Tabs", async () => {
+  it("turns background tabs of a deleted session into empty tabs", async () => {
     const h = makeHarness();
     const c = makeController(h);
     await connect(c);
     const panel = makeWebview();
     c.controller.registerWebview(panel.wv, undefined, "panel");
     c.controller.createPanelTab("ses_a"); // tab-2
-    c.controller.createPanelTab("ses_b"); // tab-3, aktiv
+    c.controller.createPanelTab("ses_b"); // tab-3, active
     h.queue.push(ev("session.deleted", { sessionID: "ses_a" }));
     await tick(700);
     expect(panel.last("chatTabs")).toEqual({
@@ -2451,7 +2450,7 @@ describe("ChatController: Panel-Tabs", () => {
     expect(c.controller.getActiveSessionID()).toBe("ses_b");
   });
 
-  it("sendet chatTabs im Snapshot und nach dem Reconnect – nie an Editor-Webviews", async () => {
+  it("sends chatTabs in the snapshot and after reconnect – never to editor webviews", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const panel = makeWebview();
@@ -2471,7 +2470,7 @@ describe("ChatController: Panel-Tabs", () => {
 
 // ---------------------------------------------------------------------------
 
-describe("ChatController: Auto-Anhänge (Editor-Kontext)", () => {
+describe("ChatController: Auto Attachments (Editor Context)", () => {
   const fileRef: AttachmentRef = {
     id: "file:file:///w/proj/src/app.ts",
     kind: "file",
@@ -2489,7 +2488,7 @@ describe("ChatController: Auto-Anhänge (Editor-Kontext)", () => {
     end: 40,
     text: "const a = 1;"
   };
-  /** Neue Auswahl in derselben Datei (andere ID, gleicher Quellen-Schlüssel). */
+  /** A new selection in the same file (different ID, same source key). */
   const selRef2: AttachmentRef = {
     id: "sel:file:///w/proj/src/app.ts:50:80",
     kind: "selection",
@@ -2516,14 +2515,14 @@ describe("ChatController: Auto-Anhänge (Editor-Kontext)", () => {
     return { c, wv, h };
   }
 
-  it("haengt aktive Datei und Auswahl automatisch an", async () => {
+  it("attaches the active file and selection automatically", async () => {
     const { c, wv } = await setup();
     c.controller.setEditorContext(fileRef, selRef);
     await settle();
     expect(attOf(wv).map((a) => a.id)).toEqual([fileRef.id, selRef.id]);
   });
 
-  it("× entfernt den Chip für die Session – auch bei erneuter Erkennung", async () => {
+  it("× removes the chip for the session – even on re-detection", async () => {
     const { c, wv } = await setup();
     c.controller.setEditorContext(fileRef, selRef);
     await settle();
@@ -2533,14 +2532,14 @@ describe("ChatController: Auto-Anhänge (Editor-Kontext)", () => {
     await settle();
     expect(attOf(wv).map((a) => a.id)).toEqual([fileRef.id]);
 
-    // Gleiche Datei, neu ausgewählter Bereich: die Verwerfung gilt pro
-    // Quelle (Datei), die Auswahl-Chips bleibt also weg.
+    // Same file, newly selected range: the dismissal applies per
+    // source (file), so the selection chip stays away.
     c.controller.setEditorContext(fileRef, selRef2);
     await settle();
     expect(attOf(wv).map((a) => a.id)).toEqual([fileRef.id]);
   });
 
-  it("erneute Anzeige der Webview setzt die ×-Verwerfung zurück", async () => {
+  it("re-showing the webview resets the × dismissal", async () => {
     const { c, wv } = await setup();
     c.controller.setEditorContext(fileRef, selRef);
     await settle();
@@ -2554,7 +2553,7 @@ describe("ChatController: Auto-Anhänge (Editor-Kontext)", () => {
     expect(wv.last("focusInput")).toMatchObject({ type: "focusInput" });
   });
 
-  it("neue Auswahl ersetzt die alte; leerer Kontext entfernt die Auto-Chips", async () => {
+  it("a new selection replaces the old one; an empty context removes the auto chips", async () => {
     const { c, wv } = await setup();
     c.controller.setEditorContext(fileRef, selRef);
     await settle();
@@ -2566,7 +2565,7 @@ describe("ChatController: Auto-Anhänge (Editor-Kontext)", () => {
     expect(attOf(wv)).toEqual([]);
   });
 
-  it("manuell angehängte Chips überleben Kontext-Wechsel", async () => {
+  it("manually attached chips survive context switches", async () => {
     const { c, wv, h } = await setup();
     h.actions.saveLocalFiles = vi.fn(async () => [
       {
@@ -2593,7 +2592,7 @@ describe("ChatController: Auto-Anhänge (Editor-Kontext)", () => {
     expect(attOf(wv).map((a) => a.id)).toEqual([manualId]);
   });
 
-  it("Auto-Chips gehen mit der Nachricht und erscheinen danach wieder", async () => {
+  it("auto chips go along with the message and reappear afterwards", async () => {
     const h = makeHarness();
     const c = makeController(h);
     await connect(c);
@@ -2602,24 +2601,24 @@ describe("ChatController: Auto-Anhänge (Editor-Kontext)", () => {
     c.controller.setEditorContext(fileRef, selRef);
     await settle();
 
-    // Wie die Webview: Text plus die im Composer sichtbaren Chips senden.
-    wv.send({ type: "send", text: "Erkläre das", attachments: attOf(wv) });
+    // Like the webview: send text plus the chips visible in the composer.
+    wv.send({ type: "send", text: "Explain that", attachments: attOf(wv) });
     await settle(8);
 
-    // Der Prompt trägt beide Anhänge (Auswahl mit Mention-Bereich).
+    // The prompt carries both attachments (selection with mention range).
     const body = promptBodyOf(h.prompt);
-    expect(body.text).toBe("Erkläre das");
+    expect(body.text).toBe("Explain that");
     const files = (body.files ?? []) as Array<{ uri?: string; mention?: unknown }>;
     expect(files.map((f) => f.uri)).toContain(fileRef.uri);
     expect(files.some((f) => f.mention !== undefined)).toBe(true);
 
-    // Die Auto-Chips sind im Composer wieder da (Erkennung läuft weiter).
+    // The auto chips are back in the composer (detection keeps running).
     expect(attOf(wv).map((a) => a.id)).toEqual([fileRef.id, selRef.id]);
   });
 });
 
-describe("ChatController: Skills und MCP", () => {
-  it("lädt Skills beim Verbinden (mit Location) und schickt sie an das Webview", async () => {
+describe("ChatController: Skills and MCP", () => {
+  it("loads skills on connecting (with location) and sends them to the webview", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = makeWebview();
@@ -2635,7 +2634,7 @@ describe("ChatController: Skills und MCP", () => {
     ]);
   });
 
-  it("attachSkill legt einen Skill-Chip an; Senden schickt skills[{id}] mit", async () => {
+  it("attachSkill creates a skill chip; sending includes skills[{id}]", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = makeWebview();
@@ -2649,14 +2648,14 @@ describe("ChatController: Skills und MCP", () => {
     expect(chips).toEqual([
       { id: "skill:review-pr", kind: "skill", label: "review-pr", skillID: "review-pr" }
     ]);
-    await c.controller.send("Bitte reviewen", chips, wv.wv);
+    await c.controller.send("Please review", chips, wv.wv);
     expect(promptBodyOf(h.prompt)).toMatchObject({
-      text: "Bitte reviewen",
+      text: "Please review",
       skills: [{ id: "review-pr" }]
     });
   });
 
-  it("listMcp liefert den Server-Status; openCatalog delegiert an die Aktion", async () => {
+  it("listMcp returns the server status; openCatalog delegates to the action", async () => {
     const h = makeHarness();
     const openCatalog = vi.fn();
     h.actions.openCatalog = openCatalog;
@@ -2675,15 +2674,15 @@ describe("ChatController: Skills und MCP", () => {
   });
 });
 
-describe("ChatController: leere Sessions", () => {
-  it("blendet nie beantwortete Sessions ohne Titel aus – außer die eigene", async () => {
+describe("ChatController: Empty Sessions", () => {
+  it("hides never-answered sessions without a title – except its own", async () => {
     const h = makeHarness();
     h.list.mockResolvedValue(
       ok({
         data: [
-          sessionInfo({ id: "ses_voll", title: "Echt", cost: 0.1 }),
+          sessionInfo({ id: "ses_voll", title: "Real", cost: 0.1 }),
           sessionInfo({ id: "ses_leer", title: undefined }),
-          // Frisch per Senden angelegt: noch ohne Titel und Tokens.
+          // Freshly created via send: still without title and tokens.
           sessionInfo({ id: "ses_new", title: undefined })
         ]
       })
@@ -2698,14 +2697,14 @@ describe("ChatController: leere Sessions", () => {
   });
 });
 
-describe("ChatController: Subagenten", () => {
-  it("Kind-Sessions erscheinen nicht in der Chat-Liste; öffnen/stoppen", async () => {
+describe("ChatController: Subagents", () => {
+  it("child sessions do not appear in the chat list; open/stop", async () => {
     const h = makeHarness();
     h.list.mockResolvedValue(
       ok({
         data: [
-          sessionInfo({ id: "ses_eltern", title: "Eltern", cost: 1 }),
-          sessionInfo({ id: "ses_kind", title: "Kind", cost: 1, parentID: "ses_eltern" })
+          sessionInfo({ id: "ses_eltern", title: "Parent", cost: 1 }),
+          sessionInfo({ id: "ses_kind", title: "Child", cost: 1, parentID: "ses_eltern" })
         ]
       })
     );
@@ -2721,13 +2720,13 @@ describe("ChatController: Subagenten", () => {
     wv.send({ type: "stopSubagent", sessionID: "ses_kind" });
     await settle();
     expect(h.actions.openEditorPanel).toHaveBeenCalledWith("ses_kind");
-    // Stoppen über die Jobs-API (Job-ID = Kind-Session), kein Interrupt nötig.
+    // Stopping via the jobs API (job ID = child session), no interrupt needed.
     expect(h.jobFetch.mock.calls.map((c) => String(c[0]))).toContainEqual(
       expect.stringMatching(/\/api\/experimental\/job\/ses_kind\/cancel$/)
     );
     expect(h.interrupt).not.toHaveBeenCalledWith({ sessionID: "ses_kind" }, expect.anything());
 
-    // Älterer Server ohne Jobs-Route → Rückfall auf Interrupt der Kind-Session.
+    // Older server without a jobs route → fall back to interrupting the child session.
     h.jobFetch.mockResolvedValueOnce(new Response("Not Found", { status: 404 }));
     wv.send({ type: "stopSubagent", sessionID: "ses_kind" });
     await settle();
@@ -2735,7 +2734,7 @@ describe("ChatController: Subagenten", () => {
   });
 });
 
-describe("ChatController: Subagent-Status, Änderungen, Aufgabenliste", () => {
+describe("ChatController: Subagent Status, Changes, Task List", () => {
   const CHILD = "ses_kind";
   const subagentHistory = [
     {
@@ -2750,7 +2749,7 @@ describe("ChatController: Subagent-Status, Änderungen, Aufgabenliste", () => {
           name: "subagent",
           state: {
             status: "completed",
-            input: { agent: "general", description: "zählen", prompt: "…" },
+            input: { agent: "general", description: "count", prompt: "…" },
             content: [],
             metadata: { sessionID: CHILD }
           }
@@ -2759,7 +2758,7 @@ describe("ChatController: Subagent-Status, Änderungen, Aufgabenliste", () => {
     }
   ];
 
-  it("Job-Events aktualisieren den Status aller Webviews", async () => {
+  it("job events update the status of all webviews", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = makeWebview();
@@ -2786,7 +2785,7 @@ describe("ChatController: Subagent-Status, Änderungen, Aufgabenliste", () => {
     });
   });
 
-  it("nach dem Laden: laufend laut Jobs-API, sonst Session.outcome", async () => {
+  it("after loading: running per the jobs API, otherwise Session.outcome", async () => {
     const h = makeHarness();
     h.messages.mockResolvedValue(ok({ data: subagentHistory }));
     const c = makeController(h);
@@ -2794,7 +2793,7 @@ describe("ChatController: Subagent-Status, Änderungen, Aufgabenliste", () => {
     c.controller.registerWebview(wv.wv);
     await connect(c);
 
-    // 1) Job läuft noch → running
+    // 1) job still running → running
     h.jobFetch.mockImplementation(
       async () =>
         new Response(
@@ -2811,7 +2810,7 @@ describe("ChatController: Subagent-Status, Änderungen, Aufgabenliste", () => {
       statuses: { [CHILD]: "running" }
     });
 
-    // 2) nicht mehr in der Liste → outcome der Kind-Session (interrupted → cancelled)
+    // 2) no longer in the list → outcome of the child session (interrupted → cancelled)
     h.jobFetch.mockImplementation(
       async () =>
         new Response(JSON.stringify({ data: [] }), {
@@ -2829,7 +2828,7 @@ describe("ChatController: Subagent-Status, Änderungen, Aufgabenliste", () => {
     });
   });
 
-  it("Änderungen: erste Nachricht als from, Liste ans Webview, Öffnen → openPatch", async () => {
+  it("changes: first message as from, list to the webview, opening → openPatch", async () => {
     const h = makeHarness();
     h.messages.mockResolvedValue(
       ok({ data: [{ id: "msg_first", type: "user", text: "hi", time: { created: 1 } }] })
@@ -2883,7 +2882,7 @@ describe("ChatController: Subagent-Status, Änderungen, Aufgabenliste", () => {
     );
   });
 
-  it("Aufgabenliste: Zustand im Snapshot, Umschalten über die Aktion", async () => {
+  it("task list: state in the snapshot, toggling via the action", async () => {
     const h = makeHarness();
     const setTodoEnabled = vi.fn();
     h.actions.setTodoEnabled = setTodoEnabled;
@@ -2900,55 +2899,55 @@ describe("ChatController: Subagent-Status, Änderungen, Aufgabenliste", () => {
   });
 });
 
-describe("ChatController: Entwürfe und Prompt-Verlauf", () => {
-  it("speichert Entwürfe pro Chat im workspaceState und liefert sie im chatState", async () => {
+describe("ChatController: Drafts and Prompt History", () => {
+  it("stores drafts per chat in workspaceState and delivers them in chatState", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = makeWebview();
     c.controller.registerWebview(wv.wv);
     await connect(c);
-    wv.send({ type: "saveDraft", sessionID: "ses_a", text: "halb fertig" });
-    wv.send({ type: "saveDraft", sessionID: "", text: "neuer Chat" });
+    wv.send({ type: "saveDraft", sessionID: "ses_a", text: "half done" });
+    wv.send({ type: "saveDraft", sessionID: "", text: "new chat" });
     await settle();
     expect(h.memento.get("opencodeChat.drafts")).toMatchObject({
-      ses_a: { t: "halb fertig" },
-      "": { t: "neuer Chat" }
+      ses_a: { t: "half done" },
+      "": { t: "new chat" }
     });
     await c.controller.openSession("ses_a", wv.wv);
     await settle();
-    expect(wv.last("chatState")).toMatchObject({ sessionID: "ses_a", draft: "halb fertig" });
+    expect(wv.last("chatState")).toMatchObject({ sessionID: "ses_a", draft: "half done" });
 
-    // Neuer Controller (Reload) liest denselben Speicher.
+    // A new controller (reload) reads the same storage.
     const c2 = makeController(h);
-    expect(c2.controller.draftOf("ses_a")).toBe("halb fertig");
-    // Leerer Text löscht.
+    expect(c2.controller.draftOf("ses_a")).toBe("half done");
+    // Empty text deletes.
     wv.send({ type: "saveDraft", sessionID: "ses_a", text: "  " });
     await settle();
     expect(c.controller.draftOf("ses_a")).toBeUndefined();
   });
 
-  it("merkt gesendete Prompts (neueste zuerst, ohne Dubletten) und meldet sie", async () => {
+  it("remembers sent prompts (newest first, without duplicates) and reports them", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = makeWebview();
     c.controller.registerWebview(wv.wv);
     await connect(c);
-    wv.send({ type: "send", text: "erster", attachments: [] });
+    wv.send({ type: "send", text: "first", attachments: [] });
     await settle();
-    wv.send({ type: "send", text: "zweiter", attachments: [] });
+    wv.send({ type: "send", text: "second", attachments: [] });
     await settle();
-    wv.send({ type: "send", text: "erster", attachments: [] });
+    wv.send({ type: "send", text: "first", attachments: [] });
     await settle();
     expect(wv.last("promptHistory")).toEqual({
       type: "promptHistory",
-      items: ["erster", "zweiter"]
+      items: ["first", "second"]
     });
-    expect(c.controller.promptHistory()).toEqual(["erster", "zweiter"]);
+    expect(c.controller.promptHistory()).toEqual(["first", "second"]);
   });
 });
 
-describe("ChatController: Suchleiste (Esc-Kontext)", () => {
-  it("Kontext gilt, solange ein Webview die Suche offen hat; Schließen/Reload setzt zurück", async () => {
+describe("ChatController: Search Bar (Esc Context)", () => {
+  it("the context applies while a webview has the search open; close/reload resets it", async () => {
     const h = makeHarness();
     const setSearchOpen = vi.fn();
     h.actions.setSearchOpen = setSearchOpen;
@@ -2961,23 +2960,23 @@ describe("ChatController: Suchleiste (Esc-Kontext)", () => {
     b.send({ type: "searchState", open: true });
     await settle();
     expect(setSearchOpen.mock.calls).toEqual([[true]]);
-    b.send({ type: "ready" }); // b neu geladen → zählt nicht mehr
+    b.send({ type: "ready" }); // b reloaded → no longer counts
     await settle();
     expect(setSearchOpen.mock.calls).toEqual([[true]]);
-    regA.dispose(); // a geschlossen → niemand mehr
+    regA.dispose(); // a closed → no one anymore
     await settle();
     expect(setSearchOpen.mock.calls).toEqual([[true], [false]]);
   });
 });
 
-describe("ChatController: Hintergrund-Aufgaben und „Weiter“", () => {
+describe('ChatController: Background Tasks and "Continue"', () => {
   const JOB = {
     kind: "subagent",
     id: "ses_kind",
     sessionID: "ses_a",
     childSessionID: "ses_kind",
     agent: "General",
-    description: "zählen",
+    description: "count",
     status: "running",
     time: { started: 1000 }
   };
@@ -2987,7 +2986,7 @@ describe("ChatController: Hintergrund-Aufgaben und „Weiter“", () => {
       headers: { "Content-Type": "application/json" }
     });
 
-  it("Job-Events und Job-Liste (mit Unter-Sessions) gehen als jobs an das Webview", async () => {
+  it("job events and the job list (with sub-sessions) go to the webview as jobs", async () => {
     const h = makeHarness();
     h.jobFetch.mockImplementation(async (url: string) =>
       /cancel$/.test(url) ? new Response(null, { status: 204 }) : jsonResponse({ data: [JOB] })
@@ -3007,7 +3006,7 @@ describe("ChatController: Hintergrund-Aufgaben und „Weiter“", () => {
       jobs: [{ id: "ses_kind", status: "running" }]
     });
 
-    // Shell-Job einer Unter-Session per Event
+    // Shell job of a sub-session via event
     h.queue.push(
       ev("experimental.job.updated", {
         info: {
@@ -3027,7 +3026,7 @@ describe("ChatController: Hintergrund-Aufgaben und „Weiter“", () => {
       "sh_1"
     ]);
 
-    // Stoppen über die Jobs-API
+    // Stopping via the jobs API
     wv.send({ type: "cancelJob", id: "sh_1" });
     await settle();
     expect(h.jobFetch.mock.calls.map((x) => String(x[0]))).toContainEqual(
@@ -3035,7 +3034,7 @@ describe("ChatController: Hintergrund-Aufgaben und „Weiter“", () => {
     );
   });
 
-  it("„Weiter“: Prompt an die Kind-Session bzw. an den eigenen Chat", async () => {
+  it('"Continue": prompt to the child session or to its own chat', async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = await sendInConnected(c);
@@ -3051,7 +3050,7 @@ describe("ChatController: Hintergrund-Aufgaben und „Weiter“", () => {
     expect(promptUrlOf(h.prompt, before + 1)).toMatch(/\/api\/session\/ses_new\/prompt$/);
   });
 
-  it("ein (neues) Subagent-Ergebnis setzt den Status", async () => {
+  it("a (new) subagent result sets the status", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = await sendInConnected(c);
@@ -3063,7 +3062,7 @@ describe("ChatController: Hintergrund-Aufgaben und „Weiter“", () => {
           type: "synthetic",
           payload: {
             text: '<background-result kind="subagent" sessionID="ses_kind" state="completed">ok</background-result>',
-            description: "zählen",
+            description: "count",
             metadata: {
               source: "subagent",
               childID: "ses_kind",
@@ -3079,7 +3078,7 @@ describe("ChatController: Hintergrund-Aufgaben und „Weiter“", () => {
   });
 });
 
-describe("ChatController: Anfragen von Subagenten im Haupt-Chat", () => {
+describe("ChatController: Subagent Requests in the Main Chat", () => {
   const childJob = (status = "running") =>
     ev("experimental.job.updated", {
       info: {
@@ -3088,13 +3087,13 @@ describe("ChatController: Anfragen von Subagenten im Haupt-Chat", () => {
         sessionID: "ses_new",
         childSessionID: "ses_kind",
         agent: "General",
-        description: "Recherche",
+        description: "Research",
         status,
         time: { started: 1 }
       }
     });
 
-  it("leitet die Anfrage an den Haupt-Chat weiter; Antwort geht an die Kind-Session", async () => {
+  it("forwards the request to the main chat; the answer goes to the child session", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = await sendInConnected(c);
@@ -3116,10 +3115,10 @@ describe("ChatController: Anfragen von Subagenten im Haupt-Chat", () => {
         sessionID: "ses_kind",
         action: "websearch",
         resources: ["LLM agents"],
-        subagent: "General · Recherche"
+        subagent: "General · Research"
       }
     });
-    // Snapshot (z. B. nach Neuladen des Webviews) enthält die Karte ebenfalls.
+    // The snapshot (e.g. after reloading the webview) also contains the card.
     wv.send({ type: "ready" });
     await settle();
     const st = wv.last("chatState");
@@ -3146,7 +3145,7 @@ describe("ChatController: Anfragen von Subagenten im Haupt-Chat", () => {
     );
   });
 
-  it("der Modus des Haupt-Chats gilt für Subagenten (bypass gibt frei)", async () => {
+  it("the main chat's mode applies to subagents (bypass releases)", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = await sendInConnected(c);
@@ -3169,8 +3168,8 @@ describe("ChatController: Anfragen von Subagenten im Haupt-Chat", () => {
   });
 });
 
-describe("ChatController: unterbrochen vs. selbst gestoppt", () => {
-  it("cancelJob markiert byUser; „Weiter“ + neues Ergebnis ziehen den Job-Status mit", async () => {
+describe("ChatController: Interrupted vs. Stopped by the User", () => {
+  it('cancelJob marks byUser; "Continue" + a new result update the job status', async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = await sendInConnected(c);
@@ -3197,7 +3196,7 @@ describe("ChatController: unterbrochen vs. selbst gestoppt", () => {
     };
     expect(jobsOf()[0]).toMatchObject({ status: "cancelled", byUser: true });
 
-    // „Weiter“ → läuft wieder (nicht mehr byUser), neues Ergebnis → fertig
+    // "Continue" → running again (no longer byUser), new result → done
     wv.send({ type: "continueSession", sessionID: "ses_kind" });
     await settle();
     expect(jobsOf()[0]).toMatchObject({ status: "running", byUser: false });
@@ -3224,8 +3223,8 @@ describe("ChatController: unterbrochen vs. selbst gestoppt", () => {
   });
 });
 
-describe("ChatController: Agenten", () => {
-  it("useAgent wechselt den Agenten der Session (optimistisch, switchAgent)", async () => {
+describe("ChatController: Agents", () => {
+  it("useAgent switches the session's agent (optimistic, switchAgent)", async () => {
     const h = makeHarness();
     h.list.mockResolvedValue(ok({ data: [sessionInfo({ id: "ses_new", agent: "build" })] }));
     const c = makeController(h);
@@ -3239,7 +3238,7 @@ describe("ChatController: Agenten", () => {
     );
   });
 
-  it("leerer Chat: Agent gilt für die nächste Session; @-Chip geht als agents[] mit", async () => {
+  it("empty chat: the agent applies to the next session; the @ chip goes along as agents[]", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = makeWebview();
@@ -3253,13 +3252,13 @@ describe("ChatController: Agenten", () => {
     await settle();
     const att = wv.last("attachments");
     const chips = att && att.type === "attachments" ? att.attachments : [];
-    await c.controller.send("Analysiere", chips, wv.wv);
+    await c.controller.send("Analyze", chips, wv.wv);
     expect(h.create).toHaveBeenCalledWith(expect.objectContaining({ agent: "reviewer" }));
     expect(promptBodyOf(h.prompt)).toMatchObject({ agents: [{ name: "explore" }] });
   });
 });
 
-describe("ChatController: Server-Regeln zum Permission-Modus", () => {
+describe("ChatController: Server Rules for the Permission Mode", () => {
   const patches = (h: ReturnType<typeof makeHarness>) =>
     h.sessionMutate.mock.calls
       .map(([url, init]) => [String(url), init as RequestInit] as const)
@@ -3274,7 +3273,7 @@ describe("ChatController: Server-Regeln zum Permission-Modus", () => {
   const effects = (p: { body: { permissions?: { action: string; effect: string }[] } }) =>
     Object.fromEntries((p.body.permissions ?? []).map((r) => [r.action, r.effect]));
 
-  it("vor dem ersten Prompt: Regeln zum Modus (Standard Fragen); Moduswechsel setzt neu", async () => {
+  it("before the first prompt: rules for the mode (default ask); mode change resets", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = await sendInConnected(c);
@@ -3284,13 +3283,13 @@ describe("ChatController: Server-Regeln zum Permission-Modus", () => {
     wv.send({ type: "setPermissionMode", mode: "bypass" });
     await settle();
     expect(effects(patches(h).at(-1)!)).toMatchObject({ edit: "allow", shell: "allow" });
-    // Gleicher Modus: kein erneutes PATCH beim nächsten Senden
+    // Same mode: no repeat PATCH on the next send
     const n = patches(h).length;
-    await c.controller.send("noch was", [], wv.wv);
+    await c.controller.send("one more thing", [], wv.wv);
     expect(patches(h).length).toBe(n);
   });
 
-  it("ein neuer Subagent erhält die Regeln des Haupt-Chats", async () => {
+  it("a new subagent receives the main chat's rules", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = await sendInConnected(c);
@@ -3314,24 +3313,24 @@ describe("ChatController: Server-Regeln zum Permission-Modus", () => {
   });
 });
 
-describe("ChatController: Sessions umbenennen und löschen (Server)", () => {
-  it("Umbenennen per PATCH; ein alter lokaler Titel wird verworfen", async () => {
+describe("ChatController: Renaming and Deleting Sessions (Server)", () => {
+  it("renaming via PATCH; an old local title is discarded", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = makeWebview();
     c.controller.registerWebview(wv.wv);
     await connect(c);
-    await h.titles.set("ses_a", "Alter lokaler Titel");
-    wv.send({ type: "renameSession", sessionID: "ses_a", title: "  Neu  " });
+    await h.titles.set("ses_a", "Old local title");
+    wv.send({ type: "renameSession", sessionID: "ses_a", title: "  New  " });
     await settle();
     const [url, init] = h.sessionMutate.mock.calls[0] as [string, RequestInit];
     expect(url).toMatch(/\/api\/session\/ses_a$/);
     expect(init.method).toBe("PATCH");
-    expect(JSON.parse(String(init.body))).toEqual({ title: "Neu" });
+    expect(JSON.parse(String(init.body))).toEqual({ title: "New" });
     expect(h.titles.titleOf("ses_a")).toBeUndefined();
   });
 
-  it("Server kann nicht umbenennen → lokaler Anzeigetitel wie bisher", async () => {
+  it("server cannot rename → the local display title stays as before", async () => {
     const h = makeHarness();
     h.sessionMutate.mockResolvedValue(
       new Response(JSON.stringify({ _tag: "NotFound", message: "nope" }), {
@@ -3343,12 +3342,12 @@ describe("ChatController: Sessions umbenennen und löschen (Server)", () => {
     const wv = makeWebview();
     c.controller.registerWebview(wv.wv);
     await connect(c);
-    wv.send({ type: "renameSession", sessionID: "ses_a", title: "Lokal" });
+    wv.send({ type: "renameSession", sessionID: "ses_a", title: "Local" });
     await settle();
-    expect(h.titles.titleOf("ses_a")).toBe("Lokal");
+    expect(h.titles.titleOf("ses_a")).toBe("Local");
   });
 
-  it("Löschen per DELETE; Fehler erscheinen als Hinweis", async () => {
+  it("deleting via DELETE; errors appear as hints", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = makeWebview();
@@ -3371,19 +3370,19 @@ describe("ChatController: Sessions umbenennen und löschen (Server)", () => {
   });
 });
 
-describe("ChatController: Zurückspulen", () => {
-  it("rewind: stage mit files, Leiste + Nachrichtentext ins Eingabefeld; undo/confirm", async () => {
+describe("ChatController: Rewind", () => {
+  it("rewind: stage with files, bar + message text into the input field; undo/confirm", async () => {
     const h = makeHarness();
     const openPatch = vi.fn();
     h.actions.openPatch = openPatch;
     const c = makeController(h);
-    const wv = await sendInConnected(c, "Bitte a.ts ändern");
-    // Die Nutzernachricht kennt der Controller aus dem Server-Echo.
+    const wv = await sendInConnected(c, "Please change a.ts");
+    // The controller knows the user message from the server echo.
     h.queue.push(
       ev("session.inbox.enqueued", {
         inboxID: "msg_u1",
         sessionID: "ses_new",
-        item: { type: "user", payload: { text: "Bitte a.ts ändern" } }
+        item: { type: "user", payload: { text: "Please change a.ts" } }
       })
     );
     await settle();
@@ -3400,8 +3399,8 @@ describe("ChatController: Zurückspulen", () => {
         files: [{ file: "a.ts", status: "modified", additions: 0, deletions: 2 }]
       }
     });
-    expect(wv.last("setInput")).toEqual({ type: "setInput", text: "Bitte a.ts ändern" });
-    // Patch anzeigen
+    expect(wv.last("setInput")).toEqual({ type: "setInput", text: "Please change a.ts" });
+    // Show the patch
     wv.send({ type: "openRevertFile", file: "a.ts" });
     await settle();
     expect(openPatch).toHaveBeenCalledWith(
@@ -3409,7 +3408,7 @@ describe("ChatController: Zurückspulen", () => {
       "diff --git a/a.ts b/a.ts\n-x\n-y\n",
       expect.objectContaining({ kind: "revert" })
     );
-    // Rückgängig → DELETE …/revert, Leiste weg
+    // Undo → DELETE …/revert, bar gone
     wv.send({ type: "rewindUndo" });
     await settle();
     const [clearUrl, clearInit] = h.revertFetch.mock.calls[1] as [string, RequestInit];
@@ -3422,22 +3421,22 @@ describe("ChatController: Zurückspulen", () => {
     });
   });
 
-  it("Senden bei vorgemerktem Zurückspulen bestätigt es zuerst (commit)", async () => {
+  it("sending with a staged rewind confirms it first (commit)", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = await sendInConnected(c);
     wv.send({ type: "rewind", messageID: "msg_u1" });
     await settle();
-    await c.controller.send("Neuer Versuch", [], wv.wv);
+    await c.controller.send("New attempt", [], wv.wv);
     const urls = h.revertFetch.mock.calls.map((x) => String(x[0]));
     expect(urls.some((u) => /\/revert\/commit$/.test(u))).toBe(true);
-    // Ohne vorgemerkten Punkt kein weiterer commit.
+    // Without a staged point, no further commit.
     const before = h.revertFetch.mock.calls.length;
-    await c.controller.send("Noch einer", [], wv.wv);
+    await c.controller.send("One more", [], wv.wv);
     expect(h.revertFetch.mock.calls.length).toBe(before);
   });
 
-  it("Server-Events staged/cleared aus anderen Clients aktualisieren die Leiste", async () => {
+  it("server events staged/cleared from other clients update the bar", async () => {
     const h = makeHarness();
     const c = makeController(h);
     const wv = await sendInConnected(c);

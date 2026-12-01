@@ -1,7 +1,7 @@
 /**
- * Reducer fuer Live-Chat-Events je Session.
- * Rein: `reduceChatEvent(state, event)` liefert den neuen Zustand plus die
- * Webview-Nachrichten, die das Ergebnis verankern soll.
+ * Reducer for live chat events per session.
+ * Pure: `reduceChatEvent(state, event)` returns the new state plus the
+ * webview messages that reflect the result.
  */
 import { stripSubagentEnvelope, subagentOf, subagentResultOf, todosOf } from "./agentParts";
 import type {
@@ -55,15 +55,15 @@ export function messagesOf(state: ChatSessionState): ChatMessageView[] {
 }
 
 /**
- * Ein Dateianhang einer Nutzernachricht, wie er vom Server zurueckkommt.
- * Zwei Formen existieren parallel (Netzwerkdaten, daher defensiv lesen):
- * - Prompt-Input-Form (Live-Echo `session.inbox.enqueued`): `uri`
- *   (Bilder als data:-URL), plus `mention` fuer Auswahl-Ausschnitte.
- * - Speicher-Form (Historie / `GET message` der laufenden Server-Version):
- *   inline-Gehalt als `{data (Base64), mime, source: {type: "inline"}}`
- *   bzw. `{source: {type: "uri", uri}}` – ohne eigenes `uri`.
- * Der SDK-Typ PromptFileAttachment deckt keine der Formen exakt ab,
- * daher dieses lockerere strukturelle Typ.
+ * A file attachment of a user message as returned by the server.
+ * Two forms coexist (network data, so read defensively):
+ * - Prompt input form (live echo `session.inbox.enqueued`): `uri`
+ *   (images as data: URL), plus `mention` for selection excerpts.
+ * - Storage form (history / `GET message` of the running server version):
+ *   inline content as `{data (Base64), mime, source: {type: "inline"}}`
+ *   or `{source: {type: "uri", uri}}` – without its own `uri`.
+ * The SDK type PromptFileAttachment matches neither form exactly, hence
+ * this looser structural type.
  */
 export interface MessageFile {
   uri?: string;
@@ -72,21 +72,20 @@ export interface MessageFile {
   name?: string;
   description?: string;
   /**
-   * Speicher-Form: `{type: "inline"} | {type: "uri", uri}`.
-   * `start`/`end`/`text` werden defensiv belassen (fruehere
-   * Prompt-Input-Variante, wird vom Server 2.3.x abgelehnt, aber
-   * moeglicherweise in alten Daten vorhanden).
+   * Storage form: `{type: "inline"} | {type: "uri", uri}`.
+   * `start`/`end`/`text` are kept defensively (earlier prompt input variant,
+   * rejected by server 2.3.x but possibly present in old data).
    */
   source?: { start?: number; end?: number; text?: string; type?: string; uri?: string };
-  /** Auswahl-Ausschnitt (Server 2.3.x, `Prompt.Mention`). */
+  /** Selection excerpt (server 2.3.x, `Prompt.Mention`). */
   mention?: { start?: number; end?: number; text?: string };
 }
 
 /**
- * Mappt Dateianhaengungen des Servers auf Anzeigeeintraege.
- * Eine Auswahl (mention mit Start/Ende) wird als "selection" markiert.
- * Inline-Bilder (data:-URL oder {data, mime}) werden als "image" mit
- * data-URL geliefert, damit die Webview sie in der Nachricht anzeigen kann.
+ * Maps server file attachments to display entries.
+ * A selection (mention with start/end) is marked as "selection".
+ * Inline images (data: URL or {data, mime}) are returned as "image" with a
+ * data URL so the webview can show them in the message.
  */
 export function filesToAttachments(files?: MessageFile[], locale: Locale = "de"): AttachmentRef[] {
   if (!files) return [];
@@ -95,8 +94,8 @@ export function filesToAttachments(files?: MessageFile[], locale: Locale = "de")
     if (!f || typeof f !== "object") continue;
     const name = typeof f.name === "string" && f.name.length > 0 ? f.name : undefined;
     const description = typeof f.description === "string" ? f.description : undefined;
-    // Auswahl-Ausschnitt: neu ueber `mention` (Server 2.3.x), alt ueber
-    // `source` mit Start/Ende (defensiv belassen).
+    // Selection excerpt: new via `mention` (server 2.3.x), old via `source`
+    // with start/end (kept defensively).
     const m = f.mention;
     const hasMention =
       !!m && typeof m.start === "number" && typeof m.end === "number"
@@ -104,7 +103,7 @@ export function filesToAttachments(files?: MessageFile[], locale: Locale = "de")
         : f.source && typeof f.source.start === "number" && typeof f.source.end === "number"
           ? f.source
           : undefined;
-    // Die URI steht in der Speicher-Form in source.uri, nicht in uri.
+    // In the storage form the URI is in source.uri, not uri.
     const uri =
       typeof f.uri === "string" && f.uri.length > 0
         ? f.uri
@@ -127,7 +126,7 @@ export function filesToAttachments(files?: MessageFile[], locale: Locale = "de")
       });
       continue;
     }
-    // Inline-Gehalt aus der Historie: {data (Base64), mime}
+    // Inline content from history: {data (Base64), mime}
     if (typeof f.data === "string" && f.data.length > 0) {
       const mime =
         typeof f.mime === "string" && f.mime.includes("/") ? f.mime : "application/octet-stream";
@@ -155,7 +154,7 @@ export function filesToAttachments(files?: MessageFile[], locale: Locale = "de")
     const isDataUrl = uri.startsWith("data:");
     const label = name ?? (isDataUrl ? t(locale, "attachmentFile") : basenameOfUri(uri));
     if (isDataUrl && uri.startsWith("data:image/")) {
-      // Live-Echo eines eingefuegten Bildes: data:-URL als uri.
+      // Live echo of a pasted image: data: URL as uri.
       out.push({
         id: `img:${out.length}`,
         kind: "image",
@@ -182,7 +181,7 @@ function basenameOfUri(uri: string): string {
   return idx >= 0 && idx < clean.length - 1 ? clean.slice(idx + 1) : clean;
 }
 
-/** Kurze, menschenlesbare Zusammenfassung eines Tool-Eingabewerts. */
+/** Short, human-readable summary of a tool input. */
 export function summarizeToolInput(input: Record<string, unknown>): string {
   const keys = ["path", "file_path", "filePath", "command", "pattern", "query", "url"];
   for (const k of keys) {
@@ -299,10 +298,10 @@ function findPart(
 }
 
 /**
- * Terminalere Fehler (Step-Fehler, Session-Fehler, Abbruch) beenden die
- * Execution; der Server liefert danach nicht immer ein explizites Idle-Event.
- * Wenn die Session noch busy ist, wird sie daher hier auf idle gesetzt.
- * Ein nachfolgendes `retried`-Event stellt den Busy-Status ggf. wieder her.
+ * Terminal errors (step error, session error, abort) end the execution; the
+ * server does not always send an explicit idle event afterwards. So if the
+ * session is still busy, it is set to idle here. A subsequent `retried`
+ * event restores the busy state if needed.
  */
 function toIdleIfBusy(state: ChatSessionState, emitted: ExtensionToWebview[]): ChatSessionState {
   if (!state.busy) return state;

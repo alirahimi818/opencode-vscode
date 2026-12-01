@@ -1,6 +1,6 @@
 /**
- * Rendering-Hilfen fuer den Webview: Markdown (marked + DOMPurify),
- * Codebloecke mit Syntax-Highlighting, DOM-Builder. Kein vscode-Import – laeuft nur im Webview-Context.
+ * Webview rendering helpers: Markdown (marked + DOMPurify), code blocks with syntax highlighting,
+ * DOM builder. No vscode import – runs only in the webview.
  */
 import { Marked } from "marked";
 import DOMPurify from "dompurify";
@@ -114,7 +114,7 @@ const ICON_PATHS: Record<IconName, string[]> = {
     "M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"
   ],
   type: ["M4 7V4h16v3", "M9 20h6", "M12 4v16"],
-  // Box (Eingabefeld) mit Slash: öffnet das Befehlsmenü (gleiche Höhe wie die übrigen Composer-Icons).
+  // Box with slash: opens the command menu (same height as the other composer icons).
   slash: ["M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z", "M15 7l-6 10"],
   folder: ["M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"],
   send: ["M22 2L11 13", "M22 2l-7 20-4-9-9-4 20-7z"],
@@ -153,20 +153,20 @@ const ICON_PATHS: Record<IconName, string[]> = {
     "M19 11H5a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2z",
     "M7 11V7a5 5 0 0 1 10 0v4"
   ],
-  // Pfeile nach innen: "zusammendrücken" (Session kompaktieren).
+  // Inward arrows: "compress" (compact session).
   compress: ["M4 14h6v6", "M20 10h-6V4", "M14 10l7-7", "M3 21l7-7"],
-  // Funkeln: Skill.
+  // Sparkle: skill.
   sparkle: [
     "M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z",
     "M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"
   ],
-  // Pfeil zurück: zurückspulen.
+  // Back arrow: rewind.
   undo: ["M9 14L4 9l5-5", "M4 9h10.5a5.5 5.5 0 0 1 0 11H11"],
-  // Mülleimer: Chat löschen.
+  // Trash can: delete chat.
   trash: ["M3 6h18", "M8 6V4h8v2", "M19 6l-1 14H6L5 6", "M10 11v6", "M14 11v6"],
-  // Stecker: MCP-Server.
+  // Plug: MCP server.
   plug: ["M9 2v6", "M15 2v6", "M6 8h12v4a6 6 0 0 1-12 0z", "M12 18v4"],
-  // Zwei Kreise mit Pfeilen (Vergleich/Änderungen)
+  // Two circles with arrows (compare/changes)
   diff: [
     "M18 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
     "M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
@@ -175,7 +175,7 @@ const ICON_PATHS: Record<IconName, string[]> = {
   ],
   search: ["M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16z", "M21 21l-4.35-4.35"],
   "chevron-up": ["M18 15l-6-6-6 6"],
-  // Roboter (Hintergrund-Agenten)
+  // Robot (background agents)
   agents: [
     "M12 8V4H8",
     "M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z",
@@ -184,7 +184,7 @@ const ICON_PATHS: Record<IconName, string[]> = {
     "M15 13v2",
     "M9 13v2"
   ],
-  // Ebenen (Suche auch in Denken/Tools/Diffs)
+  // Layers (search also in thinking/tools/diffs)
   layers: ["M12 2l10 5-10 5L2 7z", "M2 17l10 5 10-5", "M2 12l10 5 10-5"],
   "chevron-down": ["M6 9l6 6 6-6"]
 };
@@ -210,7 +210,7 @@ export function icon(name: IconName, size = 16): SVGElement {
   return svg;
 }
 
-/** Erzeugt sanitisiertes HTML aus Markdown-Quelltext. */
+/** Produces sanitized HTML from Markdown source. */
 export function renderMarkdown(text: string): string {
   const html = md.parse(text, { async: false }) as string;
   return DOMPurify.sanitize(html);
@@ -225,7 +225,7 @@ export function escapeHtml(text: string): string {
     .replace(/'/g, "&#39;");
 }
 
-/** DOM-Builder: el("div", "a b", ...kinder) – Textkinder werden escaped. */
+/** DOM builder: el("div", "a b", ...children) – text children are escaped. */
 export function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
   className: string | undefined,
@@ -256,9 +256,9 @@ export function iconButton(
 }
 
 /**
- * Wiederverwendbarer Hover-/Focus-Tooltip um einen Trigger und Popup-Inhalt. Das Popup erscheint per
- * CSS-Klasse `tip-open`: per Hover-Intent mit ~250 ms Verzögerung (kein Aufleuchten beim Drüberziehen),
- * unverzögert über `:focus-within` (Tastatur, klickbare Inhalte bleiben erreichbar). `direction`: "up" (Default) oder "down".
+ * Reusable hover/focus tooltip around a trigger and popup content. The popup shows via CSS class
+ * `tip-open`: on hover intent with ~250 ms delay (no flashing when the mouse passes over), immediately
+ * via `:focus-within` (keyboard; clickable content stays reachable). `direction`: "up" (default) or "down".
  */
 export function tooltipWrap(
   trigger: HTMLElement,
@@ -283,13 +283,13 @@ export function tooltipWrap(
 
 const GAUGE_RADIUS = 10;
 
-/** Umfang des Ring-Gauges (stroke-dasharray/-offset-Basis). */
+/** Ring gauge circumference (base for stroke-dasharray/-offset). */
 export const GAUGE_CIRCUMFERENCE = 2 * Math.PI * GAUGE_RADIUS;
 
 /**
- * SVG-Ring-Gauge (Composer-Icon-Groesse): Track- und Fortschrittskreis, Start bei 12 Uhr (via CSS rotiert).
- * Fuellung ueber `progress.style.strokeDashoffset` (0 = voll, GAUGE_CIRCUMFERENCE = leer); die Farbklassen
- * ok/warn/err setzt der Aufrufer auf dem Eltern-Button.
+ * SVG ring gauge (composer icon size): track and progress circle, starting at 12 o'clock (rotated via
+ * CSS). Fill via `progress.style.strokeDashoffset` (0 = full, GAUGE_CIRCUMFERENCE = empty); the caller
+ * sets the ok/warn/err color classes on the parent button.
  */
 export function ringGauge(): { svg: SVGSVGElement; progress: SVGCircleElement } {
   const svg = document.createElementNS(SVG_NS, "svg");
@@ -313,8 +313,8 @@ export function ringGauge(): { svg: SVGSVGElement; progress: SVGCircleElement } 
 }
 
 /**
- * Wandelt alle `pre > code`-Bloecke in root in Codebloecke mit Kopfzeile (Sprache) und Aktionen um:
- * Kopieren, Am Cursor einfuegen, In neuer Datei oeffnen – post() mit den Protokoll-Nachrichten.
+ * Turns all `pre > code` blocks in root into code blocks with a header (language) and actions:
+ * copy, insert at cursor, open in new file – via post() with the protocol messages.
  */
 export function decorateCodeBlocks(root: HTMLElement, post: PostFn, locale: Locale = "de"): void {
   const pres = Array.from(root.querySelectorAll("pre"));
@@ -371,7 +371,7 @@ export function decorateCodeBlocks(root: HTMLElement, post: PostFn, locale: Loca
   }
 }
 
-/** HH:MM (Intl-Tag des Locales), bei fremden Tagen plus Datum. */
+/** HH:MM (Intl, per locale), plus the date for other days. */
 export function formatTimestamp(ts: number, locale: Locale = "de"): string {
   if (!ts || !Number.isFinite(ts)) return "";
   const d = new Date(ts);
@@ -385,7 +385,7 @@ export function formatTimestamp(ts: number, locale: Locale = "de"): string {
   );
 }
 
-/** Relativer Zeitstempel fuer die Chat-Liste (z. B. "vor 5 Min."). */
+/** Relative timestamp for the chat list (e.g. "5 min ago"). */
 export function formatRelative(ts: number, locale: Locale = "de"): string {
   if (!ts || !Number.isFinite(ts)) return "";
   const diff = Date.now() - ts;
@@ -399,7 +399,7 @@ export function formatRelative(ts: number, locale: Locale = "de"): string {
   return new Date(ts).toLocaleDateString(intlTag(locale), { day: "2-digit", month: "2-digit" });
 }
 
-/** Token-/Kosten-Zeile – leer, wenn keine Daten vorhanden sind. */
+/** Token/cost line – empty when there is no data. */
 export function formatUsage(
   cost: number | undefined,
   tokens: { input: number; output: number } | undefined,
@@ -414,13 +414,13 @@ export function formatUsage(
   return parts.join(" · ");
 }
 
-/** Kompakte Token-Anzahl (ab 10k in "k"), sonst lokale Tausender-Trennung. */
+/** Compact token count ("k" from 10k), otherwise locale thousands separators. */
 export function formatCount(n: number, locale: Locale): string {
   if (n >= 10000) return Math.round(n / 1000) + "k";
   return n.toLocaleString(intlTag(locale));
 }
 
-/** Kosten in USD (4 Stellen, "$" vorangestellt). */
+/** Cost in USD (4 decimals, "$" prefix). */
 export function formatCost(cost: number): string {
   return "$" + cost.toFixed(4);
 }

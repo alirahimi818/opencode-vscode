@@ -14,20 +14,20 @@ import {
 
 const PW = { type: "local" as const, command: ["npx", "-y", "@playwright/mcp@latest"] };
 
-describe("mcpConfig: Format-Erkennung", () => {
-  it("leer/ohne mcp → v2", () => {
+describe("mcpConfig: format detection", () => {
+  it("empty/without mcp → v2", () => {
     expect(detectFormat("")).toBe("v2");
     expect(detectFormat('{"provider":{}}')).toBe("v2");
   });
 
-  it("servers → v2, Einträge mit type direkt unter mcp → v1", () => {
+  it("servers → v2, entries with type directly under mcp → v1", () => {
     expect(detectFormat('{"mcp":{"servers":{}}}')).toBe("v2");
     expect(detectFormat('{"mcp":{"x":{"type":"local","command":["a"]}}}')).toBe("v1");
   });
 });
 
-describe("mcpConfig: Eintragen", () => {
-  it("legt bei leerer Datei eine Konfiguration im v2-Format an", () => {
+describe("mcpConfig: adding", () => {
+  it("creates a v2-format config for an empty file", () => {
     const out = addServer("", "playwright", PW);
     expect(parse(out)).toEqual({
       $schema: "https://opencode.ai/config.json",
@@ -35,16 +35,16 @@ describe("mcpConfig: Eintragen", () => {
     });
   });
 
-  it("behält Kommentare und andere Schlüssel (z. B. provider) bei", () => {
-    const text = '{\n  // eigener Provider\n  "provider": { "x": { "name": "X" } }\n}\n';
+  it("keeps comments and other keys (e.g. provider)", () => {
+    const text = '{\n  // custom provider\n  "provider": { "x": { "name": "X" } }\n}\n';
     const out = addServer(text, "playwright", PW);
-    expect(out).toContain("// eigener Provider");
+    expect(out).toContain("// custom provider");
     const root = parse(out) as { provider: unknown; mcp: { servers: Record<string, unknown> } };
     expect(root.provider).toEqual({ x: { name: "X" } });
     expect(root.mcp.servers.playwright).toEqual(PW);
   });
 
-  it("folgt dem vorhandenen v1-Format", () => {
+  it("follows the existing v1 format", () => {
     const text = '{"mcp":{"old":{"type":"local","command":["a"]}}}';
     const root = parse(addServer(text, "playwright", PW)) as { mcp: Record<string, unknown> };
     expect(root.mcp.playwright).toEqual(PW);
@@ -52,8 +52,8 @@ describe("mcpConfig: Eintragen", () => {
   });
 });
 
-describe("mcpConfig: (De)aktivieren und Entfernen", () => {
-  it("v2: disabled setzen und wieder entfernen", () => {
+describe("mcpConfig: enabling/disabling and removing", () => {
+  it("v2: set disabled and remove it again", () => {
     const base = addServer("", "pw", PW);
     const off = setServerDisabled(base, "pw", true);
     expect(listConfigured(off)).toEqual([{ name: "pw", disabled: true, format: "v2" }]);
@@ -71,17 +71,17 @@ describe("mcpConfig: (De)aktivieren und Entfernen", () => {
     expect(listConfigured(off)[0]?.disabled).toBe(true);
   });
 
-  it("entfernt nur den genannten Server; Unbekanntes lässt den Text unverändert", () => {
+  it("removes only the named server; unknown names leave the text unchanged", () => {
     const two = addServer(addServer("", "a", PW), "b", PW);
     const out = removeServer(two, "a");
     expect(listConfigured(out).map((c) => c.name)).toEqual(["b"]);
-    expect(removeServer(out, "gibtsnicht")).toBe(out);
-    expect(setServerDisabled(out, "gibtsnicht", true)).toBe(out);
+    expect(removeServer(out, "doesnotexist")).toBe(out);
+    expect(setServerDisabled(out, "doesnotexist", true)).toBe(out);
   });
 });
 
-describe("mcpConfig: Namen und Pfade", () => {
-  it("validiert Server-Namen", () => {
+describe("mcpConfig: names and paths", () => {
+  it("validates server names", () => {
     expect(isValidMcpName("playwright")).toBe(true);
     expect(isValidMcpName("my_server-2")).toBe(true);
     expect(isValidMcpName("")).toBe(false);
@@ -89,11 +89,11 @@ describe("mcpConfig: Namen und Pfade", () => {
     expect(isValidMcpName("-x")).toBe(false);
   });
 
-  it("globale Konfiguration respektiert XDG_CONFIG_HOME", () => {
+  it("global config respects XDG_CONFIG_HOME", () => {
     expect(globalConfigDir({ XDG_CONFIG_HOME: "/x/cfg" })).toBe("/x/cfg/opencode");
   });
 
-  it("Projekt-Kandidaten in Lese-Reihenfolge; ohne Workspace keine", () => {
+  it("project candidates in read order; none without workspace", () => {
     expect(configCandidates("project", "/w/p")).toEqual([
       "/w/p/opencode.json",
       "/w/p/opencode.jsonc",
@@ -104,8 +104,8 @@ describe("mcpConfig: Namen und Pfade", () => {
   });
 });
 
-describe("mcpConfig: Vorlagen", () => {
-  it("Playwright im Projekt: alle Dateien nach .playwright-mcp (cwd + --ignore-roots)", () => {
+describe("mcpConfig: presets", () => {
+  it("Playwright in project: all files go to .playwright-mcp (cwd + --ignore-roots)", () => {
     expect(presetEntry("playwright", "project")).toEqual({
       type: "local",
       command: [
@@ -121,7 +121,7 @@ describe("mcpConfig: Vorlagen", () => {
     });
   });
 
-  it("Playwright global: kein cwd (Ordner fehlt in anderen Projekten), nur --output-dir", () => {
+  it("Playwright global: no cwd (folder missing in other projects), only --output-dir", () => {
     const e = presetEntry("playwright", "global");
     expect(e).toEqual({
       type: "local",
@@ -136,11 +136,11 @@ describe("mcpConfig: Vorlagen", () => {
     });
   });
 
-  it("andere Vorlagen unverändert, unbekannte → undefined", () => {
+  it("other presets unchanged, unknown → undefined", () => {
     expect(presetEntry("context7", "project")).toEqual({
       type: "remote",
       url: "https://mcp.context7.com/mcp"
     });
-    expect(presetEntry("gibtsnicht", "project")).toBeUndefined();
+    expect(presetEntry("doesnotexist", "project")).toBeUndefined();
   });
 });

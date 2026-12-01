@@ -1,15 +1,15 @@
 /**
- * Rekonstruiert Datei-Inhalte vor/nach einer Änderung aus einem Unified
- * Diff, wie ihn der Server liefert (`FileDiff.Info.patch`).
+ * Reconstructs file contents before/after a change from a unified diff as
+ * delivered by the server (`FileDiff.Info.patch`).
  *
- * Ohne `context`-Parameter enthält der Patch die **ganze Datei** als
- * Kontext (live verifiziert, Server 2.4.3: ein Hunk `@@ -1,241 +1,245 @@`).
- * Dann lassen sich beide Stände exakt herstellen und im Diff-Editor von
- * VS Code anzeigen. Deckt der Patch die Datei nicht lückenlos ab (kurzer
- * Kontext, abgeschnitten), liefert `reconstructFromPatch` null – der
- * Aufrufer zeigt dann den Patch-Text.
+ * Without a `context` parameter the patch contains the **whole file** as
+ * context (live verified, server 2.4.3: one hunk `@@ -1,241 +1,245 @@`).
+ * Both versions can then be rebuilt exactly and shown in VS Code's diff
+ * editor. If the patch does not cover the file without gaps (short context,
+ * truncated), `reconstructFromPatch` returns null – the caller then shows
+ * the patch text.
  *
- * Bewusst vscode-frei.
+ * Deliberately vscode-free.
  */
 
 export interface ReconstructedFile {
@@ -49,23 +49,23 @@ function parseHunks(patch: string): Hunk[] | null {
 }
 
 /**
- * Vorher/Nachher aus einem Patch mit vollständigem Kontext; null, wenn der
- * Patch Lücken hat (nicht die ganze Datei abdeckt) oder unlesbar ist.
+ * Before/after from a patch with full context; null if the patch has gaps
+ * (does not cover the whole file) or is unreadable.
  */
 export function reconstructFromPatch(patch: string): ReconstructedFile | null {
   const hunks = parseHunks(patch.replace(/\r\n/g, "\n"));
   if (!hunks) return null;
   const before: string[] = [];
   const after: string[] = [];
-  // Zeilennummern, an denen der nächste Hunk beginnen muss (lückenlos).
+  // Line numbers where the next hunk must start (gapless).
   let nextOld = 1;
   let nextNew = 1;
-  // "\ No newline at end of file" bezieht sich auf die vorherige Zeile.
+  // "\ No newline at end of file" refers to the previous line.
   let beforeEndsWithNewline = true;
   let afterEndsWithNewline = true;
   let lastSide: "both" | "old" | "new" = "both";
   for (const h of hunks) {
-    // Leere Seite (neu angelegt/gelöscht): Start 0, Länge 0.
+    // Empty side (created/deleted): start 0, length 0.
     const oldStart = h.oldLines === 0 ? h.oldStart + 1 : h.oldStart;
     const newStart = h.newLines === 0 ? h.newStart + 1 : h.newStart;
     if (oldStart !== nextOld || newStart !== nextNew) return null;
@@ -111,10 +111,9 @@ export function reconstructFromPatch(patch: string): ReconstructedFile | null {
 }
 
 /**
- * Ausschnitt-Ansicht für Patches mit kurzem Kontext (z. B. `edit`-Tool,
- * 3 Zeilen Kontext): nur die geänderten Bereiche, links/rechts gleich
- * aufgebaut, Hunks durch eine Markierungszeile mit der Zeilennummer
- * getrennt. null = kein Hunk lesbar.
+ * Excerpt view for patches with short context (e.g. `edit` tool, 3 lines of
+ * context): only the changed regions, left/right aligned, hunks separated by
+ * a marker line with the line number. null = no readable hunk.
  */
 export function excerptFromPatch(patch: string): ReconstructedFile | null {
   const hunks = parseHunks(patch.replace(/\r\n/g, "\n"));

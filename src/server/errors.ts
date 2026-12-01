@@ -1,6 +1,6 @@
 /**
- * Fehlerklassifikation für OpenCode-Server-Aufrufe.
- * Liefert anwendbare, lokalisierte Fehlertypen für die UI.
+ * Error classification for OpenCode server calls.
+ * Produces actionable, localized error types for the UI.
  */
 import { t, type Locale } from "../i18n";
 
@@ -20,8 +20,8 @@ export class ChatServerError extends Error {
 }
 
 /**
- * Strukturtyp für SDK-Aufruf-Ergebnisse (hey-api `RequestResult`),
- * damit diese Datei von VS Code und dem SDK entkoppelt bleibt.
+ * Structural type for SDK call results (hey-api `RequestResult`), keeping
+ * this file decoupled from VS Code and the SDK.
  */
 export interface SdkCallResult {
   data?: unknown;
@@ -34,7 +34,7 @@ function isRecord(x: unknown): x is Record<string, unknown> {
   return typeof x === "object" && x !== null;
 }
 
-/** Extrahiert `_tag`/`message` aus Named-Error-Formen (ggf. in Envelope). */
+/** Extracts `_tag`/`message` from named-error shapes (possibly enveloped). */
 function namedErrorFields(x: unknown): { tag?: string; message?: string } {
   if (!isRecord(x)) return {};
   const candidates = [x, (x as { data?: unknown }).data].filter(isRecord);
@@ -47,24 +47,23 @@ function namedErrorFields(x: unknown): { tag?: string; message?: string } {
 }
 
 /**
- * Klassifiziert jeden Fehler aus einem SDK-Aufruf oder Fetch in einen
- * ChatServerError.
- * @param err Fehlerwert (SDK-RequestResult oder geworfener Fehler)
- * @param baseUrl für die „nicht erreichbar"-Meldung
- * @param locale für die lokalisierten Meldungen (Default Deutsch)
+ * Classifies any error from an SDK call or fetch as a ChatServerError.
+ * @param err error value (SDK RequestResult or thrown error)
+ * @param baseUrl for the "unreachable" message
+ * @param locale for the localized messages (default German)
  */
 export function classifyError(
   err: unknown,
   baseUrl: string,
   locale: Locale = "de"
 ): ChatServerError {
-  // SDK-RequestResult mit error-Feld
+  // SDK RequestResult with an error field
   if (isRecord(err) && "error" in err && (err as SdkCallResult).error !== undefined) {
     const r = err as SdkCallResult;
     const status = r.response?.status;
-    // Kein HTTP-Status: kein Server hat geantwortet. Ist die Ursache ein
-    // echter Error oder String (z. B. TypeError "fetch failed"), wird sie
-    // nach ihrem Inhalt klassifiziert (Transportfehler → unreachable).
+    // No HTTP status: no server answered. If the cause is a real Error or
+    // string (e.g. TypeError "fetch failed"), classify it by its content
+    // (transport error → unreachable).
     if (typeof status !== "number" && (r.error instanceof Error || typeof r.error === "string")) {
       return classifyError(r.error, baseUrl, locale);
     }

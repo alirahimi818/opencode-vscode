@@ -9,7 +9,7 @@ export default tseslint.config(
   ...tseslint.configs.recommended,
   {
     rules: {
-      // `any` nur an explizit dokumentierten SDK-Grenzen (eslint-disable inline)
+      // `any` only at explicitly documented SDK boundaries (inline eslint-disable)
       "@typescript-eslint/no-explicit-any": "error",
       "@typescript-eslint/no-unused-vars": [
         "error",
@@ -20,7 +20,7 @@ export default tseslint.config(
   },
   {
     files: ["**/*.mjs"],
-    // Node-Buildskripte: Node-Globalen, console erlaubt
+    // Node build scripts: Node globals, console allowed
     rules: {
       "no-undef": "off",
       "no-console": "off"

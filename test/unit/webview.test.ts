@@ -1,22 +1,20 @@
 // @vitest-environment jsdom
 /**
- * Webview-Smoke-Test: führt den echten Einstiegspunkt (webview.ts) gegen
- * einen Mock der ECHTEN VS-Code-Webview-API aus – bewusst nur mit
- * postMessage/getState/setState, denn genau das liefert
- * window.acquireVsCodeApi(). Nachrichten von der Extension kommen als
- * DOM-`message`-Events auf window.
+ * Webview smoke test: runs the real entry point (webview.ts) against a mock
+ * of the REAL VS Code webview API – deliberately only postMessage/getState/
+ * setState, since that is all window.acquireVsCodeApi() provides. Messages
+ * from the extension arrive as DOM `message` events on window.
  *
- * Der Test hätte den 0.2.x-Bug gefangen, bei dem die App beim Start
- * abstürzte (api.onDidReceiveMessage existiert nicht auf der
- * Webview-Seite) und das UI ewig beim Platzhalter „Verbinde mit dem
- * OpenCode-Server…“ hängen blieb.
+ * Would have caught the 0.2.x bug where the app crashed on startup
+ * (api.onDidReceiveMessage does not exist on the webview side) and the UI
+ * hung forever on the „Verbinde mit dem OpenCode-Server…“ placeholder.
  */
 import { expect, it, vi } from "vitest";
 import { GAUGE_CIRCUMFERENCE } from "../../src/webview/render";
 
 const posts: unknown[] = [];
 
-/** Echte Form von acquireVsCodeApi(): KEIN onDidReceiveMessage. */
+/** Real shape of acquireVsCodeApi(): NO onDidReceiveMessage. */
 function installVsCodeApi(): void {
   (window as unknown as { acquireVsCodeApi: () => unknown }).acquireVsCodeApi = () => ({
     postMessage: (m: unknown) => posts.push(m),
@@ -25,59 +23,59 @@ function installVsCodeApi(): void {
   });
 }
 
-it("Webview-App startet mit der echten VS-Code-API und verarbeitet Nachrichten", async () => {
+it("webview app starts with the real VS Code API and processes messages", async () => {
   installVsCodeApi();
   document.body.innerHTML = '<div id="root"></div>';
 
-  // Szenario: persisches System (Browsersprache fa-IR) mit linksläufigem
-  // VS Code (kein data-ui-language) → die Oberfläche bleibt LTR.
+  // Scenario: Persian system (browser language fa-IR) with LTR VS Code
+  // (no data-ui-language) → the UI stays LTR.
   vi.stubGlobal("navigator", {
     ...navigator,
     language: "fa-IR",
     languages: ["fa-IR"]
   });
 
-  // Szenario: deutschsprachiges VS Code – die Extension setzt
-  // data-locale="de" im HTML (Basis-Sprache de → Deutsch, sonst en).
+  // Scenario: German VS Code – the extension sets data-locale="de" in the
+  // HTML (base language de → German, otherwise en).
   document.documentElement.setAttribute("data-locale", "de");
 
-  // main() läuft beim Import; stimmt die API-Form nicht (alter Bug:
-  // onDidReceiveMessage is not a function), wird der Import abgelehnt.
+  // main() runs on import; if the API shape is wrong (old bug:
+  // onDidReceiveMessage is not a function), the import rejects.
   await import("../../src/webview/webview");
   vi.unstubAllGlobals();
 
-  // Die App hat sich bereit gemeldet und zeigt im Ausgangszustand
-  // („connecting“) den Verbindungs-Platzhalter.
+  // The app reported ready and shows the connection placeholder in its
+  // initial state ("connecting").
   expect(posts.some((p) => (p as { type?: string })?.type === "ready")).toBe(true);
   expect(document.body.textContent).toContain("Verbinde mit dem OpenCode-Server…");
 
-  // Fallback ohne dir-Attribut: LTR – trotz fa-IR-Browsersprache,
-  // weil das (linksläufige) VS Code das dir-Entscheidende ist.
+  // Fallback without dir attribute: LTR despite fa-IR browser language,
+  // because the (LTR) VS Code decides the direction.
   expect(document.documentElement.getAttribute("dir")).toBe("ltr");
   expect(document.documentElement.getAttribute("lang")).toBe("de");
 
-  // Die Extension meldet den verbundenen Status als DOM-Message-Event.
+  // The extension reports the connected status as a DOM message event.
   window.dispatchEvent(
     new MessageEvent("message", { data: { type: "connection", status: "connected" } })
   );
   await new Promise((r) => setTimeout(r, 10));
 
-  // Der Platzhalter muss verschwinden, sobald der Status aktualisiert ist.
+  // The placeholder must disappear once the status is updated.
   expect(document.body.textContent).not.toContain("Verbinde mit dem OpenCode-Server…");
 });
 
-it("ein vom Extension-Host gesetztes dir-Attribut wird beibehalten (z. B. RTL)", async () => {
-  // Der Extension-Host legt dir im HTML an; die App darf es nicht
-  // überschreiben, selbst wenn die Browsersprache linksläufig ist.
+it("a dir attribute set by the extension host is preserved (e.g. RTL)", async () => {
+  // The extension host sets dir in the HTML; the app must not override it,
+  // even if the browser language is LTR.
   vi.resetModules();
   document.documentElement.setAttribute("dir", "rtl");
   await import("../../src/webview/webview");
   expect(document.documentElement.getAttribute("dir")).toBe("rtl");
 });
 
-it("auto: eine rechtsläufige VS-Code-Sprache (data-Attribut) führt zu RTL", async () => {
-  // Ohne dir-Attribut (auto-Modus), aber mit VS-Code-Sprache "fa"
-  // übergibt die Extension data-ui-language → die Webview wählt RTL.
+it("auto: an RTL VS Code language (data attribute) leads to RTL", async () => {
+  // Without dir attribute (auto mode) but with VS Code language "fa", the
+  // extension passes data-ui-language → the webview picks RTL.
   vi.resetModules();
   document.documentElement.removeAttribute("dir");
   document.documentElement.setAttribute("data-ui-language", "fa");
@@ -85,7 +83,7 @@ it("auto: eine rechtsläufige VS-Code-Sprache (data-Attribut) führt zu RTL", as
   expect(document.documentElement.getAttribute("dir")).toBe("rtl");
 });
 
-it("Chat-Tab schließt mit der Mitteltaste (auxclick)", async () => {
+it("chat tab closes on middle click (auxclick)", async () => {
   posts.length = 0;
   window.dispatchEvent(
     new MessageEvent("message", {
@@ -115,10 +113,10 @@ it("Chat-Tab schließt mit der Mitteltaste (auxclick)", async () => {
   ).toBe(true);
 });
 
-it("Auswahl eines Chats in der Chat-Liste schließt die Liste wieder", async () => {
+it("selecting a chat in the chat list closes the list", async () => {
   vi.resetModules();
-  // Alle früheren App-Instanzen aus dem DOM entfernen – der Test spricht
-  // nur mit der aktuellen Instanz.
+  // Remove all earlier app instances from the DOM – the test talks only to
+  // the current instance.
   document.getElementById("root")?.replaceChildren();
   await import("../../src/webview/webview");
 
@@ -129,7 +127,7 @@ it("Auswahl eines Chats in der Chat-Liste schließt die Liste wieder", async () 
     'button[aria-label="Chat-Liste anzeigen/ausblenden"]'
   ) as HTMLElement;
 
-  // Chat-Liste mit zwei Sessions befüllen.
+  // Fill the chat list with two sessions.
   window.dispatchEvent(
     new MessageEvent("message", {
       data: {
@@ -146,7 +144,7 @@ it("Auswahl eines Chats in der Chat-Liste schließt die Liste wieder", async () 
   );
   await new Promise((r) => setTimeout(r, 10));
 
-  // Liste öffnen und einen anderen Chat auswählen.
+  // Open the list and pick another chat.
   toggle.click();
   expect(panel.hidden).toBe(false);
   const before = posts.length;
@@ -155,10 +153,10 @@ it("Auswahl eines Chats in der Chat-Liste schließt die Liste wieder", async () 
   ) as HTMLElement;
   row.click();
 
-  // Die Liste muss sich von selbst geschlossen haben …
+  // The list must have closed by itself …
   expect(panel.hidden).toBe(true);
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
-  // …und die gewählte Session an die Extension gemeldet worden sein.
+  // …and the selected session must have been reported to the extension.
   expect(
     posts
       .slice(before)
@@ -170,10 +168,10 @@ it("Auswahl eines Chats in der Chat-Liste schließt die Liste wieder", async () 
   ).toBe(true);
 });
 
-it("Einstellungen-Menü: Zahnrad öffnet, Eintrag schickt die Nachricht", async () => {
+it("settings menu: gear opens it, an entry posts the message", async () => {
   vi.resetModules();
-  // Alle früheren App-Instanzen aus dem DOM entfernen – der Test spricht
-  // nur mit der aktuellen Instanz.
+  // Remove all earlier app instances from the DOM – the test talks only to
+  // the current instance.
   document.getElementById("root")?.replaceChildren();
   await import("../../src/webview/webview");
 
@@ -185,25 +183,24 @@ it("Einstellungen-Menü: Zahnrad öffnet, Eintrag schickt die Nachricht", async 
   expect(menu).toBeTruthy();
   expect(menu.hidden).toBe(true);
 
-  // Das Menü ist im Ausgangszustand geschlossen.
+  // The menu starts closed.
   gear.click();
   expect(menu.hidden).toBe(false);
   expect(gear.getAttribute("aria-expanded")).toBe("true");
 
-  // Escape schließt das Menü wieder (Fokus liegt auf dem Zahnrad).
+  // Escape closes the menu again (focus is on the gear).
   gear.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   expect(menu.hidden).toBe(true);
   expect(gear.getAttribute("aria-expanded")).toBe("false");
 
-  // Er öffnen und den ersten Eintrag wählen ("Lokalen Server neu starten"
-  // = der frühere Reload-Button): das Menü schließt und die Nachricht
-  // wandert an die Extension.
+  // Reopen it and pick the first entry ("Restart local server" = the former
+  // reload button): the menu closes and the message goes to the extension.
   gear.click();
   const before = posts.length;
   const items = Array.from(menu.querySelectorAll<HTMLElement>(".settings-item"));
-  // Skills, Agenten, MCP-Server, Aufgabenliste, dann die Server-Einträge.
+  // Skills, agents, MCP servers, task list, then the server entries.
   expect(items.length).toBe(8);
-  // Aufgabenliste bleibt verborgen, bis die Extension ihren Zustand meldet.
+  // Task list stays hidden until the extension reports its state.
   expect(items[3]!.hidden).toBe(true);
   items[4]!.click();
   expect(menu.hidden).toBe(true);
@@ -211,7 +208,7 @@ it("Einstellungen-Menü: Zahnrad öffnet, Eintrag schickt die Nachricht", async 
     true
   );
 
-  // Zustand „aus“ → sichtbar, nicht angehakt; Klick schaltet ein.
+  // State "off" → visible, unchecked; click turns it on.
   window.dispatchEvent(new MessageEvent("message", { data: { type: "features", todo: false } }));
   await new Promise((r) => setTimeout(r, 10));
   expect(items[3]!.hidden).toBe(false);
@@ -221,10 +218,10 @@ it("Einstellungen-Menü: Zahnrad öffnet, Eintrag schickt die Nachricht", async 
   expect(posts).toContainEqual({ type: "setTodo", enabled: true });
 });
 
-it("Modell-Pill: Menü mit Beschreibung, Häkchen und Denk-Stufen-Punkten", async () => {
+it("model pill: menu with description, checkmark and thinking-level dots", async () => {
   vi.resetModules();
-  // jsdom kennt kein scrollIntoView – die App schiebt die hervorgehobene
-  // Zeile des Modell-Menüs damit ins Sichtfeld.
+  // jsdom has no scrollIntoView – the app uses it to scroll the highlighted
+  // row of the model menu into view.
   (
     Element.prototype as unknown as { scrollIntoView: (o?: ScrollIntoViewOptions) => void }
   ).scrollIntoView = () => undefined;
@@ -242,7 +239,7 @@ it("Modell-Pill: Menü mit Beschreibung, Häkchen und Denk-Stufen-Punkten", asyn
   expect(menu.hidden).toBe(true);
   expect(pill.querySelector(".model-pill-label")?.textContent).toBe("Auto");
 
-  // Die Extension meldet zwei Modelle mit Metadaten und eine Auswahl.
+  // The extension reports two models with metadata and a selection.
   const models = [
     {
       ref: { id: "gpt", providerID: "openai" },
@@ -279,7 +276,7 @@ it("Modell-Pill: Menü mit Beschreibung, Häkchen und Denk-Stufen-Punkten", asyn
   await new Promise((r) => setTimeout(r, 10));
   expect(pill.querySelector(".model-pill-label")?.textContent).toBe("GPT");
 
-  // Menü öffnen: Standard-Eintrag plus beide Modelle mit Beschreibung.
+  // Open the menu: default entry plus both models with description.
   pill.click();
   expect(menu.hidden).toBe(false);
   const items = Array.from(menu.querySelectorAll<HTMLElement>(".model-item"));
@@ -291,13 +288,13 @@ it("Modell-Pill: Menü mit Beschreibung, Häkchen und Denk-Stufen-Punkten", asyn
   expect(gptDesc).toContain("openai");
   expect(gptDesc).toContain("128k");
   expect(gptDesc).toContain("2024");
-  // GPT ist gewählt → Häkchen; der Standard-Eintrag nicht.
+  // GPT is selected → checkmark; the default entry is not.
   expect(gpt.querySelector("svg")).toBeTruthy();
   expect(items[0]!.querySelector("svg")).toBeNull();
 
-  // Der Highlight-Cursor folgt der Maus (QuickPick-Verhalten), das Häkchen
-  // bleibt beim gewählten Modell – die beiden Konzepte müssen nicht
-  // zusammenfallen, dürfen aber nie widersprüchlich aussehen.
+  // The highlight cursor follows the mouse (QuickPick behavior), the checkmark
+  // stays on the selected model – the two need not coincide, but must never
+  // look contradictory.
   gpt.dispatchEvent(new MouseEvent("mouseenter"));
   expect(
     menu.querySelector(".model-item.active")?.querySelector(".model-item-name")?.textContent
@@ -308,14 +305,14 @@ it("Modell-Pill: Menü mit Beschreibung, Häkchen und Denk-Stufen-Punkten", asyn
   ).toBe("Default (recommended)");
   expect(items[1]!.querySelector("svg")).toBeTruthy();
 
-  // Regression (0.4.2): der Hover-Update darf NICHT neu rendern – dieselben
-  // DOM-Knoten müssen bleiben, sonst lösen replaceChildren() + scrollIntoView
-  // unter stillstehendem Cursor endlose Enter/Render-Zyklen beim Wheel-Scrollen
-  // aus (die Liste lässt sich nicht scrollen, "hängt").
+  // Regression (0.4.2): the hover update must NOT re-render – the same DOM
+  // nodes must stay, otherwise replaceChildren() + scrollIntoView under a
+  // stationary cursor cause endless enter/render cycles on wheel scrolling
+  // (the list won't scroll, "hangs").
   const nodesAfterHover = Array.from(menu.querySelectorAll<HTMLElement>(".model-item"));
   nodesAfterHover.forEach((n, i) => expect(n).toBe(items[i]));
 
-  // Qwen per mousedown wählen (Fokus bleibt auf der Pill) → selectModel.
+  // Pick Qwen via mousedown (focus stays on the pill) → selectModel.
   const before = posts.length;
   items[2]!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
   expect(menu.hidden).toBe(true);
@@ -329,8 +326,8 @@ it("Modell-Pill: Menü mit Beschreibung, Häkchen und Denk-Stufen-Punkten", asyn
   expect(qwenPost?.model?.providerID).toBe("twos");
   expect(qwenPost?.model?.variant).toBeUndefined();
 
-  // Die Extension bestätigt die Auswahl → Menü mit Punkt-Regler:
-  // ohne Variante ist nur der Standard-Punkt gefüllt.
+  // The extension confirms the selection → menu with dot slider:
+  // without a variant only the default dot is filled.
   window.dispatchEvent(
     new MessageEvent("message", {
       data: { type: "modelChanged", model: { id: "qwen", providerID: "twos" }, models }
@@ -344,7 +341,7 @@ it("Modell-Pill: Menü mit Beschreibung, Häkchen und Denk-Stufen-Punkten", asyn
   expect(dots[0]!.classList.contains("on")).toBe(true);
   expect(dots[1]!.classList.contains("on")).toBe(false);
 
-  // Variante "fast" per Punkt wählen → selectModel mit variant.
+  // Pick variant "fast" via dot → selectModel with variant.
   const beforeDot = posts.length;
   dots[1]!.click();
   const variantPost = posts
@@ -354,7 +351,7 @@ it("Modell-Pill: Menü mit Beschreibung, Häkchen und Denk-Stufen-Punkten", asyn
   expect(variantPost?.model?.id).toBe("qwen");
   expect(variantPost?.model?.variant).toBe("fast");
 
-  // Rückmeldung mit Variante → beide Punkte gefüllt, Pill zeigt die Stufe.
+  // Confirmation with variant → both dots filled, pill shows the level.
   window.dispatchEvent(
     new MessageEvent("message", {
       data: {
@@ -370,7 +367,7 @@ it("Modell-Pill: Menü mit Beschreibung, Häkchen und Denk-Stufen-Punkten", asyn
   expect(dots[0]!.classList.contains("on")).toBe(true);
   expect(dots[1]!.classList.contains("on")).toBe(true);
 
-  // Zurück auf Standard (erster Punkt) → selectModel ohne variant.
+  // Back to default (first dot) → selectModel without variant.
   const beforeReset = posts.length;
   dots[0]!.click();
   const resetPost = posts
@@ -381,7 +378,7 @@ it("Modell-Pill: Menü mit Beschreibung, Häkchen und Denk-Stufen-Punkten", asyn
   expect(resetPost?.model?.variant).toBeUndefined();
 });
 
-it("Modus-Pill: Menü mit drei Modi plus Plan, Beschreibung und Häkchen", async () => {
+it("mode pill: menu with three modes plus Plan, description and checkmark", async () => {
   vi.resetModules();
   (
     Element.prototype as unknown as { scrollIntoView: (o?: ScrollIntoViewOptions) => void }
@@ -398,7 +395,7 @@ it("Modus-Pill: Menü mit drei Modi plus Plan, Beschreibung und Häkchen", async
   expect(pill).toBeTruthy();
   expect(menu).toBeTruthy();
   expect(menu.hidden).toBe(true);
-  // Default-Modus ist "Ask".
+  // Default mode is "Ask".
   expect(pill.querySelector(".mode-pill-label")?.textContent).toBe("Ask");
 
   window.dispatchEvent(
@@ -420,7 +417,7 @@ it("Modus-Pill: Menü mit drei Modi plus Plan, Beschreibung und Häkchen", async
   await new Promise((r) => setTimeout(r, 10));
   expect(pill.querySelector(".mode-pill-label")?.textContent).toBe("Auto");
 
-  // Menü öffnen: die drei Modi plus Plan als vierter Eintrag.
+  // Open the menu: the three modes plus Plan as fourth entry.
   pill.click();
   expect(menu.hidden).toBe(false);
   const items = Array.from(menu.querySelectorAll<HTMLElement>(".mode-item"));
@@ -431,25 +428,25 @@ it("Modus-Pill: Menü mit drei Modi plus Plan, Beschreibung und Häkchen", async
   expect(items[3]!.querySelector(".mode-item-desc")?.textContent).toBe(
     "Agent plans without changing anything"
   );
-  // "Auto" ist gewählt → Häkchen; "Ask" und "Plan" nicht.
+  // "Auto" is selected → checkmark; "Ask" and "Plan" are not.
   expect(items[1]!.querySelector("svg")).toBeTruthy();
   expect(items[0]!.querySelector("svg")).toBeNull();
   expect(items[3]!.querySelector("svg")).toBeNull();
 
-  // Hover: Highlight-Cursor folgt der Maus …
+  // Hover: the highlight cursor follows the mouse …
   items[0]!.dispatchEvent(new MouseEvent("mouseenter"));
   expect(
     menu.querySelector(".mode-item.active")?.querySelector(".mode-item-name")?.textContent
   ).toBe("Ask");
-  // … und das Häkchen bleibt beim gewählten Modus.
+  // … and the checkmark stays on the selected mode.
   expect(items[1]!.querySelector("svg")).toBeTruthy();
 
-  // Regression (0.4.2): der Hover-Update darf NICHT neu rendern – dieselben
-  // DOM-Knoten müssen bestehen bleiben (sonst hängt das Wheel-Scrollen).
+  // Regression (0.4.2): the hover update must NOT re-render – the same DOM
+  // nodes must remain (otherwise wheel scrolling hangs).
   const nodesAfterHover = Array.from(menu.querySelectorAll<HTMLElement>(".mode-item"));
   nodesAfterHover.forEach((n, i) => expect(n).toBe(items[i]));
 
-  // "Bypass" per mousedown wählen → setPermissionMode an die Extension.
+  // Pick "Bypass" via mousedown → setPermissionMode to the extension.
   const before = posts.length;
   items[2]!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
   expect(menu.hidden).toBe(true);
@@ -459,7 +456,7 @@ it("Modus-Pill: Menü mit drei Modi plus Plan, Beschreibung und Häkchen", async
     .find((p) => p.type === "setPermissionMode");
   expect(post?.mode).toBe("bypass");
 
-  // Bestätigung der Extension (voller chatState) → Pill zeigt den neuen Modus.
+  // Extension confirmation (full chatState) → pill shows the new mode.
   window.dispatchEvent(
     new MessageEvent("message", {
       data: {
@@ -479,7 +476,7 @@ it("Modus-Pill: Menü mit drei Modi plus Plan, Beschreibung und Häkchen", async
   await new Promise((r) => setTimeout(r, 10));
   expect(pill.querySelector(".mode-pill-label")?.textContent).toBe("Bypass");
 
-  // Plan per mousedown wählen → enterPlan an die Extension.
+  // Pick Plan via mousedown → enterPlan to the extension.
   pill.click();
   expect(menu.hidden).toBe(false);
   const planItems = Array.from(menu.querySelectorAll<HTMLElement>(".mode-item"));
@@ -492,8 +489,8 @@ it("Modus-Pill: Menü mit drei Modi plus Plan, Beschreibung und Häkchen", async
     .find((p) => p.type === "enterPlan");
   expect(planPost).toBeTruthy();
 
-  // Ohne Session (leerer Chat) ist Plan ebenfalls wählbar – die Wahl gilt
-  // für die nächste Session (enterPlan, nicht deaktiviert).
+  // Without a session (empty chat) Plan is selectable too – the choice applies
+  // to the next session (enterPlan, not disabled).
   window.dispatchEvent(
     new MessageEvent("message", {
       data: {
@@ -525,7 +522,7 @@ it("Modus-Pill: Menü mit drei Modi plus Plan, Beschreibung und Häkchen", async
   expect(emptyPlanPost).toBeTruthy();
 });
 
-it('"/"-Button öffnet das Befehlsmenü ohne getipptes /', async () => {
+it('"/" button opens the command menu without a typed /', async () => {
   vi.resetModules();
   (
     Element.prototype as unknown as { scrollIntoView: (o?: ScrollIntoViewOptions) => void }
@@ -547,7 +544,7 @@ it('"/"-Button öffnet das Befehlsmenü ohne getipptes /', async () => {
       data: {
         type: "commands",
         commands: [
-          { name: "init", description: "Initialisiert das Projekt." },
+          { name: "init", description: "Initializes the project." },
           { name: "review" },
           { name: "status" }
         ]
@@ -559,44 +556,43 @@ it('"/"-Button öffnet das Befehlsmenü ohne getipptes /', async () => {
   const names = (): string[] =>
     Array.from(menu.querySelectorAll(".slash-name")).map((n) => n.textContent ?? "");
 
-  // Der Button öffnet das Menü bei leerem Feld – alle Befehle werden
-  // gelistet (gezwungener Modus, kein "/" nötig).
+  // The button opens the menu on an empty field – all commands are listed
+  // (forced mode, no "/" needed).
   const btn = app!.querySelector('button[aria-label="Open command menu"]');
   expect(btn).toBeTruthy();
   btn!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
   expect(menu.hidden).toBe(false);
   expect(names()).toEqual(["/init", "/review", "/status", "Manage skills…"]);
 
-  // Zweiter Klick schließt das Menü (Toggle) – und dritter öffnet es
-  // wieder.
+  // A second click closes the menu (toggle) – a third reopens it.
   btn!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
   expect(menu.hidden).toBe(true);
   btn!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
   expect(menu.hidden).toBe(false);
   expect(names()).toEqual(["/init", "/review", "/status", "Manage skills…"]);
 
-  // Tippen filtert den Inhalt ohne führendes "/" als Präfix …
+  // Typing filters the content without a leading "/" as prefix …
   input!.value = "re";
   input!.dispatchEvent(new Event("input", { bubbles: true }));
   expect(menu.hidden).toBe(false);
   expect(names()).toEqual(["/review"]);
 
-  // … und mousedown wählt: "/review " im Feld, Menü zu.
+  // … and mousedown picks: "/review " in the field, menu closed.
   menu
     .querySelector(".slash-item")!
     .dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
   expect(menu.hidden).toBe(true);
   expect(input!.value).toBe("/review ");
 
-  // Klassisches Verhalten bleibt: ein getipptes "/" am Feldanfang öffnet
-  // das Menü weiterhin (Präfixfilter wie zuvor).
+  // Classic behavior remains: a typed "/" at the start of the field still
+  // opens the menu (prefix filter as before).
   input!.value = "/in";
   input!.dispatchEvent(new Event("input", { bubbles: true }));
   expect(menu.hidden).toBe(false);
   expect(names()).toEqual(["/init"]);
 });
 
-it("Skills im /-Menü: Auswahl hängt Skill-Chip an, Verwaltung öffnet den Katalog", async () => {
+it("skills in the / menu: selection adds a skill chip, manage opens the catalog", async () => {
   const app = document.querySelector(".chat-app");
   const input = app!.querySelector<HTMLTextAreaElement>("textarea.chat-input")!;
   const menu = app!.querySelector(".slash-menu") as HTMLElement;
@@ -614,13 +610,13 @@ it("Skills im /-Menü: Auswahl hängt Skill-Chip an, Verwaltung öffnet den Kata
   const names = (): string[] =>
     Array.from(menu.querySelectorAll(".slash-name")).map((n) => n.textContent ?? "");
 
-  // Präfix "rev" trifft Befehl und Skill; der Skill trägt ein Badge.
+  // Prefix "rev" matches command and skill; the skill carries a badge.
   input.value = "/rev";
   input.dispatchEvent(new Event("input", { bubbles: true }));
   expect(names()).toEqual(["/review", "/review-pr"]);
   expect(menu.querySelector(".slash-skill .slash-badge")?.textContent).toBe("skill");
 
-  // Auswahl des Skills: Chip-Anfrage an die Extension, getippter Filter weg.
+  // Selecting the skill: chip request to the extension, typed filter gone.
   posts.length = 0;
   menu
     .querySelector(".slash-skill")!
@@ -629,7 +625,7 @@ it("Skills im /-Menü: Auswahl hängt Skill-Chip an, Verwaltung öffnet den Kata
   expect(input.value).toBe("");
   expect(menu.hidden).toBe(true);
 
-  // "/" allein: Verwaltungs-Eintrag ganz unten → openCatalog.
+  // "/" alone: manage entry at the very bottom → openCatalog.
   input.value = "/";
   input.dispatchEvent(new Event("input", { bubbles: true }));
   posts.length = 0;
@@ -637,16 +633,16 @@ it("Skills im /-Menü: Auswahl hängt Skill-Chip an, Verwaltung öffnet den Kata
     .querySelector(".slash-manageSkills")!
     .dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
   expect(posts).toContainEqual({ type: "openCatalog", what: "skills" });
-  // Modal wieder schließen (Esc).
+  // Close the modal again (Esc).
   document
     .querySelector(".cm-dialog")!
     .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   expect((document.querySelector(".cm-overlay") as HTMLElement).hidden).toBe(true);
-  // Der frühere Stecker-Button in der Aktionszeile ist entfallen.
+  // The former plug button in the action row is gone.
   expect(app!.querySelector('button[aria-label^="MCP servers"]')).toBeNull();
 });
 
-it("Klick außerhalb schließt /-Menü und Chat-Liste", async () => {
+it("click outside closes the / menu and the chat list", async () => {
   const app = document.querySelector(".chat-app")!;
   const input = app.querySelector<HTMLTextAreaElement>("textarea.chat-input")!;
   const menu = app.querySelector(".slash-menu") as HTMLElement;
@@ -657,10 +653,10 @@ it("Klick außerhalb schließt /-Menü und Chat-Liste", async () => {
   input.value = "/";
   input.dispatchEvent(new Event("input", { bubbles: true }));
   expect(menu.hidden).toBe(false);
-  // Klick ins Eingabefeld lässt das Menü offen …
+  // A click into the input keeps the menu open …
   down(input);
   expect(menu.hidden).toBe(false);
-  // … ein Klick in den Nachrichtenbereich schließt es.
+  // … a click into the message area closes it.
   down(app.querySelector(".chat-header")!);
   expect(menu.hidden).toBe(true);
 
@@ -675,7 +671,7 @@ it("Klick außerhalb schließt /-Menü und Chat-Liste", async () => {
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
 });
 
-it("Verwaltungs-Modal: MCP-Tab mit Status, Aktionen und Hinzufügen", async () => {
+it("manage modal: MCP tab with status, actions and add", async () => {
   const app = document.querySelector(".chat-app")!;
   const overlay = document.querySelector(".cm-overlay") as HTMLElement;
   const send = (data: unknown): void => {
@@ -689,7 +685,7 @@ it("Verwaltungs-Modal: MCP-Tab mit Status, Aktionen und Hinzufügen", async () =
   const byText = (root: Element, text: string): HTMLButtonElement | undefined =>
     buttons(root).find((b) => b.textContent === text);
 
-  // Einstellungen → "MCP servers" öffnet das Modal im MCP-Tab und fordert Daten an.
+  // Settings → "MCP servers" opens the modal on the MCP tab and requests data.
   posts.length = 0;
   click(app.querySelector(".settings-wrap > button"));
   click(Array.from(app.querySelectorAll(".settings-item"))[2]);
@@ -714,7 +710,7 @@ it("Verwaltungs-Modal: MCP-Tab mit Status, Aktionen und Hinzufügen", async () =
   ]);
   expect(rows[1]!.querySelector(".cm-err-text")?.textContent).toBe("exit 1");
 
-  // Trennen → catalogAction; Entfernen erst nach Bestätigung.
+  // Disconnect → catalogAction; remove only after confirmation.
   posts.length = 0;
   click(byText(rows[0]!, "Disconnect"));
   expect(posts).toContainEqual({
@@ -731,11 +727,11 @@ it("Verwaltungs-Modal: MCP-Tab mit Status, Aktionen und Hinzufügen", async () =
     action: { kind: "mcp", name: "playwright", op: "remove" }
   });
 
-  // Hinzufügen: Vorlage Playwright ist vorausgewählt (Name vorbelegt).
+  // Add: Playwright template is preselected (name prefilled).
   click(byText(overlay, "Add server"));
   const nameInput = overlay.querySelector<HTMLInputElement>('[data-cm="mcp-name"]')!;
   expect(nameInput.value).toBe("playwright");
-  // Eigener Befehl ohne Eingabe → Validierungsfehler, nichts gesendet.
+  // Custom command without input → validation error, nothing sent.
   const kind = overlay.querySelector<HTMLSelectElement>('[data-cm="mcp-kind"]')!;
   kind.value = "local";
   kind.dispatchEvent(new Event("change"));
@@ -751,7 +747,7 @@ it("Verwaltungs-Modal: MCP-Tab mit Status, Aktionen und Hinzufügen", async () =
     action: { kind: "addMcp", name: "fs", scope: "project", command: "npx -y srv /tmp" }
   });
 
-  // Fortschritt: busy-Banner, Aktions-Buttons gesperrt.
+  // Progress: busy banner, action buttons disabled.
   send({
     what: "mcp",
     hasWorkspace: true,
@@ -761,14 +757,14 @@ it("Verwaltungs-Modal: MCP-Tab mit Status, Aktionen und Hinzufügen", async () =
   expect(overlay.querySelector(".cm-banner.busy")?.textContent).toBe("Waiting for fs…");
   expect(buttons(overlay.querySelector(".cm-row")!).every((b) => b.disabled)).toBe(true);
 
-  // Esc schließt.
+  // Esc closes.
   overlay
     .querySelector(".cm-dialog")!
     .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   expect(overlay.hidden).toBe(true);
 });
 
-it("Verwaltungs-Modal: Skills-Tab – suchen, verwenden, anlegen", async () => {
+it("manage modal: skills tab – search, use, create", async () => {
   const overlay = document.querySelector(".cm-overlay") as HTMLElement;
   const click = (node: Element | null | undefined): void => {
     node!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
@@ -778,7 +774,7 @@ it("Verwaltungs-Modal: Skills-Tab – suchen, verwenden, anlegen", async () => {
       (b) => b.textContent === text
     );
 
-  // Öffnen aus der Befehlspalette (showCatalog).
+  // Open from the command palette (showCatalog).
   posts.length = 0;
   window.dispatchEvent(
     new MessageEvent("message", { data: { type: "showCatalog", what: "skills" } })
@@ -814,7 +810,7 @@ it("Verwaltungs-Modal: Skills-Tab – suchen, verwenden, anlegen", async () => {
   const names = (): string[] =>
     Array.from(overlay.querySelectorAll(".cm-row .cm-name")).map((n) => n.textContent ?? "");
   expect(names()).toEqual(["pdf", "OpenCode"]);
-  // Eingebaute Skills haben keinen "Datei öffnen"-Button.
+  // Built-in skills have no "open file" button.
   expect(overlay.querySelectorAll('.cm-row button[aria-label="Open SKILL.md"]').length).toBe(1);
 
   const search = overlay.querySelector<HTMLInputElement>('[data-cm="skill-search"]')!;
@@ -822,13 +818,13 @@ it("Verwaltungs-Modal: Skills-Tab – suchen, verwenden, anlegen", async () => {
   search.dispatchEvent(new Event("input"));
   expect(names()).toEqual(["pdf"]);
 
-  // Verwenden → Skill-Chip anfordern, Modal schließt.
+  // Use → request skill chip, modal closes.
   posts.length = 0;
   click(byText("Use"));
   expect(posts).toContainEqual({ type: "attachSkill", skillID: "pdf" });
   expect(overlay.hidden).toBe(true);
 
-  // Neu anlegen (ohne Workspace: nur "Global" wählbar) – vom Agenten schreiben lassen.
+  // Create (no workspace: only "Global" selectable) – let the agent write it.
   window.dispatchEvent(
     new MessageEvent("message", { data: { type: "showCatalog", what: "skills" } })
   );
@@ -856,7 +852,7 @@ it("Verwaltungs-Modal: Skills-Tab – suchen, verwenden, anlegen", async () => {
   expect(overlay.hidden).toBe(true);
 });
 
-it("Subagent-Karte, Ergebnis-Karte, Aufgabenliste und System-Text", async () => {
+it("subagent card, result card, task list and system text", async () => {
   const CHILD = "ses_child1";
   const app = document.querySelector(".chat-app")!;
   window.dispatchEvent(
@@ -883,7 +879,7 @@ it("Subagent-Karte, Ergebnis-Karte, Aufgabenliste und System-Text", async () => 
                 kind: "tool",
                 toolName: "subagent",
                 toolStatus: "success",
-                subagent: { agent: "explore", description: "Logs prüfen", sessionID: CHILD }
+                subagent: { agent: "explore", description: "Check logs", sessionID: CHILD }
               },
               {
                 id: "t2",
@@ -906,7 +902,7 @@ it("Subagent-Karte, Ergebnis-Karte, Aufgabenliste und System-Text", async () => 
   const card = app.querySelector<HTMLElement>(".subagent-card")!;
   expect(card.classList.contains("running")).toBe(true);
   expect(card.querySelector(".subagent-agent")?.textContent).toBe("explore");
-  expect(card.querySelector(".subagent-desc")?.textContent).toBe("Logs prüfen");
+  expect(card.querySelector(".subagent-desc")?.textContent).toBe("Check logs");
   const btn = (root: Element, text: string): HTMLButtonElement =>
     Array.from(root.querySelectorAll<HTMLButtonElement>("button")).find(
       (b) => b.textContent === text
@@ -918,14 +914,14 @@ it("Subagent-Karte, Ergebnis-Karte, Aufgabenliste und System-Text", async () => 
     { type: "stopSubagent", sessionID: CHILD },
     { type: "openSubagent", sessionID: CHILD }
   ]);
-  // Aufgabenliste
+  // Task list
   const todo = app.querySelector(".todo-card")!;
   expect(todo.querySelector(".todo-count")?.textContent).toBe("1/2");
   expect(todo.querySelectorAll(".todo-item.completed").length).toBe(1);
-  // System-Nachricht zeigt ihren Text (früher nur "…").
+  // System message shows its text (previously just "…").
   expect(app.querySelector('[data-id="y0"] .md')?.textContent).toContain("Hinweis-Text");
 
-  // Ergebnis trifft ein → Karte "fertig", ohne Stop; Ergebnis-Karte erscheint.
+  // Result arrives → card "done", no stop; result card appears.
   window.dispatchEvent(
     new MessageEvent("message", {
       data: {
@@ -952,7 +948,7 @@ it("Subagent-Karte, Ergebnis-Karte, Aufgabenliste und System-Text", async () => 
   expect(result.querySelector(".subagent-body h2")?.textContent).toBe("Ergebnis");
 });
 
-it("Verwaltungs-Modal: Agenten-Tab – verwenden, ansprechen, anlegen", async () => {
+it("manage modal: agents tab – use, mention, create", async () => {
   const app = document.querySelector(".chat-app")!;
   const overlay = document.querySelector(".cm-overlay") as HTMLElement;
   const click = (node: Element | null | undefined): void => {
@@ -990,16 +986,16 @@ it("Verwaltungs-Modal: Agenten-Tab – verwenden, ansprechen, anlegen", async ()
     "reviewer",
     "explore"
   ]);
-  // Aktiver Agent: Badge, kein "Use"; eigene Datei: Öffnen-Button.
+  // Active agent: badge, no "Use"; own file: open button.
   expect(rows[0]!.querySelector(".cm-badge-active")).not.toBeNull();
   expect(byText(rows[0]!, "Use")).toBeUndefined();
   expect(rows[1]!.querySelector('button[aria-label="Open agent file"]')).not.toBeNull();
-  // Subagent ansprechen → @-Chip, Modal zu.
+  // Mention a subagent → @ chip, modal closed.
   posts.length = 0;
   click(byText(rows[2]!, "@ Mention"));
   expect(posts).toContainEqual({ type: "attachAgent", name: "explore" });
   expect(overlay.hidden).toBe(true);
-  // Primären Agenten verwenden.
+  // Use a primary agent.
   click(app.querySelector(".settings-wrap > button"));
   click(Array.from(app.querySelectorAll(".settings-item"))[1]);
   posts.length = 0;
@@ -1008,7 +1004,7 @@ it("Verwaltungs-Modal: Agenten-Tab – verwenden, ansprechen, anlegen", async ()
     type: "catalogAction",
     action: { kind: "useAgent", id: "reviewer" }
   });
-  // Anlegen (Datei).
+  // Create (file).
   click(app.querySelector(".settings-wrap > button"));
   click(Array.from(app.querySelectorAll(".settings-item"))[1]);
   click(byText(overlay, "New agent"));
@@ -1034,7 +1030,7 @@ it("Verwaltungs-Modal: Agenten-Tab – verwenden, ansprechen, anlegen", async ()
     .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
 });
 
-it("Startbildschirm zeigt das farbige Logo (data-logo), sonst das Chat-Symbol", async () => {
+it("start screen shows the colored logo (data-logo), otherwise the chat icon", async () => {
   vi.resetModules();
   document.documentElement.setAttribute("data-locale", "en");
   document.documentElement.setAttribute("data-logo", "https://file.test/media/icon.png");
@@ -1063,13 +1059,13 @@ it("Startbildschirm zeigt das farbige Logo (data-logo), sonst das Chat-Symbol", 
   document.documentElement.removeAttribute("data-logo");
 });
 
-it("Chat-Liste: Löschen mit Bestätigung in der Zeile", async () => {
+it("chat list: delete with inline confirmation", async () => {
   const app = document.querySelector(".chat-app")!;
   window.dispatchEvent(
     new MessageEvent("message", {
       data: {
         type: "sessionList",
-        sessions: [{ id: "ses_x", title: "Alter Chat", updatedAt: 1 }],
+        sessions: [{ id: "ses_x", title: "Old chat", updatedAt: 1 }],
         activeID: null,
         scope: "project",
         projectAvailable: true
@@ -1080,10 +1076,10 @@ it("Chat-Liste: Löschen mit Bestätigung in der Zeile", async () => {
   const row = app.querySelector<HTMLElement>(".session-row")!;
   posts.length = 0;
   row.querySelector<HTMLButtonElement>('button[aria-label="Delete chat"]')!.click();
-  // Erst Bestätigung, noch nichts gesendet; die Zeile öffnet den Chat nicht.
+  // Confirmation first, nothing sent yet; the row does not open the chat.
   expect(posts).toEqual([]);
   expect(row.querySelector(".session-confirm-text")?.textContent).toBe(
-    "Delete “Alter Chat” permanently?"
+    "Delete “Old chat” permanently?"
   );
   row.click();
   expect(posts).toEqual([]);
@@ -1094,7 +1090,7 @@ it("Chat-Liste: Löschen mit Bestätigung in der Zeile", async () => {
   expect(posts).toEqual([{ type: "deleteSession", sessionID: "ses_x" }]);
 });
 
-it("Chat-Liste: Umschalter Projekt/Alle und Ordner-Kennzeichen", async () => {
+it("chat list: project/all toggle and folder marker", async () => {
   const app = document.querySelector(".chat-app")!;
   const bar = app.querySelector<HTMLElement>(".session-scope")!;
   const list = (scope: "project" | "all", projectAvailable: boolean): void => {
@@ -1131,13 +1127,13 @@ it("Chat-Liste: Umschalter Projekt/Alle und Ordner-Kennzeichen", async () => {
   expect(tag?.textContent).toBe("alpha");
   expect(tag?.title).toBe("/home/u/dev/alpha");
 
-  // Ohne Workspace-Ordner kein Umschalter.
+  // No toggle without a workspace folder.
   list("all", false);
   await new Promise((r) => setTimeout(r, 10));
   expect(bar.hidden).toBe(true);
 });
 
-it("Zurückspulen: Button an Nutzernachrichten, Leiste, gedimmte Nachrichten", async () => {
+it("rewind: button on user messages, bar, dimmed messages", async () => {
   const app = document.querySelector(".chat-app")!;
   const base = {
     type: "chatState",
@@ -1185,7 +1181,7 @@ it("Zurückspulen: Button an Nutzernachrichten, Leiste, gedimmte Nachrichten", a
   await new Promise((r) => setTimeout(r, 10));
   expect(bar.hidden).toBe(false);
   expect(bar.querySelector(".revert-text")?.textContent).toContain("1 file(s) restored");
-  // Ab dem Punkt gedimmt, davor nicht; im gedimmten Bereich kein Rewind-Button.
+  // Dimmed from the point on, not before; no rewind button in the dimmed area.
   expect(app.querySelector('[data-id="msg_u1"]')!.classList.contains("reverted")).toBe(false);
   expect(app.querySelector('[data-id="msg_u2"]')!.classList.contains("reverted")).toBe(true);
   expect(app.querySelector('[data-id="msg_a2"]')!.classList.contains("reverted")).toBe(true);
@@ -1213,13 +1209,13 @@ it("Zurückspulen: Button an Nutzernachrichten, Leiste, gedimmte Nachrichten", a
   expect(app.querySelector('[data-id="msg_u2"]')!.classList.contains("reverted")).toBe(false);
 });
 
-it("ungültige Nachrichten von der Extension werden ignoriert (kein Absturz)", async () => {
+it("invalid messages from the extension are ignored (no crash)", async () => {
   window.dispatchEvent(new MessageEvent("message", { data: { type: "ready" } }));
   window.dispatchEvent(new MessageEvent("message", { data: "quatsch" }));
   window.dispatchEvent(new MessageEvent("message", { data: null }));
   await new Promise((r) => setTimeout(r, 10));
-  // Die App läuft weiter und bleibt funktionsfähig: ein gültiges
-  // connection-Event aktualisiert den Status weiterhin.
+  // The app keeps running and stays functional: a valid connection event
+  // still updates the status.
   window.dispatchEvent(
     new MessageEvent("message", { data: { type: "connection", status: "connected" } })
   );
@@ -1227,7 +1223,7 @@ it("ungültige Nachrichten von der Extension werden ignoriert (kein Absturz)", a
   expect(document.body.textContent).not.toContain("Verbinde mit dem OpenCode-Server…");
 });
 
-it("Nutzung: Kontextzeile und Session-Usage-Zeile aus dem chatState", async () => {
+it("usage: context row and session usage row from chatState", async () => {
   vi.resetModules();
   (
     Element.prototype as unknown as { scrollIntoView: (o?: ScrollIntoViewOptions) => void }
@@ -1244,25 +1240,24 @@ it("Nutzung: Kontextzeile und Session-Usage-Zeile aus dem chatState", async () =
 
   const app = document.querySelector(".chat-app");
   const usageRow = app!.querySelector(".usage-row") as HTMLElement;
-  // Das Ring-Gauge lebt in der Composer-Aktionszeile (neben den Pills).
+  // The ring gauge lives in the composer action row (next to the pills).
   const contextTip = app!.querySelector(".composer-actions .tooltip") as HTMLElement;
   expect(usageRow).not.toBeNull();
   expect(contextTip).not.toBeNull();
   expect(contextTip.parentElement!.classList.contains("composer-actions")).toBe(true);
-  // Ohne Session sind beide Anzeigen verborgen.
+  // Without a session both displays are hidden.
   expect(usageRow.hidden).toBe(true);
   expect(contextTip.hidden).toBe(true);
 
-  // Kein `usage`-Feld im chatState: das Webview berechnet den
-  // Nutzungsstatus selbst aus Nachrichten + Modell-Katalog (src/usage.ts),
-  // damit er live mit jedem Schritt aktuell wird.
+  // No `usage` field in chatState: the webview computes the usage state itself
+  // from messages + model catalog (src/usage.ts) so it updates live with each step.
   window.dispatchEvent(
     new MessageEvent("message", {
       data: {
         type: "chatState",
         sessionID: "ses_1",
         messages: [
-          { id: "m1", sessionID: "ses_1", role: "user", timestamp: 5, text: "Hallo", parts: [] },
+          { id: "m1", sessionID: "ses_1", role: "user", timestamp: 5, text: "Hello", parts: [] },
           {
             id: "m2",
             sessionID: "ses_1",
@@ -1289,10 +1284,10 @@ it("Nutzung: Kontextzeile und Session-Usage-Zeile aus dem chatState", async () =
 
   expect(usageRow.hidden).toBe(false);
   expect(contextTip.hidden).toBe(false);
-  // Session-Zeile: Token-Summe (kompakt) + Kosten in USD.
+  // Session row: token total (compact) + cost in USD.
   expect(usageRow.textContent).toContain("250k");
   expect(usageRow.textContent).toContain("$1.2345");
-  // Usage-Tooltip (Hover): Titel + je Wert eine eigene Zeile.
+  // Usage tooltip (hover): title + one row per value.
   const usageTip = usageRow.querySelector(".tooltip-pop .tooltip-content") as HTMLElement;
   expect(usageTip).not.toBeNull();
   expect(usageTip.textContent).toContain("Session usage");
@@ -1300,14 +1295,14 @@ it("Nutzung: Kontextzeile und Session-Usage-Zeile aus dem chatState", async () =
   expect(usageTip.textContent).toContain("Cost: $1.2345");
   expect(usageTip.textContent).toContain("150k of 200k tokens (75%)");
 
-  // Ring-Gauge: bei 75 % → Warn-Farbe, Bogen zu 75 % voll.
+  // Ring gauge: at 75 % → warn color, arc 75 % full.
   const ring = contextTip.querySelector(".context-ring") as HTMLButtonElement;
   const progress = contextTip.querySelector(".gauge-progress") as SVGCircleElement;
   expect(ring.classList.contains("warn")).toBe(true);
   expect(ring.getAttribute("role")).toBe("meter");
-  // (jsdom normalisiert numerische CSS-Werte – Toleranz 1e-3.)
+  // (jsdom normalizes numeric CSS values – tolerance 1e-3.)
   expect(parseFloat(progress.style.strokeDashoffset)).toBeCloseTo(GAUGE_CIRCUMFERENCE * 0.25, 3);
-  // Kontext-Tooltip (Hover): je Wert eine Zeile + Kompaktieren-Button.
+  // Context tooltip (hover): one row per value + compact button.
   const ctxTip = contextTip.querySelector(".tooltip-pop .tooltip-content") as HTMLElement;
   expect(ctxTip).not.toBeNull();
   expect(ctxTip.textContent).toContain("Context window");
@@ -1315,9 +1310,8 @@ it("Nutzung: Kontextzeile und Session-Usage-Zeile aus dem chatState", async () =
   expect(ctxTip.textContent).toContain("Total: 200k tokens");
   expect(ctxTip.textContent).toContain("Load: 75%");
   expect(ctxTip.textContent).toContain("Remaining: 50k tokens");
-  // Hover-Intent: das Popup öffnet erst nach ~250 ms Pause des
-  // Zeigers (kein Aufleuchten beim Drüberziehen) und schließt
-  // sofort beim Verlassen.
+  // Hover intent: the popup opens only after a ~250 ms pointer pause (no
+  // flashing when sweeping over) and closes immediately on leave.
   contextTip.dispatchEvent(new MouseEvent("mouseenter"));
   await new Promise((r) => setTimeout(r, 100));
   expect(contextTip.classList.contains("tip-open")).toBe(false);
@@ -1326,8 +1320,7 @@ it("Nutzung: Kontextzeile und Session-Usage-Zeile aus dem chatState", async () =
   contextTip.dispatchEvent(new MouseEvent("mouseleave"));
   expect(contextTip.classList.contains("tip-open")).toBe(false);
 
-  // Der Kompaktieren-Button lebt nur im Tooltip und schickt
-  // die compactSession-Nachricht.
+  // The compact button lives only in the tooltip and posts compactSession.
   const compactBtn = ctxTip.querySelector(".compact-btn") as HTMLButtonElement;
   expect(compactBtn).not.toBeNull();
   expect(contextTip.querySelector(".tooltip-pop")!.contains(compactBtn)).toBe(true);
@@ -1335,10 +1328,9 @@ it("Nutzung: Kontextzeile und Session-Usage-Zeile aus dem chatState", async () =
   compactBtn.click();
   expect(posts.some((p) => (p as { type?: string })?.type === "compactSession")).toBe(true);
 
-  // Regression (gemeldet: "zeigt erst beim nächsten Prompt"): Nach jedem
-  // Schritt erreicht das Webview ein messageUpdated mit neuen
-  // Tokens/Kosten – Ring und Usage-Zeile müssen sich OHNE neues
-  // chatState aktualisieren.
+  // Regression (reported: "only shows on the next prompt"): after each step
+  // the webview gets a messageUpdated with new tokens/cost – ring and usage
+  // row must update WITHOUT a new chatState.
   window.dispatchEvent(
     new MessageEvent("message", {
       data: {
@@ -1357,18 +1349,18 @@ it("Nutzung: Kontextzeile und Session-Usage-Zeile aus dem chatState", async () =
     })
   );
   await new Promise((r) => setTimeout(r, 10));
-  // Session-Zeile und -Tooltip zeigen die neuen Summen (180k + 100k).
+  // Session row and tooltip show the new totals (180k + 100k).
   expect(usageRow.textContent).toContain("280k");
   expect(usageRow.textContent).toContain("$1.5678");
   expect(usageTip.textContent).toContain("Cost: $1.5678");
-  // Ring: 180k/200k = 90 % → err-Farbe, Bogen zu 90 % voll.
+  // Ring: 180k/200k = 90 % → err color, arc 90 % full.
   expect(ring.classList.contains("err")).toBe(true);
   expect(parseFloat(progress.style.strokeDashoffset)).toBeCloseTo(GAUGE_CIRCUMFERENCE * 0.1, 3);
-  // Kontext-Tooltip zeigt den neuen Verbrauch.
+  // Context tooltip shows the new consumption.
   expect(ctxTip.textContent).toContain("Used: 180k tokens");
 });
 
-it("Frage-Karte: Tab pro Frage, beantwortete Tabs markiert, senden erst wenn alle beantwortet", async () => {
+it("question card: tab per question, answered tabs marked, send only when all answered", async () => {
   vi.resetModules();
   document.documentElement.setAttribute("data-locale", "en");
   document.getElementById("root")?.replaceChildren();
@@ -1378,7 +1370,7 @@ it("Frage-Karte: Tab pro Frage, beantwortete Tabs markiert, senden erst wenn all
   const app = document.querySelector(".chat-app")!;
   expect(app).not.toBeNull();
 
-  // Aktive Session setzen, damit questionRequested (Session-Gate) durchgeht.
+  // Set the active session so questionRequested (session gate) passes.
   window.dispatchEvent(
     new MessageEvent("message", {
       data: {
@@ -1436,7 +1428,7 @@ it("Frage-Karte: Tab pro Frage, beantwortete Tabs markiert, senden erst wenn all
   const card = app.querySelector(".card.question") as HTMLElement;
   expect(card).toBeTruthy();
 
-  // Zwei Tabs (Label = Header), Tab 1 aktiv, Antworten-Nummern sichtbar.
+  // Two tabs (label = header), tab 1 active, answer numbers visible.
   const tabs = Array.from(card.querySelectorAll<HTMLButtonElement>(".qtab"));
   expect(tabs.length).toBe(2);
   expect(tabs[0]!.querySelector(".qtab-label")?.textContent).toBe("Farbe");
@@ -1452,30 +1444,30 @@ it("Frage-Karte: Tab pro Frage, beantwortete Tabs markiert, senden erst wenn all
 
   const submit = card.querySelector<HTMLButtonElement>(".question-submit")!;
   expect(submit).toBeTruthy();
-  // Noch keine Antwort → Sende-Button gesperrt, Fortschritt 0 von 2.
+  // No answer yet → send button disabled, progress 0 of 2.
   expect(submit.disabled).toBe(true);
   expect(card.querySelector(".question-progress-text")?.textContent).toBe("Answered 0 of 2");
 
-  // Frage 1 (Single-Select) beantworten: Wire-Wert "r" wird gesammelt.
+  // Answer question 1 (single select): wire value "r" is collected.
   const rot = Array.from(panels[0]!.querySelectorAll<HTMLElement>(".option-row")).find(
     (r) => r.querySelector(".qopt-label")?.textContent === "Rot"
   )!;
   rot.click();
   expect(rot.classList.contains("selected")).toBe(true);
-  // Tab 1 ist jetzt "beantwortet": Häkchen statt Nummer, Fortschritt 1 von 2.
+  // Tab 1 is now "answered": checkmark instead of number, progress 1 of 2.
   expect(tabs[0]!.classList.contains("qtab-done")).toBe(true);
   expect(tabs[0]!.querySelector(".qtab-ind svg")).not.toBeNull();
   expect(submit.disabled).toBe(true);
   expect(card.querySelector(".question-progress-text")?.textContent).toBe("Answered 1 of 2");
 
-  // Zu Tab 2 wechseln: nur Panel 2 sichtbar.
+  // Switch to tab 2: only panel 2 visible.
   tabs[1]!.click();
   expect(panels[0]!.hidden).toBe(true);
   expect(panels[1]!.hidden).toBe(false);
   expect(tabs[1]!.classList.contains("qtab-active")).toBe(true);
 
-  // Frage 2 (Mehrfachauswahl): M wählen, wieder abwählen (Tab wieder offen),
-  // dann M und L auswählen.
+  // Question 2 (multi select): pick M, unpick it (tab open again),
+  // then pick M and L.
   const rows2 = Array.from(panels[1]!.querySelectorAll<HTMLElement>(".option-row"));
   const rowM = rows2.find((r) => r.querySelector(".qopt-label")?.textContent === "M")!;
   const rowL = rows2.find((r) => r.querySelector(".qopt-label")?.textContent === "L")!;
@@ -1489,11 +1481,11 @@ it("Frage-Karte: Tab pro Frage, beantwortete Tabs markiert, senden erst wenn all
   expect(rowM.classList.contains("selected")).toBe(true);
   expect(rowL.classList.contains("selected")).toBe(true);
   expect(tabs[1]!.classList.contains("qtab-done")).toBe(true);
-  // Alle beantwortet → Sende-Button wird freigegeben.
+  // All answered → send button enabled.
   expect(submit.disabled).toBe(false);
   expect(card.querySelector(".question-progress-text")?.textContent).toBe("Answered 2 of 2");
 
-  // Senden: Antworten in Fragen-Reihenfolge, Wire-Werte + Option-Labels.
+  // Send: answers in question order, wire values + option labels.
   const before = posts.length;
   submit.click();
   const post = posts
@@ -1502,10 +1494,10 @@ it("Frage-Karte: Tab pro Frage, beantwortete Tabs markiert, senden erst wenn all
     .find((p) => p.type === "answerQuestion");
   expect(post?.requestID).toBe("q_1");
   expect(post?.answers).toEqual([["r"], ["M", "L"]]);
-  // Die Karte zeigt "Antwort gesendet", bis der Request aufgelöst ist.
+  // The card shows "answer sent" until the request is resolved.
   expect(card.querySelector(".card-done")?.textContent).toBe("Response sent");
 
-  // questionResolved entfernt die Karte.
+  // questionResolved removes the card.
   window.dispatchEvent(
     new MessageEvent("message", {
       data: { type: "questionResolved", sessionID: "ses_q", requestID: "q_1" }
@@ -1515,7 +1507,7 @@ it("Frage-Karte: Tab pro Frage, beantwortete Tabs markiert, senden erst wenn all
   expect(app.querySelector(".card.question")).toBeNull();
 });
 
-it("Frage-Karte: nur eine Frage → ohne Tab-Leiste, eigene Antwort zählt", async () => {
+it("question card: single question → no tab bar, custom answer counts", async () => {
   vi.resetModules();
   document.documentElement.setAttribute("data-locale", "de");
   document.getElementById("root")?.replaceChildren();
@@ -1552,7 +1544,7 @@ it("Frage-Karte: nur eine Frage → ohne Tab-Leiste, eigene Antwort zählt", asy
           questions: [
             {
               header: "Name",
-              question: "Wie soll der Chat heißen?",
+              question: "What should the chat be called?",
               options: [{ label: "Default", description: "" }],
               multiple: false,
               custom: true
@@ -1566,14 +1558,14 @@ it("Frage-Karte: nur eine Frage → ohne Tab-Leiste, eigene Antwort zählt", asy
 
   const card = app.querySelector(".card.question") as HTMLElement;
   expect(card).toBeTruthy();
-  // Eine einzige Frage: die Tab-Leiste entfällt.
+  // A single question: no tab bar.
   expect(card.querySelector(".qtabs")).toBeNull();
   const submit = card.querySelector<HTMLButtonElement>(".question-submit")!;
   expect(submit.disabled).toBe(true);
 
-  // Eigene Antwort tippen → die Frage gilt als beantwortet.
+  // Type a custom answer → the question counts as answered.
   const ci = card.querySelector<HTMLInputElement>(".custom-answer")!;
-  ci.value = "Mein Chat";
+  ci.value = "My chat";
   ci.dispatchEvent(new Event("input", { bubbles: true }));
   expect(submit.disabled).toBe(false);
 
@@ -1583,10 +1575,10 @@ it("Frage-Karte: nur eine Frage → ohne Tab-Leiste, eigene Antwort zählt", asy
     .slice(before)
     .map((p) => p as { type?: string; answers?: string[][] })
     .find((p) => p.type === "answerQuestion");
-  expect(post?.answers).toEqual([["Mein Chat"]]);
+  expect(post?.answers).toEqual([["My chat"]]);
 });
 
-it("Einrichtungs-Banner: fehlende CLI mit Aktionen, Klick schickt setupAction", async () => {
+it("setup banner: missing CLI with actions, click posts setupAction", async () => {
   vi.resetModules();
   installVsCodeApi();
   posts.length = 0;
@@ -1619,7 +1611,7 @@ it("Einrichtungs-Banner: fehlende CLI mit Aktionen, Klick schickt setupAction", 
   (banner?.querySelector("button") as HTMLButtonElement).click();
   expect(posts).toContainEqual({ type: "setupAction", action: "install" });
 
-  // Verbunden ohne Modelle → Provider-Hinweis statt Verbindungsbanner.
+  // Connected without models → provider hint instead of connection banner.
   send({ type: "connection", status: "connected" });
   send({ type: "setupIssue", issue: { kind: "no-models" } });
   await new Promise((r) => setTimeout(r, 10));
@@ -1629,7 +1621,7 @@ it("Einrichtungs-Banner: fehlende CLI mit Aktionen, Klick schickt setupAction", 
   expect(posts).toContainEqual({ type: "setupAction", action: "login" });
 });
 
-it("Änderungs-Panel: lädt beim Öffnen, listet Dateien, Klick öffnet den Diff; Subagent abgebrochen", async () => {
+it("changes panel: loads on open, lists files, click opens the diff; subagent aborted", async () => {
   vi.resetModules();
   installVsCodeApi();
   posts.length = 0;
@@ -1657,7 +1649,7 @@ it("Änderungs-Panel: lädt beim Öffnen, listet Dateien, Klick öffnet den Diff
             id: "t1",
             tool: "subagent",
             toolStatus: "completed",
-            subagent: { agent: "general", description: "zählen", sessionID: "ses_kind" }
+            subagent: { agent: "general", description: "count", sessionID: "ses_kind" }
           }
         ]
       }
@@ -1672,20 +1664,20 @@ it("Änderungs-Panel: lädt beim Öffnen, listet Dateien, Klick öffnet den Diff
   });
   await tick();
 
-  // Subagent ohne Ergebnis: zunächst „läuft“, nach Server-Status „abgebrochen“.
+  // Subagent without result: "running" at first, "aborted" after server status.
   const card = (): HTMLElement | null => document.querySelector(".subagent-card");
   expect(card()?.classList.contains("running")).toBe(true);
   send({ type: "subagentStatus", statuses: { ses_kind: "cancelled" } });
   await tick();
   expect(card()?.classList.contains("cancelled")).toBe(true);
   expect(card()?.textContent).toContain("stopped");
-  // Kein Stopp mehr, stattdessen „Weiter“ (Kind-Session fortsetzen).
+  // No stop anymore, instead "Continue" (resume child session).
   const ghost = Array.from(card()?.querySelectorAll("button.ghost") ?? []).map(
     (b) => b.textContent
   );
   expect(ghost).toEqual(["Continue"]);
 
-  // Panel öffnen → loadChanges
+  // Open the panel → loadChanges
   const toggle = document.querySelector<HTMLButtonElement>(
     'button[aria-label="Changes in this chat"]'
   );
@@ -1715,7 +1707,7 @@ it("Änderungs-Panel: lädt beim Öffnen, listet Dateien, Klick öffnet den Diff
   rows[0]!.click();
   expect(posts).toContainEqual({ type: "openChange", file: "src/a.ts" });
 
-  // Runde endet (busy → idle) bei offenem Panel → erneut laden.
+  // Round ends (busy → idle) with the panel open → reload.
   const before = posts.filter((p) => (p as { type?: string }).type === "loadChanges").length;
   send({ type: "busyChanged", sessionID: "ses_1", busy: true });
   send({ type: "busyChanged", sessionID: "ses_1", busy: false });
@@ -1725,7 +1717,7 @@ it("Änderungs-Panel: lädt beim Öffnen, listet Dateien, Klick öffnet den Diff
   );
 });
 
-it("Tool-Zeile einer Änderung: +/− in der Kopfzeile, farbiger Diff, „Diff öffnen“", async () => {
+it('tool row of a change: +/− in the header, colored diff, "Open diff"', async () => {
   vi.resetModules();
   installVsCodeApi();
   posts.length = 0;
@@ -1784,7 +1776,7 @@ it("Tool-Zeile einer Änderung: +/− in der Kopfzeile, farbiger Diff, „Diff �
   expect(posts).toContainEqual({ type: "openToolDiff", file: "a.txt", patch });
 });
 
-it("Lange Chats: nur die letzten 80 Nachrichten im DOM, „Frühere“ lädt nach, busy baut nichts neu", async () => {
+it('long chats: only the last 80 messages in the DOM, "earlier" loads more, busy rebuilds nothing', async () => {
   vi.resetModules();
   installVsCodeApi();
   posts.length = 0;
@@ -1796,7 +1788,7 @@ it("Lange Chats: nur die letzten 80 Nachrichten im DOM, „Frühere“ lädt nac
     sessionID: "ses_long",
     role: i % 2 === 0 ? "user" : "assistant",
     timestamp: i,
-    text: `Nachricht ${i}`
+    text: `Message ${i}`
   }));
   const send = (data: unknown): void => {
     window.dispatchEvent(new MessageEvent("message", { data }));
@@ -1820,8 +1812,8 @@ it("Lange Chats: nur die letzten 80 Nachrichten im DOM, „Frühere“ lädt nac
   const earlier = document.querySelector<HTMLButtonElement>(".earlier-btn")!;
   expect(earlier.textContent).toBe("Show earlier messages (170)");
 
-  // Busy-Wechsel: dieselben DOM-Knoten (kein Neuaufbau), „Neu erzeugen“
-  // verschwindet an der letzten Antwort und kommt danach zurück.
+  // Busy change: same DOM nodes (no rebuild), "Regenerate" disappears from
+  // the last answer and comes back afterwards.
   const first = document.querySelector(".messages > .msg");
   const last = (): Element | null => document.querySelector('.msg[data-id="m249"]');
   expect(last()?.querySelector('button[aria-label="Regenerate"]')).not.toBeNull();
@@ -1841,20 +1833,20 @@ it("Lange Chats: nur die letzten 80 Nachrichten im DOM, „Frühere“ lädt nac
   expect(document.querySelector(".earlier-btn")).toBeNull();
 });
 
-it("Suche im Chat: Strg+F/Icon, Treffer markieren, Enter springt, alte Nachrichten werden nachgeladen", async () => {
+it("chat search: Ctrl+F/icon, highlight hits, Enter jumps, old messages are loaded", async () => {
   vi.resetModules();
   installVsCodeApi();
   posts.length = 0;
   document.body.innerHTML = '<div id="root"></div>';
   document.documentElement.setAttribute("data-locale", "en");
   await import("../../src/webview/webview");
-  // 200 Nachrichten; „Zebra“ steht in Nr. 4 (außerhalb des 80er-Fensters) und in Nr. 190 zweimal.
+  // 200 messages; "zebra" is in no. 4 (outside the 80 window) and twice in no. 190.
   const messages = Array.from({ length: 200 }, (_, i) => ({
     id: `m${i}`,
     sessionID: "ses_s",
     role: i % 2 === 0 ? "user" : "assistant",
     timestamp: i,
-    text: i === 4 ? "ein Zebra im Zoo" : i === 190 ? "Zebra und noch ein zebra" : `Text ${i}`
+    text: i === 4 ? "a Zebra in the zoo" : i === 190 ? "Zebra and another zebra" : `Text ${i}`
   }));
   const send = (data: unknown): void => {
     window.dispatchEvent(new MessageEvent("message", { data }));
@@ -1877,7 +1869,7 @@ it("Suche im Chat: Strg+F/Icon, Treffer markieren, Enter springt, alte Nachricht
   expect(bar.hidden).toBe(true);
   expect(document.querySelectorAll(".messages > .msg").length).toBe(80);
 
-  // Strg+F öffnet die Leiste und meldet den Zustand (Esc-Kontext).
+  // Ctrl+F opens the bar and reports the state (Esc context).
   window.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true }));
   expect(bar.hidden).toBe(false);
   expect(posts).toContainEqual({ type: "searchState", open: true });
@@ -1886,14 +1878,14 @@ it("Suche im Chat: Strg+F/Icon, Treffer markieren, Enter springt, alte Nachricht
   input.value = "zebra";
   input.dispatchEvent(new Event("input"));
   await wait();
-  // Nachricht 4 wurde nachgerendert; 3 Treffer, der neueste ist aktuell.
+  // Message 4 was rendered; 3 hits, the newest is current.
   expect(document.querySelector('.msg[data-id="m4"]')).not.toBeNull();
   const hits = document.querySelectorAll("mark.search-hit");
   expect(hits.length).toBe(3);
   expect(bar.querySelector(".search-count")?.textContent).toBe("3 of 3");
   expect(hits[2]!.classList.contains("current")).toBe(true);
 
-  // Enter = älterer Treffer, Umschalt+Enter = neuerer (mit Umlauf).
+  // Enter = older hit, Shift+Enter = newer (wrapping).
   input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   expect(bar.querySelector(".search-count")?.textContent).toBe("2 of 3");
   input.dispatchEvent(
@@ -1904,26 +1896,26 @@ it("Suche im Chat: Strg+F/Icon, Treffer markieren, Enter springt, alte Nachricht
   );
   expect(bar.querySelector(".search-count")?.textContent).toBe("1 of 3");
 
-  input.value = "nichtvorhanden";
+  input.value = "notpresent";
   input.dispatchEvent(new Event("input"));
   await wait();
   expect(bar.querySelector(".search-count")?.textContent).toBe("No results");
   expect(document.querySelectorAll("mark.search-hit").length).toBe(0);
 
-  // Esc schließt, Markierungen weg, Zustand gemeldet; Icon öffnet wieder.
+  // Esc closes, highlights gone, state reported; the icon reopens.
   input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   expect(bar.hidden).toBe(true);
   expect(posts).toContainEqual({ type: "searchState", open: false });
   document.querySelector<HTMLButtonElement>('button[aria-label="Find in chat (Ctrl+F)"]')!.click();
   expect(bar.hidden).toBe(false);
-  // Befehl aus VS Code (Tastenkürzel) öffnet ebenfalls.
+  // A VS Code command (keybinding) opens it too.
   input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   send({ type: "openSearch" });
   await wait(20);
   expect(bar.hidden).toBe(false);
 });
 
-it("Suche: Denken nur mit Umschalter (Glühbirne), Einstellung bleibt gemerkt", async () => {
+it("search: thinking only with toggle (light bulb), setting is remembered", async () => {
   vi.resetModules();
   window.localStorage.removeItem("opencodeChat.searchThinking");
   installVsCodeApi();
@@ -1942,8 +1934,8 @@ it("Suche: Denken nur mit Umschalter (Glühbirne), Einstellung bleibt gemerkt", 
             role: "assistant",
             timestamp: 1,
             parts: [
-              { id: "r1", kind: "reasoning", text: "Ich denke über Kolibris nach" },
-              { id: "x1", kind: "text", text: "Antwort ohne das Wort" }
+              { id: "r1", kind: "reasoning", text: "Thinking about hummingbirds" },
+              { id: "x1", kind: "text", text: "Answer without the word" }
             ]
           }
         ],
@@ -1961,7 +1953,7 @@ it("Suche: Denken nur mit Umschalter (Glühbirne), Einstellung bleibt gemerkt", 
   window.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true }));
   const bar = document.querySelector<HTMLElement>(".search-bar")!;
   const input = bar.querySelector<HTMLInputElement>(".search-input")!;
-  input.value = "kolibri";
+  input.value = "hummingbird";
   input.dispatchEvent(new Event("input"));
   await new Promise((r) => setTimeout(r, 200));
   expect(bar.querySelector(".search-count")?.textContent).toBe("No results");
@@ -1973,13 +1965,13 @@ it("Suche: Denken nur mit Umschalter (Glühbirne), Einstellung bleibt gemerkt", 
   expect(bar.querySelector(".search-count")?.textContent).toBe("1 of 1");
   const reasoning = document.querySelector<HTMLDetailsElement>("details.reasoning")!;
   expect(reasoning.open).toBe(true);
-  expect(reasoning.querySelector("mark.search-hit.current")?.textContent).toBe("Kolibri");
+  expect(reasoning.querySelector("mark.search-hit.current")?.textContent).toBe("hummingbird");
   expect(window.localStorage.getItem("opencodeChat.searchThinking")).toBe("1");
   toggle.click();
   expect(document.querySelectorAll("mark.search-hit").length).toBe(0);
 });
 
-it("Entwurf pro Chat + Verlauf mit ↑/↓", async () => {
+it("draft per chat + history with ↑/↓", async () => {
   vi.resetModules();
   installVsCodeApi();
   posts.length = 0;
@@ -2011,19 +2003,19 @@ it("Entwurf pro Chat + Verlauf mit ↑/↓", async () => {
     text
   });
   send({ type: "connection", status: "connected" });
-  send({ type: "promptHistory", items: ["aus anderem Chat"] });
+  send({ type: "promptHistory", items: ["from another chat"] });
   send(chatState("ses_a", "mein Entwurf A", [userMsg("u1", "alt 1"), userMsg("u2", "alt 2")]));
   await wait();
   const input = document.querySelector<HTMLTextAreaElement>("textarea")!;
   expect(input.value).toBe("mein Entwurf A");
 
-  // Tippen → entprellt gespeichert (mit Chat-ID).
+  // Typing → saved debounced (with chat ID).
   input.value = "mein Entwurf A!";
   input.dispatchEvent(new Event("input"));
   await wait(450);
   expect(posts).toContainEqual({ type: "saveDraft", sessionID: "ses_a", text: "mein Entwurf A!" });
 
-  // ↑ nur am Anfang: Cursor am Ende → normale Bewegung.
+  // ↑ only at the start: cursor at the end → normal movement.
   input.setSelectionRange(input.value.length, input.value.length);
   const key = (k: string): KeyboardEvent => {
     const ev = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true });
@@ -2037,10 +2029,10 @@ it("Entwurf pro Chat + Verlauf mit ↑/↓", async () => {
   key("ArrowUp");
   expect(input.value).toBe("alt 1");
   key("ArrowUp");
-  expect(input.value).toBe("aus anderem Chat");
-  key("ArrowUp"); // ältester erreicht – bleibt
-  expect(input.value).toBe("aus anderem Chat");
-  // ↓ am Ende zurück bis zum eigenen Entwurf.
+  expect(input.value).toBe("from another chat");
+  key("ArrowUp"); // oldest reached – stays
+  expect(input.value).toBe("from another chat");
+  // ↓ at the end back to the own draft.
   input.setSelectionRange(input.value.length, input.value.length);
   key("ArrowDown");
   key("ArrowDown");
@@ -2048,20 +2040,20 @@ it("Entwurf pro Chat + Verlauf mit ↑/↓", async () => {
   expect(input.value).toBe("mein Entwurf A!");
   expect(key("ArrowDown").defaultPrevented).toBe(false);
 
-  // Chat-Wechsel: alter Entwurf wird gesichert, neuer geladen.
+  // Chat switch: old draft saved, new one loaded.
   posts.length = 0;
   send(chatState("ses_b", "Entwurf B"));
   await wait();
   expect(posts).toContainEqual({ type: "saveDraft", sessionID: "ses_a", text: "mein Entwurf A!" });
   expect(input.value).toBe("Entwurf B");
 
-  // Senden leert den Entwurf dieses Chats.
+  // Sending clears this chat's draft.
   input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   expect(posts).toContainEqual({ type: "saveDraft", sessionID: "ses_b", text: "" });
   expect(input.value).toBe("");
 });
 
-it("Review-Fixes: Zurückspulen-Buttons folgen busy, fremde Änderungen verworfen, Verlauf öffnet kein /-Menü, Diff behält „-- “-Zeilen", async () => {
+it('review fixes: rewind buttons follow busy, foreign changes dropped, history opens no / menu, diff keeps "-- " lines', async () => {
   vi.resetModules();
   installVsCodeApi();
   posts.length = 0;
@@ -2103,7 +2095,7 @@ it("Review-Fixes: Zurückspulen-Buttons folgen busy, fremde Änderungen verworfe
                 status: "modified",
                 additions: 1,
                 deletions: 1,
-                patch: "--- a.sql\n+++ a.sql\n@@ -1,1 +1,1 @@\n--- alte Notiz\n+select 1;\n"
+                patch: "--- a.sql\n+++ a.sql\n@@ -1,1 +1,1 @@\n--- old note\n+select 1;\n"
               }
             ]
           }
@@ -2130,15 +2122,15 @@ it("Review-Fixes: Zurückspulen-Buttons folgen busy, fremde Änderungen verworfe
   await wait();
   expect(rewindOn("msg_u1")).toBe(true);
 
-  // Diff: die gelöschte Zeile „-- alte Notiz“ (im Patch „--- alte Notiz“) bleibt sichtbar.
+  // Diff: the deleted line "-- old note" ("--- old note" in the patch) stays visible.
   const pre = document.querySelector(".tool-diff-pre")!;
   expect(Array.from(pre.children).map((c) => c.textContent)).toEqual([
     "@@ -1,1 +1,1 @@\n",
-    "--- alte Notiz\n",
+    "--- old note\n",
     "+select 1;\n"
   ]);
 
-  // Verspätete Änderungen eines anderen Chats werden ignoriert.
+  // Late changes of another chat are ignored.
   document.querySelector<HTMLButtonElement>('button[aria-label="Changes in this chat"]')!.click();
   send({
     type: "sessionChanges",
@@ -2148,7 +2140,7 @@ it("Review-Fixes: Zurückspulen-Buttons folgen busy, fremde Änderungen verworfe
   await wait();
   expect(document.querySelector(".changes-panel")!.textContent).not.toContain("x.ts");
 
-  // Verlauf mit „/review“: kein Befehlsmenü, ↑ blättert weiter.
+  // History with "/review": no command menu, ↑ keeps paging.
   const input = document.querySelector<HTMLTextAreaElement>("textarea")!;
   input.value = "";
   input.setSelectionRange(0, 0);
@@ -2157,14 +2149,14 @@ it("Review-Fixes: Zurückspulen-Buttons folgen busy, fremde Änderungen verworfe
       new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true })
     );
   };
-  up(); // zweite
-  up(); // erste
+  up(); // second
+  up(); // first
   up(); // /review
   expect(input.value).toBe("/review");
   expect(document.querySelector<HTMLElement>(".slash-menu")!.hidden).toBe(true);
 });
 
-it("Senden/Stoppen in einem Button, Rechtsklick-Menü und Alt+Enter; Suche ohne Tool-Zeilen", async () => {
+it("send/stop in one button, context menu and Alt+Enter; search without tool rows", async () => {
   vi.resetModules();
   window.localStorage.removeItem("opencodeChat.searchThinking");
   installVsCodeApi();
@@ -2187,13 +2179,13 @@ it("Senden/Stoppen in einem Button, Rechtsklick-Menü und Alt+Enter; Suche ohne 
         role: "assistant",
         timestamp: 1,
         parts: [
-          { id: "x1", kind: "text", text: "Ich lese die Datei." },
+          { id: "x1", kind: "text", text: "Reading the file." },
           {
             id: "t1",
             kind: "tool",
             toolName: "read",
             toolStatus: "success",
-            toolSummary: "Inhalt mit Pinguin"
+            toolSummary: "Content with penguin"
           }
         ]
       }
@@ -2209,19 +2201,19 @@ it("Senden/Stoppen in einem Button, Rechtsklick-Menü und Alt+Enter; Suche ohne 
   await wait();
   const btn = document.querySelector<HTMLButtonElement>(".send-btn")!;
   const input = document.querySelector<HTMLTextAreaElement>("textarea")!;
-  // busy + leer → Stopp
+  // busy + empty → stop
   expect(btn.classList.contains("stop-mode")).toBe(true);
   expect(btn.disabled).toBe(false);
   btn.click();
   expect(posts).toContainEqual({ type: "stop" });
-  expect(document.querySelector(".stop-btn")).toBeNull(); // kein zweiter Button mehr
+  expect(document.querySelector(".stop-btn")).toBeNull(); // no second button anymore
 
-  // Text tippen → wieder Senden
-  input.value = "noch etwas";
+  // Typing text → send again
+  input.value = "something else";
   input.dispatchEvent(new Event("input"));
   expect(btn.classList.contains("stop-mode")).toBe(false);
 
-  // Rechtsklick → Menü mit drei Zustellarten; „Einreihen“ sendet mit delivery queue.
+  // Right click → menu with three delivery modes; "Queue" sends with delivery queue.
   btn.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
   const menu = document.querySelector<HTMLElement>(".send-menu")!;
   expect(menu.hidden).toBe(false);
@@ -2230,13 +2222,13 @@ it("Senden/Stoppen in einem Button, Rechtsklick-Menü und Alt+Enter; Suche ohne 
   items[1]!.click();
   expect(posts).toContainEqual({
     type: "send",
-    text: "noch etwas",
+    text: "something else",
     attachments: [],
     delivery: "queue"
   });
   expect(menu.hidden).toBe(true);
 
-  // Alt+Enter = einreihen, Enter = jetzt (ohne delivery = Server-Standard steer)
+  // Alt+Enter = queue, Enter = now (no delivery = server default steer)
   input.value = "per Tastatur";
   input.dispatchEvent(new Event("input"));
   input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", altKey: true, bubbles: true }));
@@ -2251,11 +2243,11 @@ it("Senden/Stoppen in einem Button, Rechtsklick-Menü und Alt+Enter; Suche ohne 
   input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   expect(posts).toContainEqual({ type: "send", text: "normal", attachments: [] });
 
-  // Suche: Tool-Ausgabe nur mit „alles durchsuchen“
+  // Search: tool output only with "search everything"
   window.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true }));
   const bar = document.querySelector<HTMLElement>(".search-bar")!;
   const sInput = bar.querySelector<HTMLInputElement>(".search-input")!;
-  sInput.value = "pinguin";
+  sInput.value = "penguin";
   sInput.dispatchEvent(new Event("input"));
   await wait(200);
   expect(bar.querySelector(".search-count")?.textContent).toBe("No results");
@@ -2263,7 +2255,7 @@ it("Senden/Stoppen in einem Button, Rechtsklick-Menü und Alt+Enter; Suche ohne 
   expect(bar.querySelector(".search-count")?.textContent).toBe("1 of 1");
 });
 
-it("Tool-/Shell-Zeilen: offen solange sie laufen, danach zu; eigene Wahl bleibt beim Neuzeichnen", async () => {
+it("tool/shell rows: open while running, closed afterwards; user choice survives re-render", async () => {
   vi.resetModules();
   installVsCodeApi();
   document.body.innerHTML = '<div id="root"></div>';
@@ -2301,25 +2293,25 @@ it("Tool-/Shell-Zeilen: offen solange sie laufen, danach zu; eigene Wahl bleibt 
   });
   await wait();
   const row = (): HTMLDetailsElement => document.querySelector<HTMLDetailsElement>("details.tool")!;
-  expect(row().open).toBe(true); // läuft
+  expect(row().open).toBe(true); // running
 
-  // Live fertig – die Eingabe bleibt als Detail erhalten, die Zeile klappt trotzdem zu.
+  // Finished live – the input stays as detail, the row still collapses.
   const done = tool({ toolStatus: "success", toolSummary: "ok", toolDetail: "{ path: a.ts }" });
   send({ type: "partUpdated", sessionID: "ses_o", messageID: "a1", part: done });
   send({ type: "messageUpdated", sessionID: "ses_o", message: msg([done]) });
   await wait();
   expect(row().open).toBe(false);
 
-  // Nutzer klappt auf → bleibt auch nach erneutem Zeichnen offen.
+  // User expands → stays open even after re-render.
   row()
     .querySelector("summary")!
     .dispatchEvent(new MouseEvent("click", { bubbles: true }));
-  row().open = true; // jsdom schaltet details nicht selbst um
+  row().open = true; // jsdom does not toggle details itself
   send({ type: "messageUpdated", sessionID: "ses_o", message: msg([done]) });
   await wait();
   expect(row().open).toBe(true);
 
-  // Shell: offen während er läuft, danach zu (früher umgekehrt).
+  // Shell: open while running, closed afterwards (previously the reverse).
   const shell = (over: Record<string, unknown>) => ({
     id: "sh_1",
     kind: "shell",
@@ -2344,7 +2336,7 @@ it("Tool-/Shell-Zeilen: offen solange sie laufen, danach zu; eigene Wahl bleibt 
   expect(shellRow().open).toBe(false);
 });
 
-it("Hintergrund: grüner Punkt, schwebende Leiste, Modal mit Stoppen/Weiter; Aufgaben-Chip", async () => {
+it("background: green dot, floating bar, modal with stop/continue; tasks chip", async () => {
   vi.resetModules();
   installVsCodeApi();
   posts.length = 0;
@@ -2388,8 +2380,8 @@ it("Hintergrund: grüner Punkt, schwebende Leiste, Modal mit Stoppen/Weiter; Auf
     models: [],
     permissionMode: "ask"
   });
-  // Ein laufender Subagent des Chats, ein abgebrochener in einer Unter-Session,
-  // ein Job eines fremden Chats (darf nicht zählen).
+  // One running subagent of the chat, one aborted in a child session,
+  // one job of a foreign chat (must not count).
   send({
     type: "jobs",
     jobs: [
@@ -2422,7 +2414,7 @@ it("Hintergrund: grüner Punkt, schwebende Leiste, Modal mit Stoppen/Weiter; Auf
     ]
   });
   await wait();
-  // Kein Kopfzeilen-Symbol mehr – alles steht in der Zeile über der Eingabe.
+  // No header icon anymore – everything is in the row above the input.
   expect(document.querySelector(".jobs-toggle")).toBeNull();
   const bar = document.querySelector<HTMLElement>(".float-bar")!;
   expect(bar.hidden).toBe(false);
@@ -2437,7 +2429,7 @@ it("Hintergrund: grüner Punkt, schwebende Leiste, Modal mit Stoppen/Weiter; Auf
   const modal = document.querySelector<HTMLElement>(".jobs-modal")!;
   const names = (): (string | null | undefined)[] =>
     Array.from(modal.querySelectorAll(".jobs-row .jobs-name")).map((n) => n.textContent);
-  // Laufendes oben, Beendetes zugeklappt.
+  // Running on top, finished collapsed.
   expect(names()).toEqual(["General · Tests"]);
   const section = modal.querySelector<HTMLButtonElement>(".jobs-section")!;
   expect(section.textContent).toBe("Finished (1)");
@@ -2454,7 +2446,7 @@ it("Hintergrund: grüner Punkt, schwebende Leiste, Modal mit Stoppen/Weiter; Auf
   (rows[1]!.querySelectorAll(".jobs-actions button")[1] as HTMLButtonElement).click();
   expect(posts).toContainEqual({ type: "continueSession", sessionID: "ses_k2" });
 
-  // Esc schließt; alles fertig → Punkt und Leiste weg (Aufgabenliste bleibt).
+  // Esc closes; all done → dot and bar gone (task list stays).
   modal.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   expect(document.querySelector(".jobs-modal")).toBeNull();
   send({
@@ -2474,7 +2466,7 @@ it("Hintergrund: grüner Punkt, schwebende Leiste, Modal mit Stoppen/Weiter; Auf
   expect(bar.querySelector(".todo-chip")).not.toBeNull();
 });
 
-it("Aufgaben-Chip: nur per Klick auf/zu, Klick außerhalb schließt, kein Neuzeichnen bei Updates", async () => {
+it("tasks chip: opens/closes only on click, click outside closes, no re-render on updates", async () => {
   vi.resetModules();
   installVsCodeApi();
   document.body.innerHTML = '<div id="root"></div>';
@@ -2524,16 +2516,16 @@ it("Aufgaben-Chip: nur per Klick auf/zu, Klick außerhalb schließt, kein Neuzei
 
   chip.click();
   expect(wrap().classList.contains("open")).toBe(true);
-  // Streaming-Update mit gleicher Aufgabenliste: Chip bleibt dasselbe Element, Liste bleibt offen.
+  // Streaming update with the same task list: chip stays the same element, list stays open.
   send({ type: "messageUpdated", sessionID: "ses_t", message: msg("eins zwei") });
   await wait();
   expect(document.querySelector(".todo-chip")).toBe(chip);
   expect(wrap().classList.contains("open")).toBe(true);
 
-  // Klick außerhalb schließt.
+  // Click outside closes.
   document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
   expect(wrap().classList.contains("open")).toBe(false);
-  // Chip öffnet und schließt wieder.
+  // Chip opens and closes again.
   chip.click();
   expect(wrap().classList.contains("open")).toBe(true);
   chip.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
@@ -2541,7 +2533,7 @@ it("Aufgaben-Chip: nur per Klick auf/zu, Klick außerhalb schließt, kein Neuzei
   expect(wrap().classList.contains("open")).toBe(false);
 });
 
-it("Hintergrund-Liste wächst nicht mit jedem Befehl: Befehle unter ihrem Subagenten, beendete nur gezählt", async () => {
+it("background list does not grow with every command: commands under their subagent, finished only counted", async () => {
   vi.resetModules();
   installVsCodeApi();
   document.body.innerHTML = '<div id="root"></div>';
@@ -2591,19 +2583,19 @@ it("Hintergrund-Liste wächst nicht mit jedem Befehl: Befehle unter ihrem Subage
   const modal = document.querySelector<HTMLElement>(".jobs-modal")!;
   const rowNames = (): string[] =>
     Array.from(modal.querySelectorAll(".jobs-row .jobs-name")).map((n) => n.textContent ?? "");
-  // Agent + sein laufender Befehl (eingerückt); 11 beendete nur als Zahl.
+  // Agent + its running command (indented); 11 finished only as a number.
   expect(rowNames()).toEqual(["General · Review cleanup", "$ git diff 0"]);
   expect(modal.querySelector(".jobs-row.nested")).not.toBeNull();
   const sub = modal.querySelector<HTMLButtonElement>(".jobs-sub-toggle")!;
   expect(sub.textContent).toBe("11 commands finished");
-  expect(modal.querySelector(".jobs-section")).toBeNull(); // nichts Beendetes auf oberster Ebene
+  expect(modal.querySelector(".jobs-section")).toBeNull(); // nothing finished at the top level
   sub.click();
   expect(rowNames().length).toBe(2 + 11);
   modal.querySelector<HTMLButtonElement>(".jobs-sub-toggle")!.click();
   expect(rowNames().length).toBe(2);
 });
 
-it("Eine Zeile: „arbeitet…“ zuerst – auch wenn nur Subagenten laufen –, dann Hintergrund und Aufgaben", async () => {
+it('one row: "working…" first – even if only subagents run –, then background and tasks', async () => {
   vi.resetModules();
   installVsCodeApi();
   document.body.innerHTML = '<div id="root"></div>';
@@ -2646,9 +2638,9 @@ it("Eine Zeile: „arbeitet…“ zuerst – auch wenn nur Subagenten laufen –
   await wait();
   const bar = document.querySelector<HTMLElement>(".float-bar")!;
   const kinds = (): string[] => Array.from(bar.children).map((c) => c.className);
-  // Haupt-Agent fertig, nichts im Hintergrund → nur die Aufgaben
+  // Main agent done, nothing in the background → only the tasks
   expect(kinds()).toEqual(["float-todo"]);
-  // Nur Subagent läuft → „arbeitet…“ erscheint trotzdem, zuerst
+  // Only a subagent runs → "working…" still appears, first
   send({
     type: "jobs",
     jobs: [
@@ -2664,8 +2656,8 @@ it("Eine Zeile: „arbeitet…“ zuerst – auch wenn nur Subagenten laufen –
   await wait();
   expect(kinds()).toEqual(["float-working", "float-chip jobs-chip", "float-todo"]);
   expect(bar.querySelector(".float-working")?.textContent).toContain("working");
-  expect(document.querySelector(".working-row")).toBeNull(); // keine eigene Zeile mehr
-  // Subagent fertig, Haupt-Agent arbeitet → nur „arbeitet…“ + Aufgaben
+  expect(document.querySelector(".working-row")).toBeNull(); // no separate row anymore
+  // Subagent done, main agent working → only "working…" + tasks
   send({
     type: "jobs",
     jobs: [
@@ -2683,7 +2675,7 @@ it("Eine Zeile: „arbeitet…“ zuerst – auch wenn nur Subagenten laufen –
   expect(kinds()).toEqual(["float-working", "float-todo"]);
 });
 
-it("Anfrage eines Hintergrund-Agenten: Hinweis auf der Karte, Chip „wartet auf Freigabe“, Status in der Liste", async () => {
+it('request from a background agent: hint on the card, "awaiting approval" chip, status in the list', async () => {
   vi.resetModules();
   installVsCodeApi();
   posts.length = 0;
@@ -2738,7 +2730,7 @@ it("Anfrage eines Hintergrund-Agenten: Hinweis auf der Karte, Chip „wartet auf
   expect(card.querySelector(".card-subagent")?.textContent).toBe(
     "Request from a background agent: General · Recherche"
   );
-  // Antwort geht an die Kind-Session
+  // Answer goes to the child session
   card.querySelectorAll<HTMLButtonElement>(".card-btn")[1]!.click();
   expect(posts).toContainEqual({
     type: "approvePermission",
@@ -2755,7 +2747,7 @@ it("Anfrage eines Hintergrund-Agenten: Hinweis auf der Karte, Chip „wartet auf
   );
 });
 
-it("Modus-Pill steht direkt vor dem Senden-Button", async () => {
+it("mode pill sits right before the send button", async () => {
   vi.resetModules();
   installVsCodeApi();
   document.body.innerHTML = '<div id="root"></div>';
@@ -2768,7 +2760,7 @@ it("Modus-Pill steht direkt vor dem Senden-Button", async () => {
   expect(children.findIndex((c) => c.classList.contains("composer-spacer"))).toBeLessThan(send - 1);
 });
 
-it("„N unterbrochen“: nur nicht selbst gestoppte/fehlgeschlagene Subagenten; Klick zeigt Beendetes", async () => {
+it('"N interrupted": only subagents not stopped/failed by the user; click shows finished', async () => {
   vi.resetModules();
   installVsCodeApi();
   posts.length = 0;
@@ -2816,9 +2808,9 @@ it("„N unterbrochen“: nur nicht selbst gestoppte/fehlgeschlagene Subagenten;
   expect(chip.textContent).toBe("2 stopped");
   chip.click();
   const modal = document.querySelector<HTMLElement>(".jobs-modal")!;
-  // Beendetes direkt aufgeklappt
+  // Finished expanded directly
   expect(modal.querySelectorAll(".jobs-row").length).toBe(4);
-  // Selbst gestoppt + fertig → kein Chip mehr
+  // Stopped by the user + done → no chip anymore
   send({ type: "jobs", jobs: [job("ses_c", "cancelled", true), job("ses_d", "completed")] });
   await wait();
   expect(document.querySelector(".stopped-chip")).toBeNull();

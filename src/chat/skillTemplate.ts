@@ -1,15 +1,15 @@
 /**
- * Eigene Skills anlegen (SKILL.md mit Frontmatter). vscode-frei.
+ * Creating custom skills (SKILL.md with frontmatter). vscode-free.
  *
- * Live verifiziert (Server 2.3.2): Projekt-Skills liest der Server aus
- * `.opencode/skills/`, `.opencode/skill/`, `.claude/skills/` und
- * `.agents/skills/`, globale u. a. aus `~/.config/opencode/skills/` und
- * `~/.claude/skills/`. Neue Skills erscheinen ohne Neustart.
+ * Live verified (server 2.3.2): the server reads project skills from
+ * `.opencode/skills/`, `.opencode/skill/`, `.claude/skills/` and
+ * `.agents/skills/`, global ones from e.g. `~/.config/opencode/skills/` and
+ * `~/.claude/skills/`. New skills appear without a restart.
  */
 import * as path from "node:path";
 import { globalConfigDir } from "./mcpConfig";
 
-/** Kleinbuchstaben, Ziffern, Bindestriche (wie Claude-Code-/OpenCode-Skills). */
+/** Lowercase letters, digits, hyphens (like Claude Code/OpenCode skills). */
 export function isValidSkillName(name: string): boolean {
   return /^[a-z0-9]+(-[a-z0-9]+)*$/.test(name) && name.length <= 64;
 }
@@ -29,7 +29,7 @@ function yamlString(value: string): string {
   return /^[\w ,.()/-]+$/.test(v) && !/^[\s-]/.test(v) ? v : JSON.stringify(v);
 }
 
-/** Gerüst einer SKILL.md – der Nutzer (oder der Agent) füllt den Rumpf. */
+/** SKILL.md scaffold – the user (or the agent) fills in the body. */
 export function skillTemplate(name: string, description: string): string {
   return [
     "---",
@@ -51,8 +51,8 @@ export function skillTemplate(name: string, description: string): string {
 }
 
 /**
- * Prompt, mit dem der Agent den Skill selbst schreibt (wird nur ins
- * Eingabefeld gesetzt – der Nutzer prüft und sendet selbst).
+ * Prompt for the agent to write the skill itself (only put into the input
+ * field – the user reviews and sends it).
  */
 export function skillAuthoringPrompt(name: string, description: string, file: string): string {
   return [

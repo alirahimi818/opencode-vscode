@@ -1,17 +1,17 @@
 /**
- * OpenCode-Server-Client auf Basis von `@opencode-ai/sdk/v2`.
+ * OpenCode server client based on `@opencode-ai/sdk/v2`.
  *
- * Verifizierte Fakten (Server 2.3.0, SDK 1.19.6):
- * - Auth: HTTP Basic, Username "opencode", Passwort aus SecretStorage.
- * - REST-Antworten sind teils Envelopes `{ location, data }` (Location-scoped)
- *   oder direkte Payloads; `payloadOf()` löst beide auf.
- * - 401-Antwörte sind Named Errors `{"_tag": "...", "message": "..."}` ohne Envelope.
+ * Verified facts (server 2.3.0, SDK 1.19.6):
+ * - Auth: HTTP Basic, username "opencode", password from SecretStorage.
+ * - REST responses are either envelopes `{ location, data }` (location-scoped)
+ *   or direct payloads; `payloadOf()` resolves both.
+ * - 401 responses are named errors `{"_tag": "...", "message": "..."}` without an envelope.
  */
 import { createOpencodeClient, OpencodeClient } from "@opencode-ai/sdk/v2/client";
 
 export interface ServerOptions {
   baseUrl: string;
-  /** Server-Passwort; ohne Passwort wird kein Auth-Header gesendet. */
+  /** Server password; without one, no auth header is sent. */
   password?: string;
 }
 
@@ -31,13 +31,13 @@ export function buildClient(options: ServerOptions): OpencodeClient {
 }
 
 /**
- * Löst die eigentliche Payload aus einer Server-Antwort auf:
- * - Location-Envelope `{ location, data: T }` → `T`
- * - direkter Payload → unverändert
+ * Extracts the actual payload from a server response:
+ * - location envelope `{ location, data: T }` → `T`
+ * - direct payload → unchanged
  *
- * Beachte: Shapes wie `SessionsResponse` (`{ data: [...], cursor }`) sind
- * *keine* Envelopes und bleiben unverändert – die Entscheidung basiert auf
- * dem Vorhandensein von `location`, nicht von `data`.
+ * Note: shapes like `SessionsResponse` (`{ data: [...], cursor }`) are *not*
+ * envelopes and stay unchanged – the decision is based on the presence of
+ * `location`, not `data`.
  */
 export function payloadOf<T>(body: unknown): T {
   const b = body as { location?: unknown; data?: unknown } | null | undefined;

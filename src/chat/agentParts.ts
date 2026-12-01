@@ -1,23 +1,23 @@
 /**
- * Erkennung von Subagent-Starts, Subagent-Ergebnissen und Aufgabenlisten
- * in Tool-Aufrufen bzw. Nachrichten. vscode-frei, rein (unit-testbar).
+ * Detects subagent starts, subagent results and todo lists in tool calls
+ * and messages. vscode-free, pure (unit-testable).
  *
- * Live verifiziert an der Historie (Server 2.3.x):
- * - Tool `subagent`: `input { agent, description, prompt }`; der Aufruf kehrt
- *   sofort zurück (Subagent läuft im Hintergrund), `metadata.sessionID` bzw.
- *   der Text „(sessionID: ses_…)“ nennt die Kind-Session (`parentID` = Eltern).
- * - Ergebnis: synthetic-Nachricht mit
+ * Live verified against history (server 2.3.x):
+ * - Tool `subagent`: `input { agent, description, prompt }`; the call returns
+ *   immediately (subagent runs in the background), `metadata.sessionID` or
+ *   the text "(sessionID: ses_…)" names the child session (`parentID` = parent).
+ * - Result: synthetic message with
  *   `metadata { source: "subagent", childID, agent, state }`.
  * - Tool `todowrite`: `input { todos: [{ content, status }] }`.
  */
 import type { SubagentInfo, SubagentResult, TodoItem, ToolFileDiff } from "../protocol";
 
-/** Höchstlänge eines Patches pro Datei, der ans Webview geht (Zeichen). */
+/** Max length (chars) of a per-file patch sent to the webview. */
 const MAX_TOOL_PATCH = 20000;
 
 /**
- * Dateiänderungen eines Tool-Aufrufs aus `metadata.files` (edit/patch;
- * `{ file, patch, status, additions, deletions }`). undefined = keine.
+ * File changes of a tool call from `metadata.files` (edit/patch;
+ * `{ file, patch, status, additions, deletions }`). undefined = none.
  */
 export function fileDiffsOf(metadata: unknown): ToolFileDiff[] | undefined {
   if (typeof metadata !== "object" || metadata === null) return undefined;
@@ -52,7 +52,7 @@ function str(x: unknown): string | undefined {
 const SUBAGENT_TOOLS: ReadonlySet<string> = new Set(["subagent", "task"]);
 const TODO_TOOLS: ReadonlySet<string> = new Set(["todowrite", "todo"]);
 
-/** Kind-Session-ID aus Metadaten/strukturiertem Ergebnis oder dem Ergebnistext. */
+/** Child session ID from metadata/structured result or the result text. */
 export function childSessionOf(...sources: unknown[]): string | undefined {
   for (const s of sources) {
     if (isRecord(s)) {
@@ -66,7 +66,7 @@ export function childSessionOf(...sources: unknown[]): string | undefined {
   return undefined;
 }
 
-/** Subagent-Start aus Tool-Name + Eingabe (undefined = kein Subagent-Tool). */
+/** Subagent start from tool name + input (undefined = not a subagent tool). */
 export function subagentOf(tool: string | undefined, input: unknown): SubagentInfo | undefined {
   if (!tool || !SUBAGENT_TOOLS.has(tool)) return undefined;
   const i = isRecord(input) ? input : {};
@@ -76,7 +76,7 @@ export function subagentOf(tool: string | undefined, input: unknown): SubagentIn
   };
 }
 
-/** Aufgabenliste aus Tool-Name + Eingabe (undefined = kein Todo-Tool). */
+/** Todo list from tool name + input (undefined = not a todo tool). */
 export function todosOf(tool: string | undefined, input: unknown): TodoItem[] | undefined {
   if (!tool || !TODO_TOOLS.has(tool)) return undefined;
   const list = isRecord(input) && Array.isArray(input.todos) ? input.todos : undefined;
@@ -90,7 +90,7 @@ export function todosOf(tool: string | undefined, input: unknown): TodoItem[] | 
   return out;
 }
 
-/** Subagent-Ergebnis aus den Metadaten einer synthetic-Nachricht. */
+/** Subagent result from the metadata of a synthetic message. */
 export function subagentResultOf(
   metadata: unknown,
   description?: string
@@ -106,12 +106,12 @@ export function subagentResultOf(
 }
 
 /**
- * Entfernt die `<subagent …>`-Hülle der Ergebnis-Nachricht, damit die Karte
- * nur den eigentlichen Bericht zeigt.
+ * Strips the `<subagent …>` wrapper from the result message so the card shows
+ * only the actual report.
  */
 export function stripSubagentEnvelope(text: string): string {
   // Server 2.3.x: `<subagent …>…</subagent>`; 2.4.x: `<background-result
-  // kind="subagent" …>…</background-result>` (live verifiziert).
+  // kind="subagent" …>…</background-result>` (live verified).
   return text
     .replace(/^\s*<(subagent|background-result)\b[^>]*>\s*/, "")
     .replace(/\s*<\/(subagent|background-result)>\s*$/, "")

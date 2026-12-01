@@ -3,13 +3,13 @@ import { ChatServerError, classifyError } from "../../src/server/errors";
 
 const URL = "http://127.0.0.1:4096";
 
-describe("classifyError – SDK-RequestResult (HTTP-Status)", () => {
+describe("classifyError – SDK RequestResult (HTTP status)", () => {
   const sdkError = (status: number, named?: { _tag?: string; message?: string }) => ({
     error: named ?? {},
     response: { status }
   });
 
-  it("401 mit Named Error → auth, Meldung und _tag erhalten", () => {
+  it("401 with named error → auth, message and _tag kept", () => {
     const err = classifyError(
       sdkError(401, { _tag: "UnauthorizedError", message: "Authentication required" }),
       URL
@@ -20,13 +20,13 @@ describe("classifyError – SDK-RequestResult (HTTP-Status)", () => {
     expect(err.message).toBe("Authentication required");
   });
 
-  it("403 → auth, Fallback-Meldung bei fehlendem message", () => {
+  it("403 → auth, fallback message when message is missing", () => {
     const err = classifyError(sdkError(403), URL) as ChatServerError;
     expect(err.code).toBe("auth");
-    expect(err.message).toContain("Passwort");
+    expect(err.message).toContain("Passwort"); // default locale "de"
   });
 
-  it("Named Error in Envelope {data:{_tag,message}} wird entpackt", () => {
+  it("named error in envelope {data:{_tag,message}} is unwrapped", () => {
     const err = classifyError(
       {
         error: { data: { _tag: "UnauthorizedError", message: "Authentication required" } },
@@ -59,27 +59,27 @@ describe("classifyError – SDK-RequestResult (HTTP-Status)", () => {
     expect(err.message).toBe("Session is busy");
   });
 
-  it("500 → unknown mit Servermeldungen", () => {
+  it("500 → unknown with server message", () => {
     const err = classifyError(sdkError(500, { message: "internal boom" }), URL) as ChatServerError;
     expect(err.code).toBe("unknown");
     expect(err.message).toBe("internal boom");
   });
 
-  it("RequestResult ohne response → unknown", () => {
-    const err = classifyError({ error: { message: "etwas" } }, URL) as ChatServerError;
+  it("RequestResult without response → unknown", () => {
+    const err = classifyError({ error: { message: "something" } }, URL) as ChatServerError;
     expect(err.code).toBe("unknown");
-    expect(err.message).toBe("etwas");
+    expect(err.message).toBe("something");
   });
 
-  it("RequestResult mit leerem error und Status → Fallback-Meldung", () => {
+  it("RequestResult with empty error and status → fallback message", () => {
     const err = classifyError(sdkError(503), URL) as ChatServerError;
     expect(err.code).toBe("unknown");
     expect(err.message).toContain("503");
   });
 });
 
-describe("classifyError – geworfene Fehler", () => {
-  it("fetch failed → unreachable mit Base-URL", () => {
+describe("classifyError – thrown errors", () => {
+  it("fetch failed → unreachable with base URL", () => {
     const err = classifyError(new Error("fetch failed"), URL) as ChatServerError;
     expect(err.code).toBe("unreachable");
     expect(err.message).toContain(URL);
@@ -106,40 +106,42 @@ describe("classifyError – geworfene Fehler", () => {
     e.name = "AbortError";
     const err = classifyError(e, URL) as ChatServerError;
     expect(err.code).toBe("unreachable");
+    // German UI string (DE catalog)
     expect(err.message).toContain("Zeitüberschreitung");
   });
 
-  it("timeout in Meldung → unreachable", () => {
+  it("timeout in message → unreachable", () => {
     const err = classifyError(new Error("request timed out"), URL) as ChatServerError;
     expect(err.code).toBe("unreachable");
   });
 
-  it("text/html-Antwort → server-version", () => {
+  it("text/html response → server-version", () => {
     const err = classifyError(
       new Error("Failed to parse JSON: unexpected token < in text/html"),
       URL
     ) as ChatServerError;
     expect(err.code).toBe("server-version");
+    // German UI string (DE catalog)
     expect(err.message).toContain("aktualisieren");
   });
 
-  it("sonstiger Error → unknown mit Originalmeldung", () => {
+  it("other Error → unknown with original message", () => {
     const err = classifyError(new Error("boom"), URL) as ChatServerError;
     expect(err.code).toBe("unknown");
     expect(err.message).toBe("boom");
   });
 });
 
-describe("classifyError – Sonstiges", () => {
+describe("classifyError – other", () => {
   it("String text/html → server-version", () => {
     const err = classifyError("response was text/html", URL) as ChatServerError;
     expect(err.code).toBe("server-version");
   });
 
-  it("anderer String → unknown", () => {
-    const err = classifyError("irgendwas", URL) as ChatServerError;
+  it("other string → unknown", () => {
+    const err = classifyError("whatever", URL) as ChatServerError;
     expect(err.code).toBe("unknown");
-    expect(err.message).toBe("irgendwas");
+    expect(err.message).toBe("whatever");
   });
 
   it("null/undefined/NaN → unreachable", () => {

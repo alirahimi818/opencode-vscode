@@ -1,31 +1,30 @@
 /**
- * Permission-Modi des Composers (pro Session, Extension-seitig).
+ * Composer permission modes (per session, extension side).
  *
- * Der OpenCode-Server kennt keinen "Permission-Mode"-Endpunkt (keine
- * yolo/bypass-Schalter in der v2-API); er entscheidet jede Aktion
- * regelbasiert (opencode.json) und meldet unsichere als Permission-Request.
- * Die Modi bestimmen nur, wie die EXTENSION darauf reagiert:
+ * The OpenCode server has no "permission mode" endpoint (no yolo/bypass
+ * switch in the v2 API); it decides each action by rules (opencode.json)
+ * and reports unsafe ones as permission requests. The modes only determine
+ * how the EXTENSION reacts:
  *
- *   "ask"    – nichts wird automatisch freigegeben, jede Anfrage wird als
- *              Karte angezeigt (Standard, bisheriges Verhalten).
- *   "auto"   – Dateiänderungen (v2-Aktion "edit", deckt edit/write/patch
- *              ab; bei v1-Events kommen die Namen einzeln) werden mit
- *              "once" automatisch beantwortet, alles andere (shell,
- *              webfetch, …) fragt weiterhin.
- *   "bypass" – jede einlaufende Anfrage wird mit "once" automatisch
- *              beantwortet. (Konfigurierte `deny`-Regeln des Servers
- *              greifen serverseitig weiter und filtern sie bereits heraus.)
+ *   "ask"    – nothing is auto-approved, every request is shown as a card
+ *              (default, previous behavior).
+ *   "auto"   – file changes (v2 action "edit", covers edit/write/patch;
+ *              v1 events send the names individually) are auto-answered
+ *              with "once", everything else (shell, webfetch, …) still asks.
+ *   "bypass" – every incoming request is auto-answered with "once".
+ *              (Configured server `deny` rules still apply server-side and
+ *              filter them out beforehand.)
  *
- * Rein und vscode-frei: `shouldAutoApprove(mode, action)` ist die einzige
- * Entscheidungsregel und damit unit-testbar.
+ * Pure and vscode-free: `shouldAutoApprove(mode, action)` is the only
+ * decision rule and thus unit-testable.
  */
 
 export type PermissionMode = "ask" | "auto" | "bypass";
 
-/** Reihenfolge der Modi im Menü (Pill-Label = Kurzform). */
+/** Order of the modes in the menu (pill label = short form). */
 export const PERMISSION_MODES: readonly PermissionMode[] = ["ask", "auto", "bypass"];
 
-/** v2 bündelt Dateiänderungen unter "edit"; v1-Events liefern die Einzelnamen. */
+/** v2 groups file changes under "edit"; v1 events send the individual names. */
 const FILE_ACTIONS: ReadonlySet<string> = new Set(["edit", "write", "patch"]);
 
 export function shouldAutoApprove(mode: PermissionMode, action: string): boolean {
@@ -34,7 +33,7 @@ export function shouldAutoApprove(mode: PermissionMode, action: string): boolean
   return true; // "bypass"
 }
 
-/** Regel des Servers (`Permission.Rule`, OpenCode 2.4.x). */
+/** Server rule (`Permission.Rule`, OpenCode 2.4.x). */
 export interface PermissionRule {
   action: string;
   resource: string;
@@ -42,11 +41,11 @@ export interface PermissionRule {
 }
 
 /**
- * Regeln, die die Extension pro Session setzt (`PATCH /api/session/{id}`
- * `{ permissions }`, live verifiziert 2.4.3: Session-Regeln haben Vorrang vor
- * den Standardregeln). Ohne sie fragt der Server fast nie – Dateiänderungen
- * im Projekt, Shell, Web-Suche sind standardmäßig erlaubt – und „Fragen“
- * hätte keine Wirkung.
+ * Rules the extension sets per session (`PATCH /api/session/{id}`
+ * `{ permissions }`, live verified 2.4.3: session rules take precedence over
+ * the default rules). Without them the server almost never asks – project
+ * file changes, shell and web search are allowed by default – and "Ask"
+ * would have no effect.
  */
 export function sessionRulesFor(mode: PermissionMode): PermissionRule[] {
   const rule = (action: string, effect: PermissionRule["effect"]): PermissionRule => ({

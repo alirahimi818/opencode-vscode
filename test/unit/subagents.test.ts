@@ -24,10 +24,10 @@ const CHILD = "ses_e11ba5108ffeygpqH7VZXGcAHS";
 const RUNNING_TEXT = `The subagent is working in the background (sessionID: ${CHILD}). You will receive …`;
 
 describe("agentParts", () => {
-  it("erkennt Subagent-Aufrufe (subagent/task) mit Agent und Beschreibung", () => {
+  it("detects subagent calls (subagent/task) with agent and description", () => {
     expect(
-      subagentOf("subagent", { agent: "explore", description: "Logs prüfen", prompt: "x" })
-    ).toEqual({ agent: "explore", description: "Logs prüfen" });
+      subagentOf("subagent", { agent: "explore", description: "Check logs", prompt: "x" })
+    ).toEqual({ agent: "explore", description: "Check logs" });
     expect(subagentOf("task", { subagent_type: "general" })).toEqual({
       agent: "general",
       description: ""
@@ -35,21 +35,21 @@ describe("agentParts", () => {
     expect(subagentOf("read", { agent: "x" })).toBeUndefined();
   });
 
-  it("findet die Kind-Session in Metadaten, strukturiertem Ergebnis oder Text", () => {
+  it("finds the child session in metadata, structured result or text", () => {
     expect(childSessionOf({ sessionID: CHILD, status: "running" })).toBe(CHILD);
     expect(childSessionOf(undefined, { childSessionID: CHILD })).toBe(CHILD);
     expect(childSessionOf({}, RUNNING_TEXT)).toBe(CHILD);
-    expect(childSessionOf({ sessionID: "kein-ses" }, "nichts")).toBeUndefined();
+    expect(childSessionOf({ sessionID: "not-ses" }, "nothing")).toBeUndefined();
   });
 
-  it("liest Aufgabenlisten aus todowrite", () => {
+  it("reads todo lists from todowrite", () => {
     expect(
       todosOf("todowrite", {
         todos: [
           { content: "Tests", status: "completed" },
           { content: "Lint", status: "in_progress" },
           { content: "" },
-          "kaputt"
+          "broken"
         ]
       })
     ).toEqual([
@@ -60,7 +60,7 @@ describe("agentParts", () => {
     expect(todosOf("edit", { todos: [] })).toBeUndefined();
   });
 
-  it("erkennt Subagent-Ergebnisse und entfernt die <subagent>-Hülle", () => {
+  it("detects subagent results and strips the <subagent> envelope", () => {
     expect(
       subagentResultOf(
         { source: "subagent", childID: CHILD, agent: "Explore", state: "completed" },
@@ -70,14 +70,14 @@ describe("agentParts", () => {
     expect(subagentResultOf({ source: "user" })).toBeUndefined();
     expect(
       stripSubagentEnvelope(
-        `<subagent sessionID="${CHILD}" state="completed">\n\n## Ergebnis\nok\n</subagent>`
+        `<subagent sessionID="${CHILD}" state="completed">\n\n## Result\nok\n</subagent>`
       )
-    ).toBe("## Ergebnis\nok");
+    ).toBe("## Result\nok");
   });
 });
 
-describe("Historie: Subagenten und Aufgaben", () => {
-  it("Tool-Part subagent → Karte mit Kind-Session; synthetic → Ergebnis", () => {
+describe("history: subagents and todos", () => {
+  it("tool part subagent → card with child session; synthetic → result", () => {
     const msgs = [
       {
         id: "a1",
@@ -91,7 +91,7 @@ describe("Historie: Subagenten und Aufgaben", () => {
             name: "subagent",
             state: {
               status: "completed",
-              input: { agent: "explore", description: "Logs prüfen", prompt: "…" },
+              input: { agent: "explore", description: "Check logs", prompt: "…" },
               content: [{ type: "text", text: RUNNING_TEXT }],
               metadata: { sessionID: CHILD, status: "running" }
             }
@@ -112,33 +112,33 @@ describe("Historie: Subagenten und Aufgaben", () => {
         id: "y1",
         time: { created: 2 },
         type: "synthetic",
-        text: `<subagent sessionID="${CHILD}" state="completed">\n## Ergebnis\nalles gut\n</subagent>`,
+        text: `<subagent sessionID="${CHILD}" state="completed">\n## Result\nall good\n</subagent>`,
         metadata: { source: "subagent", childID: CHILD, agent: "Explore", state: "completed" }
       },
-      { id: "y2", time: { created: 3 }, type: "synthetic", text: "normaler Hinweis" }
+      { id: "y2", time: { created: 3 }, type: "synthetic", text: "regular notice" }
     ] as unknown as SessionMessage[];
     const views = messagesToViews("s", msgs);
     expect(views[0]!.parts![0]!.subagent).toEqual({
       agent: "explore",
-      description: "Logs prüfen",
+      description: "Check logs",
       sessionID: CHILD
     });
     expect(views[0]!.parts![1]!.todos).toEqual([{ content: "A", status: "pending" }]);
     expect(views[1]).toMatchObject({
       role: "system",
-      text: "## Ergebnis\nalles gut",
+      text: "## Result\nall good",
       subagentResult: { childID: CHILD, state: "completed", agent: "Explore" }
     });
-    expect(views[2]).toMatchObject({ role: "system", text: "normaler Hinweis" });
+    expect(views[2]).toMatchObject({ role: "system", text: "regular notice" });
     expect(views[2]!.subagentResult).toBeUndefined();
   });
 });
 
-describe("Live: Subagent-Events", () => {
+describe("live: subagent events", () => {
   const ev = (type: string, data: Record<string, unknown>): Parameters<typeof toChatEvent>[0] =>
     ({ id: "evt_1", type, created: 5, data }) as unknown as Parameters<typeof toChatEvent>[0];
 
-  it("toolSuccess trägt die Kind-Session (structured oder Text)", () => {
+  it("toolSuccess carries the child session (structured or text)", () => {
     const base = { sessionID: "s", assistantMessageID: "a1", callID: "c1" };
     expect(
       toChatEvent(
@@ -156,7 +156,7 @@ describe("Live: Subagent-Events", () => {
     ).toMatchObject({ kind: "toolSuccess", childSessionID: CHILD });
   });
 
-  it("Server 2.3.2: Tool-Events mit `id` statt `callID` werden angeglichen (live verifiziert)", () => {
+  it("server 2.3.2: tool events with `id` instead of `callID` are normalized (live verified)", () => {
     const base = { sessionID: "s", assistantMessageID: "a1", id: "chatcmpl-tool-1" };
     expect(
       toChatEvent(ev("session.tool.input.started", { ...base, name: "subagent" }))
@@ -178,7 +178,7 @@ describe("Live: Subagent-Events", () => {
     ).toMatchObject({ kind: "toolSuccess", callID: "chatcmpl-tool-1", childSessionID: CHILD });
   });
 
-  it("Subagent-Ergebnis kommt als session.inbox.enqueued (item synthetic)", () => {
+  it("subagent result arrives as session.inbox.enqueued (item synthetic)", () => {
     expect(
       toChatEvent(
         ev("session.inbox.enqueued", {
@@ -203,7 +203,7 @@ describe("Live: Subagent-Events", () => {
     });
   });
 
-  it("synthetic-Event → Nachricht (ID aus messageID, sonst Event-ID)", () => {
+  it("synthetic event → message (ID from messageID, else event ID)", () => {
     expect(
       toChatEvent(
         ev("session.synthetic", {
@@ -216,7 +216,7 @@ describe("Live: Subagent-Events", () => {
     expect(toChatEvent(ev("session.next.synthetic", { sessionID: "s" }))).toBeNull();
   });
 
-  it("Reducer: Aufruf → Karte, Erfolg → Kind-Session, synthetic → Ergebnis-Nachricht", () => {
+  it("reducer: call → card, success → child session, synthetic → result message", () => {
     const events: ChatEvent[] = [
       { kind: "stepStarted", sessionID: "s", assistantMessageID: "a1", timestamp: 1 } as ChatEvent,
       {
@@ -249,7 +249,7 @@ describe("Live: Subagent-Events", () => {
         kind: "synthetic",
         sessionID: "s",
         messageID: "y1",
-        text: "<subagent>fertig</subagent>",
+        text: "<subagent>done</subagent>",
         metadata: { source: "subagent", childID: CHILD, agent: "General", state: "completed" },
         timestamp: 5
       }
@@ -261,26 +261,26 @@ describe("Live: Subagent-Events", () => {
     expect(part?.subagent).toEqual({ agent: "general", description: "E2E", sessionID: CHILD });
     expect(msgs.find((m) => m.id === "y1")).toMatchObject({
       role: "system",
-      text: "fertig",
+      text: "done",
       subagentResult: { childID: CHILD, state: "completed" }
     });
   });
 
-  it("Protokoll: openSubagent/stopSubagent nur mit Session-ID", () => {
+  it("protocol: openSubagent/stopSubagent only with a session ID", () => {
     expect(isWebviewMessage({ type: "openSubagent", sessionID: CHILD })).toBe(true);
     expect(isWebviewMessage({ type: "stopSubagent", sessionID: "x" })).toBe(false);
   });
 });
 
-describe("Agenten", () => {
-  it("toAgentViews: versteckte raus, Name/Modus/Beschreibung", () => {
+describe("agents", () => {
+  it("toAgentViews: hidden ones dropped, name/mode/description", () => {
     expect(
       toAgentViews([
         { id: "build", name: "Build", mode: "primary", hidden: false, description: " Default " },
         { id: "title", name: "Title", mode: "primary", hidden: true },
         { id: "explore", mode: "subagent" },
-        { id: "x", mode: "seltsam" },
-        { name: "ohne-id" }
+        { id: "x", mode: "weird" },
+        { name: "no-id" }
       ])
     ).toEqual([
       { id: "build", name: "Build", mode: "primary", description: "Default" },
@@ -289,16 +289,16 @@ describe("Agenten", () => {
     ]);
   });
 
-  it("Agenten-Chips → agents[{name}] im Prompt", () => {
+  it("agent chips → agents[{name}] in the prompt", () => {
     expect(
-      toPromptInput("los", [
+      toPromptInput("go", [
         { id: "agent:explore", kind: "agent", label: "@explore", agentName: "explore" },
         { id: "agent:explore2", kind: "agent", label: "@explore", agentName: "explore" }
       ])
-    ).toEqual({ text: "los", files: undefined, agents: [{ name: "explore" }] });
+    ).toEqual({ text: "go", files: undefined, agents: [{ name: "explore" }] });
   });
 
-  it("Dateien: Projekt .opencode/agents, Kandidaten inkl. agent/ und global", () => {
+  it("files: project .opencode/agents, candidates incl. agent/ and global", () => {
     expect(agentFilePath("project", "rev", "/w/p")).toBe("/w/p/.opencode/agents/rev.md");
     expect(agentFilePath("project", "rev")).toBeUndefined();
     expect(agentFilePath("global", "rev")).toMatch(/opencode\/agents\/rev\.md$/);
@@ -308,18 +308,18 @@ describe("Agenten", () => {
     expect(c.length).toBe(4);
   });
 
-  it("Vorlage: Frontmatter + Prompt bzw. Gerüst", () => {
-    expect(agentTemplate("Reviews: streng", "subagent", "Du prüfst.")).toBe(
-      '---\ndescription: "Reviews: streng"\nmode: subagent\n---\n\nDu prüfst.\n'
+  it("template: frontmatter + prompt or skeleton", () => {
+    expect(agentTemplate("Reviews: strict", "subagent", "You review.")).toBe(
+      '---\ndescription: "Reviews: strict"\nmode: subagent\n---\n\nYou review.\n'
     );
     expect(agentTemplate("x", "primary", "")).toContain("You are …");
-    const p = agentAuthoringPrompt("rev", "prüft", "subagent", "/f.md", "nur TS");
+    const p = agentAuthoringPrompt("rev", "reviews", "subagent", "/f.md", "TS only");
     expect(p).toContain('"rev"');
     expect(p).toContain("/f.md");
-    expect(p).toContain("nur TS");
+    expect(p).toContain("TS only");
   });
 
-  it("Protokoll: attachAgent, useAgent, createAgent", () => {
+  it("protocol: attachAgent, useAgent, createAgent", () => {
     expect(isWebviewMessage({ type: "attachAgent", name: "explore" })).toBe(true);
     expect(isWebviewMessage({ type: "openCatalog", what: "agents" })).toBe(true);
     expect(
@@ -342,18 +342,18 @@ describe("Agenten", () => {
   });
 });
 
-describe("Zurückspulen: Server-Formen", () => {
+describe("rewind: server shapes", () => {
   const raw = {
     messageID: "msg_1",
     snapshot: "s",
     files: [
       { file: "a.ts", patch: "P", additions: 1, deletions: 2, status: "deleted" },
-      { file: "b.ts", patch: "Q", additions: 3, deletions: 0, status: "seltsam" },
-      { patch: "ohne-name" }
+      { file: "b.ts", patch: "Q", additions: 3, deletions: 0, status: "weird" },
+      { patch: "no-name" }
     ]
   };
 
-  it("toRevertView: Dateien ohne Patches, unbekannter Status → modified", () => {
+  it("toRevertView: files without patches, unknown status → modified", () => {
     expect(toRevertView(raw)).toEqual({
       messageID: "msg_1",
       files: [
@@ -365,12 +365,12 @@ describe("Zurückspulen: Server-Formen", () => {
     expect(toRevertView(null)).toBeUndefined();
   });
 
-  it("revertPatchOf findet den Patch einer Datei", () => {
+  it("revertPatchOf finds a file's patch", () => {
     expect(revertPatchOf(raw, "b.ts")).toBe("Q");
     expect(revertPatchOf(raw, "c.ts")).toBeUndefined();
   });
 
-  it("Events staged/cleared/committed (live verifiziert)", () => {
+  it("events staged/cleared/committed (live verified)", () => {
     const e = (type: string, data: Record<string, unknown>) =>
       toChatEvent({ id: "e", type, created: 1, data } as unknown as Parameters<
         typeof toChatEvent
@@ -390,9 +390,9 @@ describe("Zurückspulen: Server-Formen", () => {
     expect(e("session.revert.staged", { sessionID: "s" })).toBeNull();
   });
 
-  it("Protokoll: rewind nur mit Server-Nachrichten-ID", () => {
+  it("protocol: rewind only with a server message ID", () => {
     expect(isWebviewMessage({ type: "rewind", messageID: "msg_1" })).toBe(true);
-    expect(isWebviewMessage({ type: "rewind", messageID: "u-lokal" })).toBe(false);
+    expect(isWebviewMessage({ type: "rewind", messageID: "u-local" })).toBe(false);
     expect(isWebviewMessage({ type: "rewindConfirm" })).toBe(true);
     expect(isWebviewMessage({ type: "openRevertFile", file: "a.ts" })).toBe(true);
   });

@@ -1,7 +1,6 @@
 /**
- * Webview-Einstiegspunkt: sichert die Dokument-Sprache und -Textlaufrichtung
- * ab (Fallback: RTL, wenn die Browsersprache rechtsläufig ist – im Normalfall
- * setzt der Extension-Host dir bereits im HTML) und startet die Chat-App.
+ * Webview entry point: ensures document language and text direction (normally the extension host
+ * already sets dir in the HTML) and starts the chat app.
  */
 import "./webview.css";
 import type { WebviewToExtension } from "../protocol";
@@ -10,9 +9,9 @@ import type { Locale } from "../i18n";
 import { ChatApp, type WebviewApi } from "./app";
 
 /**
- * Webview-seitige VS-Code-API: NUR postMessage/getState/setState. Nachrichten VON der Extension kommen
- * als DOM-`message`-Events auf window – es gibt kein onDidReceiveMessage auf dieser Seite (dieses gehört
- * zur Extension-seitigen Webview-Klasse).
+ * Webview-side VS Code API: ONLY postMessage/getState/setState. Messages FROM the extension arrive as
+ * DOM `message` events on window – there is no onDidReceiveMessage on this side (that belongs to the
+ * extension-side Webview class).
  */
 interface VsCodeApi {
   postMessage(message: WebviewToExtension): void;
@@ -39,16 +38,15 @@ function createApi(): WebviewApi {
 }
 
 function main(): void {
-  // UI-Richtung: explizite Einstellung setzt dir bereits im HTML. Im auto-Modus folgt die Oberfläche
-  // AUSSCHLIESSLICH der VS-Code-UI-Sprache (data-Attribut) – die Browsersprache des Clients darf die
-  // Oberfläche NICHT umklappen (deutsches VS Code auf persischem System bleibt LTR); das Eingabefeld
-  // passt sich beim Tippen selbst an (updateComposerDirection in app.ts).
+  // UI direction: an explicit setting already sets dir in the HTML. In auto mode the UI follows ONLY the
+  // VS Code UI language (data attribute) – the client's browser language must NOT flip it (German VS Code
+  // on a Persian system stays LTR); the composer adapts itself while typing (updateComposerDirection).
   const doc = document.documentElement;
   if (doc.getAttribute("dir") !== "ltr" && doc.getAttribute("dir") !== "rtl") {
     doc.setAttribute("dir", resolveUiDirection(undefined, doc.getAttribute("data-ui-language")));
   }
-  // UI-Sprache: setzt die Extension im data-Attribut (VS-Code-Anzeigesprache);
-  // Fallback Englisch. Die Sprachachse ist unabhängig von der Textrichtung.
+  // UI language: set by the extension in a data attribute (VS Code display language), fallback English.
+  // Language is independent of text direction.
   const locale: Locale = doc.getAttribute("data-locale") === "de" ? "de" : "en";
   if (!doc.getAttribute("lang")) {
     doc.setAttribute("lang", locale === "de" ? "de" : "en");

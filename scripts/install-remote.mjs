@@ -1,11 +1,11 @@
-// Installt die frisch gepackte .vsix automatisch in die lokale VS Code
-// Umgebung – Remote/WSL (~/.vscode-server/extensions) und/oder die native
-// Installation (~/.vscode/extensions), je nachdem, was existiert.
-// Wird am Ende von `npm run package` aufgerufen; läuft auch allein:
+// Automatically installs the freshly packed .vsix into the local VS Code
+// environment – Remote/WSL (~/.vscode-server/extensions) and/or the native
+// installation (~/.vscode/extensions), depending on what exists.
+// Invoked at the end of `npm run package`; also runs standalone:
 //   node scripts/install-remote.mjs
 //
-// Wichtig: Der Extension-Host wird dadurch NICHT neu geladen – danach
-// einmal "Developer: Reload Window" ausführen.
+// Important: the extension host is NOT reloaded by this – afterwards
+// run "Developer: Reload Window" once.
 
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
@@ -20,14 +20,14 @@ const extensionId = `${pkg.publisher}.${pkg.name}`;
 const folderPattern = new RegExp(`^${extensionId.replace(/\./g, "\\.")}-\\d`);
 
 if (!existsSync(vsix)) {
-  console.error(`[install] ${vsix} nicht gefunden – hat "vsce package" fehlgeschlagen?`);
+  console.error(`[install] ${vsix} not found – did "vsce package" fail?`);
   process.exit(1);
 }
 
-// code-server-Binary aus dem aktuell laufenden Server-Commit nehmen (falls
-// VS Code gerade verbunden ist), sonst das jüngste Verzeichnis unter
-// ~/.vscode-server/bin/. Das Extensions-Verzeichnis ist für alle
-// Server-Versionen identisch, die Wahl des Binärs ist unkritisch.
+// Take the code-server binary from the currently running server commit (if
+// VS Code is connected right now), otherwise the newest directory under
+// ~/.vscode-server/bin/. The extensions directory is identical for all
+// server versions, so the choice of binary is not critical.
 function findCodeServer() {
   const binRoot = join(homedir(), ".vscode-server", "bin");
   let entries;
@@ -47,7 +47,7 @@ function findCodeServer() {
       active = match[1];
     }
   } catch {
-    /* ps nicht verfügbar – der Fallback unten reicht */
+    /* ps not available – the fallback below is enough */
   }
   const dir = active ?? [...entries].sort((a, b) => b.mtime - a.mtime)[0]?.name;
   const bin = dir ? join(binRoot, dir, "bin", "code-server") : null;
@@ -55,9 +55,9 @@ function findCodeServer() {
 }
 
 /**
- * `code` ist unter Windows ein .cmd-Shim: execFileSync ohne Shell scheitert
- * dort (ENOENT bzw. EINVAL seit Node 18.20/20.12). Argumente sind hier fest
- * (IDs/Pfade aus dem Repo), daher ist die Shell unbedenklich.
+ * `code` is a .cmd shim on Windows: execFileSync without a shell fails
+ * there (ENOENT or EINVAL since Node 18.20/20.12). The arguments are fixed
+ * here (IDs/paths from the repo), so using the shell is harmless.
  */
 function runCode(command, args, options = {}) {
   if (process.platform !== "win32") return execFileSync(command, args, options);
@@ -65,7 +65,7 @@ function runCode(command, args, options = {}) {
   return execFileSync(line, { ...options, shell: true });
 }
 
-/** Frühere IDs dieser Extension (vor der Umbenennung in vscode-opencode-chat). */
+/** Former IDs of this extension (before the rename to vscode-opencode-chat). */
 const LEGACY_IDS = ["twos.opencode-chat", "twos.opencode-vscode"];
 
 const targets = [];
@@ -80,39 +80,37 @@ if (existsSync(localExtDir)) {
 
 if (targets.length === 0) {
   console.warn(
-    "[install] Kein VS Code (~/.vscode-server oder ~/.vscode) gefunden – Installation übersprungen."
+    "[install] No VS Code (~/.vscode-server or ~/.vscode) found – installation skipped."
   );
   process.exit(0);
 }
 
-// Installieren und danach Orphan-Ordner älterer Versionen entfernen:
-// extensions.json ist die Quelle der Wahrheit, VS Code lädt nur
-// registrierte Ordner – alles andere ist Müll.
+// Install and then remove orphan folders of older versions:
+// extensions.json is the source of truth, VS Code only loads
+// registered folders – everything else is junk.
 function installInto(target) {
   if (!target.code) {
-    console.warn(
-      `[install] Kein Installations-Binary für ${target.extDir} gefunden – übersprungen.`
-    );
+    console.warn(`[install] No installation binary for ${target.extDir} found – skipped.`);
     return;
   }
   runCode(target.code, ["--install-extension", vsix, "--force"], { stdio: "inherit" });
 
-  // Frühere Extension-IDs (Umbenennungen 1.0.x) registrieren dieselbe View
-  // und dieselben Befehle – bleiben sie installiert, gewinnt die alte
-  // Version und die neue ist unsichtbar. Daher deinstallieren.
+  // Former extension IDs (renames 1.0.x) register the same view
+  // and the same commands – if they stay installed, the old
+  // version wins and the new one is invisible. Hence uninstall.
   let installed = "";
   try {
     installed = runCode(target.code, ["--list-extensions"], { encoding: "utf8" });
   } catch {
-    // Liste nicht verfügbar – Aufräumen der Alt-IDs überspringen.
+    // List not available – skip cleanup of the old IDs.
   }
   for (const legacy of LEGACY_IDS) {
     if (!installed.split(/\r?\n/).some((l) => l.trim().toLowerCase() === legacy)) continue;
     try {
       runCode(target.code, ["--uninstall-extension", legacy], { stdio: "inherit" });
-      console.log(`[install] Alte Extension-ID deinstalliert: ${legacy}`);
+      console.log(`[install] Old extension ID uninstalled: ${legacy}`);
     } catch (error) {
-      console.warn(`[install] ${legacy} konnte nicht deinstalliert werden: ${error.message}`);
+      console.warn(`[install] ${legacy} could not be uninstalled: ${error.message}`);
     }
   }
 
@@ -123,7 +121,7 @@ function installInto(target) {
       registry.find((entry) => entry.identifier?.id === extensionId)?.location?.fsPath ?? null;
   } catch {
     console.warn(
-      `[install] ${join(target.extDir, "extensions.json")} nicht lesbar – Aufräumen übersprungen.`
+      `[install] ${join(target.extDir, "extensions.json")} not readable – cleanup skipped.`
     );
   }
   if (current) {
@@ -131,11 +129,11 @@ function installInto(target) {
       const path = join(target.extDir, name);
       if (folderPattern.test(name) && path !== current) {
         rmSync(path, { recursive: true, force: true });
-        console.log(`[install] Altversion entfernt: ${name}`);
+        console.log(`[install] Old version removed: ${name}`);
       }
     }
   }
-  console.log(`[install] ${pkg.name} ${pkg.version} installiert: ${target.extDir}`);
+  console.log(`[install] ${pkg.name} ${pkg.version} installed: ${target.extDir}`);
 }
 
 let failed = false;
@@ -144,11 +142,11 @@ for (const target of targets) {
     installInto(target);
   } catch (error) {
     failed = true;
-    console.error(`[install] Installation fehlgeschlagen (${target.extDir}): ${error.message}`);
+    console.error(`[install] Installation failed (${target.extDir}): ${error.message}`);
   }
 }
 
 if (failed) {
   process.exit(1);
 }
-console.log('[install] Fertig – Fenster neu laden: Strg+Shift+P → "Developer: Reload Window".');
+console.log('[install] Done – reload the window: Ctrl+Shift+P → "Developer: Reload Window".');

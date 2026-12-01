@@ -1,18 +1,17 @@
 /**
- * Gemeinsame Nutzungsberechnung für Kontextring und Session-Usage-Zeile.
- * Wird von der Extension (Snapshot im chatState) UND vom Webview (live
- * nach jeder Nachrichtenänderung) verwendet – dieselbe Funktion, damit
- * beide stets dieselben Werte zeigen (vscode-frei, wie i18n).
+ * Shared usage calculation for the context ring and the session usage line.
+ * Used by the extension (snapshot in chatState) AND the webview (live after
+ * every message change) so both always show the same values (vscode-free,
+ * like i18n).
  */
 import type { ChatMessageView, ChatUsage, ModelChoice, ModelRef } from "./protocol";
 import { parseModelRef } from "./modelref";
 
 /**
- * Der aktive Kontext entspricht den Input-Tokens der letzten
- * Assistant-Nachricht (der vom Server im letzten Schritt tatsächlich
- * belegte Kontext); das Kontextfenster des gewählten Modells kommt aus
- * dem Modell-Katalog (kann fehlen). Die Session-Summen laufen über alle
- * Nachrichten (Tokens + Kosten).
+ * The active context equals the input tokens of the last assistant message
+ * (the context the server actually used in the last step); the selected
+ * model's context window comes from the model catalog (may be missing).
+ * Session totals cover all messages (tokens + cost).
  */
 export function usageFor(
   messages: ChatMessageView[],
@@ -39,9 +38,9 @@ export function usageFor(
     ref
       ? models.find((c) => c.ref.id === ref.id && c.ref.providerID === ref.providerID)
       : undefined;
-  // Ohne explizite Modellwahl (Server-Standard) bzw. bei unbekanntem Modell:
-  // das Modell der letzten Assistant-Nachricht nehmen – sonst bliebe das
-  // Kontextfenster "unbekannt", obwohl die Session ihr Modell kennt.
+  // Without an explicit model (server default) or with an unknown model: use
+  // the last assistant message's model – otherwise the context window would
+  // stay "unknown" although the session knows its model.
   let choice = find(modelRef);
   for (let i = messages.length - 1; !choice && i >= 0; i--) {
     const m = messages[i];

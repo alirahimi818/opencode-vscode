@@ -1,4 +1,4 @@
-/* OpenCode Chat Webview – Farben ausschliesslich aus VS Code CSS-Variablen. */
+/* OpenCode Chat webview – colors exclusively from VS Code CSS variables. */
 
 :root {
   --oc-radius: 8px;
@@ -63,7 +63,7 @@ svg {
   background: var(--vscode-editor-selectionBackground, rgba(127, 127, 127, 0.3));
 }
 
-/* Dünne, themenkonforme Scrollbalken */
+/* Thin, theme-aware scrollbars */
 ::-webkit-scrollbar {
   width: 10px;
   height: 10px;
@@ -89,7 +89,7 @@ svg {
   background-color: var(--vscode-scrollbarSlider-activeBackground, rgba(127, 127, 127, 0.9));
 }
 
-/* ---------- App-Grundgeruest ---------- */
+/* ---------- App skeleton ---------- */
 
 .chat-app {
   display: flex;
@@ -98,7 +98,7 @@ svg {
   min-height: 0;
 }
 
-/* ---------- Kopfzeile ---------- */
+/* ---------- Header ---------- */
 
 .chat-header {
   display: flex;
@@ -109,7 +109,7 @@ svg {
   flex: none;
 }
 
-/* Status: bewusst leise – Punkt + Text, Fläche nur, wenn klickbar. */
+/* Status: deliberately quiet – dot + text, background only when clickable. */
 .status {
   display: inline-flex;
   align-items: center;
@@ -183,12 +183,11 @@ svg {
   text-align: start;
 }
 
-/* ---------- Einstellungen-Menü (Zahnrad in der Kopfzeile) ---------- */
+/* ---------- Settings menu (gear in the header) ---------- */
 
-/* Verankerung des Drop-Downs relativ zum Zahnrad-Button. Der Button
-   steht am letzten Platz der Kopfzeile und liegt dadurch am rechten
-   Rand; bei RTL läuft die Flex-Reihe von rechts nach links, dort rückt
-   ihn `order` an die erste – wiederum die rechte – Position. */
+/* Anchors the dropdown to the gear button. The button sits last in the
+   header and thus at the right edge; in RTL the flex row runs right to
+   left, so `order` moves it to the first – again the right – position. */
 .settings-wrap {
   position: relative;
   flex: none;
@@ -201,9 +200,9 @@ html[dir="rtl"] .settings-wrap {
 .settings-menu {
   position: absolute;
   top: calc(100% + 6px);
-  /* Bewusst physisches `right` (nicht `inset-inline-end`): Der Button liegt
-     in LTR wie in RTL am rechten Rand, das Menü wächst daher in beide
-     Richtungen nach links und läuft nie über den Rand hinaus. */
+  /* Deliberately physical `right` (not `inset-inline-end`): the button sits
+     at the right edge in LTR and RTL, so the menu grows leftwards in both
+     and never overflows the edge. */
   right: 0;
   z-index: 30;
   min-width: 260px;
@@ -260,8 +259,8 @@ html[dir="rtl"] .settings-wrap {
   color: var(--vscode-descriptionForeground);
 }
 
-/* Modell-Pill in der unteren Composer-Zeile (öffnet das Modell-Menü);
-   zeigt Modellname plus Denk-Stufe, ohne Modell "Auto". */
+/* Model pill in the bottom composer row (opens the model menu);
+   shows model name plus thinking level, "Auto" without a model. */
 .model-pill,
 .mode-pill {
   display: inline-flex;
@@ -289,21 +288,21 @@ html[dir="rtl"] .settings-wrap {
   text-overflow: ellipsis;
 }
 
-/* Permission-Modus-Pill neben der Modell-Pill: zeigt den aktuellen
-   Freigabe-Modus der Session (Fragen / Auto / Bypass). */
+/* Permission mode pill next to the model pill: shows the session's
+   current approval mode (Ask / Auto / Bypass). */
 .mode-pill svg {
   flex: none;
   color: var(--vscode-descriptionForeground);
 }
 
 /* ----------
-   Modell-Menü: schwebt wie das Befehlsmenü über dem Composer,
-   angedockt an die Modell-Pill (in LTR links, in RTL rechts).
+   Model menu: floats above the composer like the command menu,
+   docked to the model pill (left in LTR, right in RTL).
    ---------- */
-/* Beide Pick-Menüs teilen ihre Grundform. Das Modell-Menü dockt an die
-   Startkante des Composers; das Modus-Menü legt positionModeMenu() (app.ts)
-   per JS direkt über die Modus-Pill, deren Offset von der variablen
-   Modell-Pill-Breite abhängt und nicht statisch darstellbar ist. */
+/* Both pick menus share their base shape. The model menu docks to the
+   composer's start edge; positionModeMenu() (app.ts) places the mode menu
+   via JS directly above the mode pill, whose offset depends on the variable
+   model pill width and cannot be expressed statically. */
 .model-menu,
 .mode-menu {
   position: absolute;
@@ -325,8 +324,8 @@ html[dir="rtl"] .settings-wrap {
   inset-inline-start: 10px;
 }
 
-/* Fallback ohne JS: rechte Composer-Kante (Pill neben Senden). Die
-   eigentliche Position setzt positionModeMenu() per Inline-Style (left). */
+/* Fallback without JS: right composer edge (pill next to Send). The
+   actual position is set by positionModeMenu() via inline style (left). */
 .mode-menu {
   inset-inline-start: auto;
   inset-inline-end: 10px;
@@ -366,8 +365,8 @@ html[dir="rtl"] .settings-wrap {
   background: color-mix(in srgb, var(--vscode-focusBorder) 16%, transparent);
 }
 
-/* Name + Beschreibungszweiteile (Provider · Kontext · Vision · Jahr
-   bzw. Modus-Beschreibung). */
+/* Name + two-part description (provider · context · vision · year,
+   or mode description). */
 .model-item-text,
 .mode-item-text {
   display: flex;
@@ -401,8 +400,8 @@ html[dir="rtl"] .settings-wrap {
   color: var(--vscode-descriptionForeground);
 }
 
-/* Denk-Stufen-Regler unter der Modell-Liste: Punkt 0 = Standard,
-   danach je Punkt eine Variante (aufgefüllt = aktiv). */
+/* Thinking level slider below the model list: dot 0 = default,
+   then one variant per dot (filled = active). */
 .model-think {
   display: flex;
   align-items: center;
@@ -446,12 +445,12 @@ html[dir="rtl"] .settings-wrap {
   border-color: var(--vscode-button-background, var(--vscode-focusBorder));
 }
 
-/* Stopp-Button in der Composer-Zeile (Icon, nur während der Ausführung). */
+/* Stop button in the composer row (icon, only while running). */
 .stop-btn {
   flex: none;
 }
 
-/* ---------- Icon-Buttons ---------- */
+/* ---------- Icon buttons ---------- */
 
 .icon-btn {
   display: inline-flex;
@@ -474,7 +473,7 @@ html[dir="rtl"] .settings-wrap {
   outline: 1px solid var(--vscode-focusBorder);
 }
 
-/* ---------- Chat-Tabs (Panel) ---------- */
+/* ---------- Chat tabs (panel) ---------- */
 
 .tab-strip {
   display: flex;
@@ -535,7 +534,7 @@ html[dir="rtl"] .settings-wrap {
   opacity: 1;
 }
 
-/* ---------- Sitzungsliste ---------- */
+/* ---------- Session list ---------- */
 
 .session-panel {
   flex: none;
@@ -680,7 +679,7 @@ html[dir="rtl"] .settings-wrap {
   border-radius: var(--oc-radius-sm);
 }
 
-/* ---------- Nachrichten-Region ---------- */
+/* ---------- Message region ---------- */
 
 .message-region {
   position: relative;
@@ -763,7 +762,7 @@ html[dir="rtl"] .settings-wrap {
   background: var(--vscode-button-hoverBackground);
 }
 
-/* Mehrere Aktionen (Einrichtungs-Banner): umbrechen statt quetschen. */
+/* Multiple actions (setup banner): wrap instead of squeezing. */
 .banner {
   flex-wrap: wrap;
 }
@@ -787,10 +786,10 @@ html[dir="rtl"] .settings-wrap {
   background: var(--vscode-button-secondaryHoverBackground);
 }
 
-/* ---------- Session-Nutzung (oben) ---------- */
+/* ---------- Session usage (top) ---------- */
 
-/* Gesamte Token- und Kostenbilanz des aktuellen Chats; bei Hover
-   zeigt ein Tooltip die Details (Tokens, Kosten, Kontext). */
+/* Total token and cost balance of the current chat; on hover a
+   tooltip shows the details (tokens, cost, context). */
 .usage-row {
   flex: none;
   margin: 8px 14px 10px;
@@ -805,7 +804,7 @@ html[dir="rtl"] .settings-wrap {
   font-variant-numeric: tabular-nums;
 }
 
-/* ---------- Einzelnachricht ---------- */
+/* ---------- Single message ---------- */
 
 .msg {
   display: flex;
@@ -818,7 +817,7 @@ html[dir="rtl"] .settings-wrap {
   align-items: flex-end;
 }
 
-/* Nutzerblase: dezentes Akzent-Tinting statt grauem Form-Griffel. */
+/* User bubble: subtle accent tint instead of a grey form look. */
 .msg.user .msg-body {
   max-width: 80%;
   padding: 8px 12px;
@@ -863,8 +862,8 @@ html[dir="rtl"] .settings-wrap {
   font-family: var(--oc-mono);
 }
 
-/* Technische Inhalte (Code, Modell- und Nutzungsangaben, Pfade) bleiben
-   unabhängig von der UI-Richtung immer linksnachrechts lesbar. */
+/* Technical content (code, model and usage info, paths) always stays
+   left-to-right regardless of UI direction. */
 .msg-model,
 .msg-usage,
 .codeblock-lang,
@@ -966,7 +965,7 @@ html[dir="rtl"] .settings-wrap {
   margin: 12px 0;
 }
 
-/* ---------- Codeblöcke ---------- */
+/* ---------- Code blocks ---------- */
 
 .codeblock {
   margin: 8px 0;
@@ -1016,7 +1015,7 @@ html[dir="rtl"] .settings-wrap {
   padding: 0;
 }
 
-/* highlight.js auf VS Code-Farben */
+/* highlight.js mapped to VS Code colors */
 .hljs-comment,
 .hljs-quote {
   color: var(--vscode-editorComment-foreground);
@@ -1084,7 +1083,7 @@ html[dir="rtl"] .settings-wrap {
   font-weight: 700;
 }
 
-/* ---------- Assistant-Body, Reasoning, Cursor ---------- */
+/* ---------- Assistant body, reasoning, cursor ---------- */
 
 .assistant-body {
   display: flex;
@@ -1138,7 +1137,7 @@ html[dir="rtl"] .settings-wrap {
   font-size: 12.5px;
 }
 
-/* ---------- Tool- & Shell-Aktivitaet ---------- */
+/* ---------- Tool & shell activity ---------- */
 
 .tool {
   margin: 4px 0;
@@ -1221,7 +1220,7 @@ html[dir="rtl"] .settings-wrap {
   }
 }
 
-/* ---------- Fehlerzeile in Nachrichten ---------- */
+/* ---------- Error line in messages ---------- */
 
 .msg-error {
   display: flex;
@@ -1262,7 +1261,7 @@ html[dir="rtl"] .settings-wrap {
   cursor: zoom-in;
 }
 
-/* Vollbild-Ansicht fuer Nachrichten-Bilder */
+/* Full-screen view for message images */
 .lightbox {
   position: fixed;
   inset: 0;
@@ -1285,7 +1284,7 @@ html[dir="rtl"] .settings-wrap {
   border-radius: var(--oc-radius);
 }
 
-/* ---------- Karten (Berechtigungen, Fragen) ---------- */
+/* ---------- Cards (permissions, questions) ---------- */
 
 .cards {
   flex: none;
@@ -1308,7 +1307,7 @@ html[dir="rtl"] .settings-wrap {
   background: var(--vscode-editorWidget-background);
 }
 
-/* Akzentleiste signalisiert die Art der Karte, ohne laut zu sein. */
+/* Accent bar signals the card type without being loud. */
 .card.permission {
   border-inline-start: 3px solid var(--oc-warn);
 }
@@ -1317,8 +1316,8 @@ html[dir="rtl"] .settings-wrap {
   border-inline-start: 3px solid var(--vscode-focusBorder, var(--oc-panel-border));
 }
 
-/* Automatisch freigegeben (Modus Auto/Bypass): gedimmt, ohne
-   Aktionsknöpfe – bleibt sichtbar, bis der Request aufgelöst ist. */
+/* Auto-approved (Auto/Bypass mode): dimmed, no action buttons –
+   stays visible until the request is resolved. */
 .card.permission.card-auto {
   opacity: 0.65;
   border-inline-start-color: var(--oc-ok);
@@ -1410,9 +1409,9 @@ html[dir="rtl"] .settings-wrap {
   align-self: center;
 }
 
-/* Frage-Karte: Tab pro Frage, Fortschrittsbalken, Antwort-Rows */
+/* Question card: tab per question, progress bar, answer rows */
 
-/* Tab-Leiste: jede Frage ein Tab; beantwortet = Häkchen statt Nummer. */
+/* Tab bar: one tab per question; answered = check mark instead of number. */
 .qtabs {
   display: flex;
   flex-wrap: wrap;
@@ -1425,7 +1424,7 @@ html[dir="rtl"] .settings-wrap {
   align-items: center;
   gap: 7px;
   max-width: 200px;
-  /* Enge Kante am Indikator (Nummer/Häkchen), breitere an der Endkante. */
+  /* Narrow edge at the indicator (number/check), wider at the end edge. */
   padding-block: 3px;
   padding-inline-start: 5px;
   padding-inline-end: 10px;
@@ -1483,7 +1482,7 @@ html[dir="rtl"] .settings-wrap {
   min-width: 0;
 }
 
-/* Fortschrittsbalken unter den Tabs (bzw. der Kopfzeile). */
+/* Progress bar below the tabs (or the header). */
 .question-progress {
   height: 3px;
   margin-bottom: 10px;
@@ -1506,14 +1505,14 @@ html[dir="rtl"] .settings-wrap {
   gap: 8px;
 }
 
-/* Die Frage ist der Haupttext des Panels (volle Vordergrundfarbe);
-   die Option-Beschreibungen bleiben gedimmt. */
+/* The question is the panel's main text (full foreground color);
+   option descriptions stay dimmed. */
 .question-text {
   color: var(--vscode-foreground);
   font-weight: 500;
 }
 
-/* Optionen als Vollbreiten-Rows mit Radio-/Checkbox-Glyph. */
+/* Options as full-width rows with radio/checkbox glyph. */
 .question-options {
   display: flex;
   flex-direction: column;
@@ -1558,7 +1557,7 @@ html[dir="rtl"] .settings-wrap {
   border-radius: 50%;
 }
 
-/* Mehrfachauswahl: eckige Checkbox statt Rund. */
+/* Multi-select: square checkbox instead of round. */
 .qopt-glyph.box {
   border-radius: 4px;
 }
@@ -1568,7 +1567,7 @@ html[dir="rtl"] .settings-wrap {
   color: var(--vscode-focusBorder);
 }
 
-/* Single-Select: Füllpunkt im Radio. */
+/* Single-select: filled dot in the radio. */
 .option-row.selected .qopt-glyph:not(.box)::after {
   content: "";
   width: 7px;
@@ -1603,8 +1602,8 @@ html[dir="rtl"] .settings-wrap {
   border-radius: var(--oc-radius-sm);
 }
 
-/* Fußzeile: Fortschrittstext vorne, senden (gesperrt bis alle beantwortet)
-   an der Endkante. */
+/* Footer: progress text at the start, send (disabled until all are
+   answered) at the end edge. */
 .question-actions {
   margin-top: 10px;
   align-items: center;
@@ -1616,7 +1615,7 @@ html[dir="rtl"] .settings-wrap {
   color: var(--vscode-descriptionForeground);
 }
 
-/* ---------- Leerzustand ---------- */
+/* ---------- Empty state ---------- */
 
 .empty-state {
   display: flex;
@@ -1720,7 +1719,7 @@ html[dir="rtl"] .settings-wrap {
   }
 }
 
-/* ---------- "Zum neuesten Nachricht" ---------- */
+/* ---------- "Jump to latest message" ---------- */
 
 .jump-latest {
   position: absolute;
@@ -1753,7 +1752,7 @@ html[dir="rtl"] .settings-wrap {
   outline-offset: 2px;
 }
 
-/* Punkt: neue Inhalte unterhalb, während nach oben gescrollt ist. */
+/* Dot: new content below while scrolled up. */
 .jump-dot {
   position: absolute;
   top: 1px;
@@ -1769,7 +1768,7 @@ html[dir="rtl"] .settings-wrap {
   display: block;
 }
 
-/* ---------- Eingabebereich ---------- */
+/* ---------- Input area ---------- */
 
 .input-area {
   flex: none;
@@ -1793,7 +1792,7 @@ html[dir="rtl"] .settings-wrap {
   flex: 1;
 }
 
-/* Ladezeile über dem Composer, während die Session arbeitet. */
+/* Loading row above the composer while the session is working. */
 .working-row {
   display: flex;
   align-items: center;
@@ -1811,9 +1810,9 @@ html[dir="rtl"] .settings-wrap {
   height: 11px;
 }
 
-/* Ring-Gauge (Composer-Icon-Groesse) fuer das belegte Kontextfenster,
-   in der Composer-Aktionszeile neben der Modus-Auswahl. Details +
-   Kompaktieren-Button erscheinen nur im Hover-Tooltip (.tooltip-pop). */
+/* Ring gauge (composer icon size) for the used context window, in the
+   composer action row next to the mode picker. Details + compact button
+   appear only in the hover tooltip (.tooltip-pop). */
 .context-ring {
   display: inline-flex;
   align-items: center;
@@ -1868,21 +1867,21 @@ html[dir="rtl"] .settings-wrap {
   stroke: var(--oc-err);
 }
 
-/* ---------- Wiederverwendbarer Hover-/Focus-Tooltip ---------- */
+/* ---------- Reusable hover/focus tooltip ---------- */
 
-/* Trigger + Popup-Content in einem Wrapper. Das Popup erscheint
-   via .tip-open (Hover-Intent, wird von JS nach ~250 ms Pause des
-   Zeigers gesetzt) und via :focus-within (Tastatur) – dadurch bleiben
-   klickbare Inhalte (Kompaktieren-Button) erreichbar.
-   .tooltip-down: unter dem Trigger. */
+/* Trigger + popup content in one wrapper. The popup shows via
+   .tip-open (hover intent, set by JS after the pointer rests ~250 ms)
+   and via :focus-within (keyboard) – so clickable content (compact
+   button) stays reachable.
+   .tooltip-down: below the trigger. */
 .tooltip {
   position: relative;
   display: inline-flex;
 }
 
-/* Ausrichtung am inline-start des Triggers (nicht zentriert): bei
-   einem schmalen Trigger am Rand (Ring-Gauge) laenge die Popups
-   sonst zur Haelfte ausserhalb des Webview. */
+/* Aligned to the trigger's inline start (not centered): with a narrow
+   trigger at the edge (ring gauge) half the popup would otherwise lie
+   outside the webview. */
 .tooltip-pop {
   position: absolute;
   bottom: calc(100% + 8px);
@@ -1906,8 +1905,8 @@ html[dir="rtl"] .settings-wrap {
   z-index: 40;
 }
 
-/* Unsichtbare Brücke über den Abstand zwischen Trigger und Popup –
-   ohne sie ginge der Hover beim Hinbewegen zum Button verloren. */
+/* Invisible bridge across the gap between trigger and popup –
+   without it hover would be lost while moving to the button. */
 .tooltip-pop::after {
   content: "";
   position: absolute;
@@ -1961,7 +1960,7 @@ html[dir="rtl"] .settings-wrap {
   text-align: start;
 }
 
-/* Kompaktieren-Button – lebt nur im Kontext-Tooltip. */
+/* Compact button – lives only in the context tooltip. */
 .compact-btn {
   display: inline-flex;
   align-items: center;
@@ -2021,7 +2020,7 @@ html[dir="rtl"] .settings-wrap {
   max-width: 240px;
 }
 
-/* Vorschaubild bei Bild-Anhängen. */
+/* Preview thumbnail for image attachments. */
 .chip-thumb {
   width: 22px;
   height: 22px;
@@ -2042,8 +2041,8 @@ html[dir="rtl"] .settings-wrap {
   background: rgba(127, 127, 127, 0.3);
 }
 
-/* Composer: Texteingabe und Aktionen in einem Feld – das Herzstück
-   des Chat-UIs. Fokussiert heben sich die Konturen hervor. */
+/* Composer: text input and actions in one field – the heart of the
+   chat UI. Outlines stand out when focused. */
 .composer {
   position: relative;
   display: flex;
@@ -2061,11 +2060,11 @@ html[dir="rtl"] .settings-wrap {
   border-color: var(--vscode-focusBorder);
 }
 
-/* Befehlsmenü für "/" – schwebt über dem Composer.
-   Die Seitenleistenfarbe liegt immer massiv darunter, die Widget-Farbe
-   des Thems kommt als Gradient darüber. So bleibt das Menü lesbar,
-   auch wenn das Theme eine fehlende oder halbtransparente
-   widget-background-Farbe liefert. */
+/* Command menu for "/" – floats above the composer.
+   The sidebar color always lies solid underneath, the theme's widget
+   color is layered on top as a gradient. That keeps the menu readable
+   even when the theme provides a missing or semi-transparent
+   widget-background color. */
 .slash-menu {
   position: absolute;
   bottom: calc(100% + 6px);
@@ -2162,7 +2161,7 @@ html[dir="rtl"] .settings-wrap {
 
 .chat-input::placeholder {
   color: var(--vscode-input-placeholderForeground);
-  /* Einzeilig: in schmalen Seitenleisten abschneiden statt umbrechen. */
+  /* Single line: truncate instead of wrapping in narrow sidebars. */
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2223,7 +2222,7 @@ html[dir="rtl"] .settings-wrap {
   border-inline-start-color: var(--vscode-notifications-border, var(--vscode-focusBorder));
 }
 
-/* ---------- Enge Pane (z. B. schmaler Editor-Tab) ---------- */
+/* ---------- Narrow pane (e.g. narrow editor tab) ---------- */
 
 @media (max-width: 420px) {
   .header-title {
@@ -2236,7 +2235,7 @@ html[dir="rtl"] .settings-wrap {
   }
 }
 
-/* ---------- Reduzierte Bewegung ---------- */
+/* ---------- Reduced motion ---------- */
 
 @media (prefers-reduced-motion: reduce) {
   .status.busy .status-dot,
@@ -2268,7 +2267,7 @@ html[dir="rtl"] .settings-wrap {
   background: var(--vscode-widget-border, var(--oc-panel-border));
 }
 
-/* ---------- Verwaltungs-Modal (Skills / MCP) ---------- */
+/* ---------- Management modal (skills / MCP) ---------- */
 
 .cm-overlay {
   position: fixed;
@@ -2624,7 +2623,7 @@ textarea.cm-input {
   color: var(--vscode-descriptionForeground);
 }
 
-/* Schmale Seitenleiste: Aktionen unter den Text umbrechen. */
+/* Narrow sidebar: wrap actions below the text. */
 @media (max-width: 420px) {
   .cm-row {
     flex-wrap: wrap;
@@ -2635,7 +2634,7 @@ textarea.cm-input {
   }
 }
 
-/* ---------- Subagenten & Aufgabenliste ---------- */
+/* ---------- Subagents & task list ---------- */
 
 .subagent-card,
 .subagent-result,
@@ -2785,7 +2784,7 @@ textarea.cm-input {
   opacity: 0.6;
 }
 
-/* ---------- Chat-Liste: Löschen ---------- */
+/* ---------- Chat list: delete ---------- */
 
 .session-confirm-text {
   flex: 1;
@@ -2804,7 +2803,7 @@ textarea.cm-input {
   color: var(--oc-err);
 }
 
-/* ---------- Zurückspulen ---------- */
+/* ---------- Rewind ---------- */
 
 .msg.reverted {
   opacity: 0.45;
@@ -2875,7 +2874,7 @@ textarea.cm-input {
   color: var(--oc-err);
 }
 
-/* Lange Tool-Zusammenfassungen höchstens zweizeilig (voller Text im Detail). */
+/* Long tool summaries at most two lines (full text in the details). */
 .tool-sum-text.clamped {
   flex: 1;
   min-width: 0;
@@ -2886,7 +2885,7 @@ textarea.cm-input {
   word-break: break-word;
 }
 
-/* ---------- Änderungs-Panel (Dateien, die der Chat geändert hat) ---------- */
+/* ---------- Changes panel (files the chat has changed) ---------- */
 
 .changes-panel {
   flex: none;
@@ -2999,7 +2998,7 @@ textarea.cm-input {
   text-overflow: ellipsis;
 }
 
-/* Menüpunkt „Aufgabenliste“: ausgeschaltet = Häkchen blass */
+/* Menu item "Task list": off = faded check mark */
 .settings-item.off > svg {
   opacity: 0.25;
 }
@@ -3008,7 +3007,7 @@ textarea.cm-input {
   display: none;
 }
 
-/* ---------- Diff einer Tool-Änderung (edit/patch) ---------- */
+/* ---------- Diff of a tool change (edit/patch) ---------- */
 
 .tool-summary .revert-add,
 .tool-summary .revert-del {
@@ -3078,7 +3077,7 @@ textarea.cm-input {
   background: color-mix(in srgb, var(--vscode-foreground) 4%, transparent);
 }
 
-/* Lange Chats: frühere Nachrichten blockweise nachladen */
+/* Long chats: load earlier messages in blocks */
 .earlier-btn {
   align-self: center;
   margin: 2px 0 10px;
@@ -3097,7 +3096,7 @@ textarea.cm-input {
   border-color: var(--vscode-focusBorder);
 }
 
-/* ---------- Suche im Chat (Strg+F) ---------- */
+/* ---------- Search in chat (Ctrl+F) ---------- */
 
 .search-bar {
   flex: none;
@@ -3159,7 +3158,7 @@ mark.search-hit.current {
   outline: 1px solid var(--vscode-inputOption-activeBorder, transparent);
 }
 
-/* ---------- Senden/Stoppen in einem Button + Zustellart-Menü ---------- */
+/* ---------- Send/stop in one button + delivery mode menu ---------- */
 
 .send-btn.stop-mode {
   color: var(--vscode-button-secondaryForeground, var(--vscode-foreground));
@@ -3197,7 +3196,7 @@ mark.search-hit.current {
   cursor: default;
 }
 
-/* ---------- Hintergrund-Aufgaben: Kopfzeilen-Punkt, schwebende Leiste, Modal ---------- */
+/* ---------- Background tasks: header dot, floating bar, modal ---------- */
 
 .jobs-dot {
   display: inline-block;
@@ -3256,7 +3255,7 @@ mark.search-hit.current {
   border-color: var(--vscode-focusBorder);
 }
 
-/* Popover an der ganzen Leiste ausrichten (nicht am Chip) – sonst ragt es rechts hinaus. */
+/* Align the popover to the whole bar (not the chip) – otherwise it sticks out on the right. */
 .float-todo {
   position: static;
 }
@@ -3276,7 +3275,7 @@ mark.search-hit.current {
   box-shadow: var(--oc-shadow);
 }
 
-/* Nur per Klick (kein Hover – das flackerte beim Streaming). */
+/* Click only (no hover – that flickered during streaming). */
 .float-todo.open .float-todo-pop {
   display: block;
 }
@@ -3409,7 +3408,7 @@ mark.search-hit.current {
   text-decoration: underline;
 }
 
-/* Zugeklappt: Pfeil zeigt zur Seite (RTL gespiegelt). */
+/* Collapsed: arrow points sideways (mirrored in RTL). */
 .jobs-section svg,
 .jobs-sub-toggle svg {
   transition: transform 0.12s ease;
@@ -3425,7 +3424,7 @@ mark.search-hit.current {
   transform: rotate(90deg);
 }
 
-/* „arbeitet…“ als erstes Element der Leiste; alles in einer Zeile. */
+/* "working…" as the first element of the bar; everything on one line. */
 .float-working {
   display: inline-flex;
   align-items: center;
@@ -3435,8 +3434,8 @@ mark.search-hit.current {
   color: var(--vscode-descriptionForeground);
 }
 
-/* Chips sind kurz und behalten ihre Breite; bei Platzmangel schrumpft nur
-   „arbeitet…“ (bis auf den Spinner). */
+/* Chips are short and keep their width; when space is tight only
+   "working…" shrinks (down to the spinner). */
 .float-chip {
   flex-shrink: 0;
 }
@@ -3469,12 +3468,12 @@ mark.search-hit.current {
   flex-shrink: 0;
 }
 
-/* Aufgaben-Chip ist kurz – nie stauchen (die Zahl muss sichtbar bleiben). */
+/* Task chip is short – never squeeze it (the number must stay visible). */
 .todo-chip {
   flex-shrink: 0;
 }
 
-/* Anfrage eines Hintergrund-Agenten (weitergeleitet in den Haupt-Chat) */
+/* Request from a background agent (forwarded to the main chat) */
 .card-subagent {
   margin: -2px 0 6px;
   font-size: 11.5px;
@@ -3493,13 +3492,13 @@ mark.search-hit.current {
   font-weight: 600;
 }
 
-/* Unterbrochene Hintergrund-Agenten: braucht eine Entscheidung */
+/* Interrupted background agents: need a decision */
 .stopped-chip {
   flex-shrink: 0;
   color: var(--vscode-descriptionForeground);
 }
 
-/* Sehr schmale Seitenleiste: Chips nur mit Symbol + Zahl (Text im Tooltip). */
+/* Very narrow sidebar: chips with icon + number only (text in the tooltip). */
 .input-area {
   container-type: inline-size;
 }

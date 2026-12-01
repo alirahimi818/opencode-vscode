@@ -10,7 +10,7 @@ import { messagesToViews } from "../../src/chat/history";
 const userMsg = (over: Partial<SessionMessageUser> = {}): SessionMessage => ({
   id: "u1",
   time: { created: 100 },
-  text: "Hallo",
+  text: "Hello",
   type: "user",
   ...over
 });
@@ -26,7 +26,7 @@ const assistantMsg = (over: Partial<SessionMessageAssistant> = {}): SessionMessa
 });
 
 describe("messagesToViews", () => {
-  it("mappt User-Nachricht mit Datei- und Auswahl-Anhaengte", () => {
+  it("maps a user message with file and selection attachments", () => {
     const views = messagesToViews("s", [
       userMsg({
         files: [
@@ -34,7 +34,7 @@ describe("messagesToViews", () => {
           {
             uri: "file:///w/b.ts",
             mime: "text/typescript",
-            source: { start: 1, end: 9, text: "auswahl" }
+            source: { start: 1, end: 9, text: "selection" }
           }
         ]
       })
@@ -45,7 +45,7 @@ describe("messagesToViews", () => {
         sessionID: "s",
         role: "user",
         timestamp: 100,
-        text: "Hallo",
+        text: "Hello",
         attachments: [
           { id: "file:file:///w/a.ts", kind: "file", label: "a.ts", uri: "file:///w/a.ts" },
           {
@@ -55,19 +55,19 @@ describe("messagesToViews", () => {
             uri: "file:///w/b.ts",
             start: 1,
             end: 9,
-            text: "auswahl"
+            text: "selection"
           }
         ]
       }
     ]);
   });
 
-  it("mappt Assistant-Text und Reasoning", () => {
+  it("maps assistant text and reasoning", () => {
     const views = messagesToViews("s", [
       assistantMsg({
         content: [
-          { type: "reasoning", id: "r1", text: "Nachdenken" },
-          { type: "text", id: "t1", text: "Antwort" },
+          { type: "reasoning", id: "r1", text: "Thinking" },
+          { type: "text", id: "t1", text: "Answer" },
           { type: "unknown-art" as never, id: "x", text: "?" as never }
         ],
         finish: "stop",
@@ -83,13 +83,13 @@ describe("messagesToViews", () => {
     expect(v?.cost).toBe(0.5);
     expect(v?.tokens).toEqual({ input: 10, output: 20, reasoning: 3 });
     expect(v?.parts).toEqual([
-      { id: "r1", kind: "reasoning", text: "Nachdenken" },
-      { id: "t1", kind: "text", text: "Antwort" },
+      { id: "r1", kind: "reasoning", text: "Thinking" },
+      { id: "t1", kind: "text", text: "Answer" },
       { id: "unknown", kind: "text", text: "" }
     ]);
   });
 
-  it("mappt Tool-Status pending (Input als String) und running", () => {
+  it("maps tool status pending (input as string) and running", () => {
     const views = messagesToViews("s", [
       assistantMsg({
         content: [
@@ -97,7 +97,7 @@ describe("messagesToViews", () => {
             type: "tool",
             id: "t1",
             name: "read",
-            state: { status: "pending", input: "roher input" },
+            state: { status: "pending", input: "raw input" },
             time: { created: 1 }
           },
           {
@@ -121,7 +121,7 @@ describe("messagesToViews", () => {
       kind: "tool",
       toolName: "read",
       toolStatus: "running",
-      toolDetail: "roher input"
+      toolDetail: "raw input"
     });
     expect(parts[1]).toMatchObject({
       id: "t2",
@@ -132,7 +132,7 @@ describe("messagesToViews", () => {
     });
   });
 
-  it("mappt Tool-Status completed und error", () => {
+  it("maps tool status completed and error", () => {
     const views = messagesToViews("s", [
       assistantMsg({
         content: [
@@ -143,7 +143,7 @@ describe("messagesToViews", () => {
             state: {
               status: "completed",
               input: {},
-              content: [{ type: "text", text: "42 Zeilen geschrieben" }],
+              content: [{ type: "text", text: "42 lines written" }],
               outputPaths: ["/w/x.ts"],
               structured: {}
             },
@@ -156,9 +156,9 @@ describe("messagesToViews", () => {
             state: {
               status: "error",
               input: {},
-              content: [{ type: "text", text: "Teiloutput" }],
+              content: [{ type: "text", text: "partial output" }],
               structured: {},
-              error: { type: "unknown", message: "Zufall" }
+              error: { type: "unknown", message: "Random" }
             },
             time: { created: 1 }
           }
@@ -169,18 +169,18 @@ describe("messagesToViews", () => {
     expect(parts[0]).toMatchObject({
       id: "t1",
       toolStatus: "success",
-      toolSummary: "42 Zeilen geschrieben",
+      toolSummary: "42 lines written",
       toolDetail: "/w/x.ts"
     });
     expect(parts[1]).toMatchObject({
       id: "t2",
       toolStatus: "failed",
-      toolError: "Zufall",
-      toolSummary: "Teiloutput"
+      toolError: "Random",
+      toolSummary: "partial output"
     });
   });
 
-  it("mappt System- und Synthetic-Nachrichten als system-Rolle", () => {
+  it("maps system and synthetic messages to the system role", () => {
     const views = messagesToViews("s", [
       { id: "sys", time: { created: 5 }, type: "system", text: "Sys" },
       { id: "syn", time: { created: 6 }, sessionID: "s", text: "Syn", type: "synthetic" }
@@ -191,7 +191,7 @@ describe("messagesToViews", () => {
     ]);
   });
 
-  it("mappt Shell-Nachrichten und kuerzt sehr langen Output", () => {
+  it("maps shell messages and truncates very long output", () => {
     const shell: SessionMessageShell = {
       id: "sh",
       time: { created: 7 },
@@ -207,7 +207,7 @@ describe("messagesToViews", () => {
     expect(part?.output?.length).toBe(10000);
   });
 
-  it("sprueft agent-switched, model-switched und compaction ueber", () => {
+  it("skips agent-switched, model-switched and compaction", () => {
     const views = messagesToViews("s", [
       { id: "as", time: { created: 1 }, type: "agent-switched", agent: "plan" },
       {
@@ -228,10 +228,10 @@ describe("messagesToViews", () => {
     expect(views).toEqual([]);
   });
 
-  it("mappt Assistant-Fehler mit retryable=false", () => {
+  it("maps assistant errors with retryable=false", () => {
     const views = messagesToViews("s", [
-      assistantMsg({ error: { type: "unknown", message: "Kaputt" } })
+      assistantMsg({ error: { type: "unknown", message: "Broken" } })
     ]);
-    expect(views[0]?.error).toEqual({ message: "Kaputt", retryable: false });
+    expect(views[0]?.error).toEqual({ message: "Broken", retryable: false });
   });
 });

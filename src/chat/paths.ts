@@ -1,25 +1,25 @@
 /**
- * Pfad-Hilfen für Windows-Kompatibilität (vscode-frei, rein).
+ * Path helpers for Windows compatibility (vscode-free, pure).
  *
- * VS Code liefert `uri.fsPath` unter Windows mit kleinem Laufwerksbuchstaben
- * (`c:\…`), OpenCode (TUI, `process.cwd()`) mit großem (`C:\…`). Der
- * Projektfilter der Chat-Liste (`GET /api/session?directory=`) vergleicht
- * exakt – ohne Angleichung fehlten dort die Sitzungen anderer Clients.
+ * On Windows VS Code returns `uri.fsPath` with a lowercase drive letter
+ * (`c:\…`), OpenCode (TUI, `process.cwd()`) with an uppercase one (`C:\…`).
+ * The chat list's project filter (`GET /api/session?directory=`) compares
+ * exactly – without normalizing, other clients' sessions would be missing.
  */
 
-/** Laufwerksbuchstaben groß schreiben (`c:\x` → `C:\x`); sonst unverändert. */
+/** Uppercases the drive letter (`c:\x` → `C:\x`); otherwise unchanged. */
 export function normalizeWorkspacePath(p: string): string {
   return /^[a-z]:[\\/]/.test(p) ? p.charAt(0).toUpperCase() + p.slice(1) : p;
 }
 
 function comparable(p: string): string {
   let s = p.replace(/\\/g, "/").replace(/\/+$/, "");
-  // Windows-Pfade sind nicht case-sensitiv.
+  // Windows paths are case-insensitive.
   if (/^[a-zA-Z]:\//.test(s)) s = s.toLowerCase();
   return s;
 }
 
-/** Liegt `child` in `dir` (oder ist es)? Trenner- und unter Windows case-unabhängig. */
+/** Is `child` inside (or equal to) `dir`? Separator-agnostic, case-insensitive on Windows. */
 export function isPathInside(child: string, dir: string): boolean {
   const c = comparable(child);
   const d = comparable(dir);

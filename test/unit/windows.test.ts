@@ -12,7 +12,7 @@ const fsWith =
     files.includes(p);
 
 describe("resolveServerCommand", () => {
-  it("Linux/WSL: unverändert, ohne Shell", () => {
+  it("Linux/WSL: unchanged, no shell", () => {
     expect(resolveServerCommand("opencode", ARGS, "linux", {}, () => false)).toEqual({
       file: "opencode",
       args: ARGS,
@@ -20,14 +20,14 @@ describe("resolveServerCommand", () => {
     });
   });
 
-  it("Windows: .exe im PATH direkt starten", () => {
+  it("Windows: start .exe on PATH directly", () => {
     const env = { PATH: "C:\\Tools;C:\\bin", PATHEXT: ".COM;.EXE;.BAT;.CMD" };
     expect(
       resolveServerCommand("opencode", ARGS, "win32", env, fsWith("C:\\bin\\opencode.exe"))
     ).toEqual({ file: "C:\\bin\\opencode.exe", args: ARGS, shell: false });
   });
 
-  it("Windows: npm-Shim opencode.cmd über die Shell, Pfad mit Leerzeichen gequotet", () => {
+  it("Windows: npm shim opencode.cmd via the shell, path with spaces quoted", () => {
     const env = { Path: "C:\\Users\\A B\\AppData\\Roaming\\npm" };
     const r = resolveServerCommand(
       "opencode",
@@ -43,7 +43,7 @@ describe("resolveServerCommand", () => {
     });
   });
 
-  it("vorhandener Pfad mit Leerzeichen bleibt ganz; sonst Befehl + Argumente", () => {
+  it("existing path with spaces stays whole; otherwise command + arguments", () => {
     const exe = "C:\\Program Files\\OpenCode\\opencode.exe";
     expect(resolveServerCommand(exe, ARGS, "win32", {}, fsWith(exe))).toEqual({
       file: exe,
@@ -65,7 +65,7 @@ describe("resolveServerCommand", () => {
     });
   });
 
-  it("splitCommandLine gruppiert Anführungszeichen", () => {
+  it("splitCommandLine groups quotes", () => {
     expect(splitCommandLine("\"C:\\a b\\x.exe\" -e 'y z' w")).toEqual([
       "C:\\a b\\x.exe",
       "-e",
@@ -75,8 +75,8 @@ describe("resolveServerCommand", () => {
   });
 });
 
-describe("ServerProcess unter Windows", () => {
-  it("startet .cmd über die Shell und beendet den ganzen Prozessbaum (taskkill)", () => {
+describe("ServerProcess on Windows", () => {
+  it("starts .cmd via the shell and kills the whole process tree (taskkill)", () => {
     const child = Object.assign(new EventEmitter(), {
       pid: 4242,
       stdout: new EventEmitter(),
@@ -106,13 +106,13 @@ describe("ServerProcess unter Windows", () => {
   });
 });
 
-describe("Pfade (Windows)", () => {
-  it("Laufwerksbuchstabe groß wie bei OpenCode", () => {
+describe("Paths (Windows)", () => {
+  it("drive letter uppercase like OpenCode", () => {
     expect(normalizeWorkspacePath("c:\\work\\proj")).toBe("C:\\work\\proj");
     expect(normalizeWorkspacePath("/home/u/proj")).toBe("/home/u/proj");
   });
 
-  it("isPathInside: Trenner und Groß/Klein unter Windows egal, kein Präfix-Fehlgriff", () => {
+  it("isPathInside: separators and case ignored on Windows, no prefix mismatch", () => {
     expect(isPathInside("C:\\Work\\Proj\\.opencode\\skills\\a\\SKILL.md", "c:\\work\\proj")).toBe(
       true
     );
@@ -121,7 +121,7 @@ describe("Pfade (Windows)", () => {
     expect(isPathInside("/W/proj/x", "/w/proj")).toBe(false);
   });
 
-  it("Skill-Herkunft mit Windows-Pfaden", () => {
+  it("skill origin with Windows paths", () => {
     const items = toSkillItems(
       [{ id: "a", name: "a", path: "C:\\Work\\Proj\\.opencode\\skills\\a\\SKILL.md" }],
       "C:\\Work\\Proj"

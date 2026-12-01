@@ -1,8 +1,8 @@
 /**
- * Extension-Aktivierung: verdrahtet ConfigService, LocalTitleStore und die
- * ChatController an VS Code – Statusleiste, Befehle, Sidebar-Webview und
- * Editor-Panel. Sämtliche Chat-Logik lebt in der vscode-freien ChatController;
- * hier nur Adapter (Clipboard, Editoren, Dialoge, Workspace).
+ * Extension activation: wires ConfigService, LocalTitleStore and the
+ * ChatController into VS Code – status bar, commands, sidebar webview and
+ * editor panel. All chat logic lives in the vscode-free ChatController;
+ * here only adapters (clipboard, editors, dialogs, workspace).
  */
 import * as vscode from "vscode";
 import { randomBytes } from "node:crypto";
@@ -40,22 +40,21 @@ import type { AttachmentRef, ConnectionStatus, FilePayload } from "./protocol";
 export function activate(context: vscode.ExtensionContext): void {
   const config = new ConfigService(context);
   const titles = new LocalTitleStore(context.workspaceState);
-  // UI-Sprache folgt der VS-Code-Anzeigesprache (Basis-Sprache); Default Englisch.
+  // UI language follows the VS Code display language (base language); default English.
   const locale: Locale = resolveLocale(vscode.env.language);
 
-  // Editor-Tabs pro Session: Webview -> Panel sowie Titel-Cache für die
-  // Tab-Überschriften (aus onSessionsChanged gepflegt). Die Tabs sind
-  // Custom Editors (siehe ChatEditorProvider) – im Gegensatz zu
-  // WebviewPanels sind sie Teil des Editor-Group-State und überleben
-  // daher einen Window-Reload.
+  // Editor tabs per session: webview -> panel plus a title cache for the
+  // tab headings (maintained from onSessionsChanged). The tabs are custom
+  // editors (see ChatEditorProvider) – unlike WebviewPanels they are part
+  // of the editor group state and therefore survive a window reload.
   const editorPanels = new Map<vscode.Webview, vscode.WebviewPanel>();
   const sessionTitles = new Map<string, string>();
 
   /**
-   * Öffnet (oder fokussiert) den Editor-Tab für eine Session. `initial`:
-   * undefined = globale aktive Session, null = leerer Chat, string = genau
-   * diese Session. Gleiche Session = gleiche URI → ein bereits offener Tab
-   * wird fokussiert statt doppelt angelegt.
+   * Opens (or focuses) the editor tab for a session. `initial`:
+   * undefined = globally active session, null = empty chat, string =
+   * exactly this session. Same session = same URI → an already open tab
+   * is focused instead of being created twice.
    */
   function openChatInEditor(initial?: string | null): void {
     const sessionID = initial === undefined ? controller.getActiveSessionID() : initial;
@@ -67,9 +66,9 @@ export function activate(context: vscode.ExtensionContext): void {
   }
 
   /**
-   * Öffnet einen neuen, LEEREN Chat-Tab (+-Button): Jeder Klick erhält eine
-   * eigene URI (Nonce), damit VS Code nicht den bereits offenen leeren Tab
-   * fokussiert – gleiche URI bedeutet gleicher Tab.
+   * Opens a new, EMPTY chat tab (+ button): every click gets its own URI
+   * (nonce) so VS Code does not focus the already open empty tab – same
+   * URI means same tab.
    */
   function openNewChatTab(): void {
     void vscode.commands.executeCommand(
@@ -79,8 +78,8 @@ export function activate(context: vscode.ExtensionContext): void {
     );
   }
 
-  // Die Closures greifen auf später definierte Helfer zurück – sie werden
-  // erst bei Benutzeraufruf ausgeführt, wenn alles initialisiert ist.
+  // The closures reach back to helpers defined later – they only run on
+  // user invocation, by which point everything is initialized.
   const actions = createActions(
     (initial) => openChatInEditor(initial),
     () => openNewChatTab(),
@@ -95,16 +94,16 @@ export function activate(context: vscode.ExtensionContext): void {
     },
     (a) => setup.runAction(a),
     (enabled) => setTodoCommand(enabled),
-    // Suchleiste offen → Esc schließt die Suche statt die Antwort zu stoppen.
+    // Search bar open → Esc closes the search instead of stopping the answer.
     (open) => void vscode.commands.executeCommand("setContext", "opencodeChat.searchOpen", open)
   );
 
-  /** Abhängigkeiten des Verwaltungs-Modals (Skills / MCP, src/catalogUi.ts). */
+  /** Dependencies of the management modal (skills / MCP, src/catalogUi.ts). */
   function catalogDeps(): CatalogDeps {
     return {
       controller,
       locale,
-      // Gefundene CLI (auch außerhalb des PATH), sonst die Einstellung.
+      // Found CLI (also outside PATH), otherwise the setting.
       serverCommand: async () => {
         const cli = await setup.cliCommand();
         return cli && !/\s/.test(cli) ? cli : (await config.get()).serverCommand;
@@ -112,12 +111,12 @@ export function activate(context: vscode.ExtensionContext): void {
     };
   }
 
-  /** Befehlspalette: Seitenleiste zeigen und dort das Modal öffnen. */
+  /** Command palette: show the sidebar and open the modal there. */
   function showCatalog(what: CatalogTab): void {
     void vscode.commands.executeCommand("workbench.view.extension.opencodeChat");
     controller.showCatalog(what);
   }
-  // Privates tmp-Verzeichnis der Anhänge beim Deaktivieren entfernen.
+  // Remove the private tmp directory of the attachments on deactivation.
   context.subscriptions.push({ dispose: () => removeAttachmentDir() });
 
   context.subscriptions.push(
@@ -134,9 +133,9 @@ export function activate(context: vscode.ExtensionContext): void {
   const server = new ServerProcess();
   context.subscriptions.push({ dispose: () => server.dispose() });
 
-  // VS Code patcht globalThis.fetch im Extension-Host (proxy-agent). Wir
-  // protokollieren, ob das Patch aktiv ist – bei Verbindungsproblemen ist das
-  // oft der relevante Umgebungsunterschied gegenüber einem normalen Node.
+  // VS Code patches globalThis.fetch in the extension host (proxy-agent).
+  // We log whether the patch is active – for connection problems that is
+  // often the relevant environment difference compared to a plain Node.
   const patchedFetch = (globalThis as { __vscodeOriginalFetch?: unknown }).__vscodeOriginalFetch;
   diag.log(
     `Aktivierung: node=${process.version}, Extension=${context.extension?.packageJSON?.version ?? "?"}, ` +
@@ -144,9 +143,10 @@ export function activate(context: vscode.ExtensionContext): void {
   );
 
   /**
-   * Selbstprobe: rohes fetch mit Auth-Header gegen den Session-Endpunkt,
-   * unabhängig vom SDK. Zeigt, ob der Extension-Host HTTP-Traffic zum Ziel
-   * zustande bringt und wie der Server antwortet (Status/Latenz/Fehler+cause).
+   * Self-probe: raw fetch with auth header against the session endpoint,
+   * independent of the SDK. Shows whether the extension host can get HTTP
+   * traffic to the target at all and how the server responds
+   * (status/latency/error+cause).
    */
   const runFetchProbe = async (reason: string): Promise<void> => {
     let cfg;
@@ -186,8 +186,8 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   };
 
-  // Auto-Start-Zustand: pro "Episode" (Übergang in unreachable) maximal ein
-  // automatischer Start-Versuch; nach manuellem Stop kein sofortiger Neustart.
+  // Auto-start state: at most one automatic start attempt per "episode"
+  // (transition to unreachable); no immediate restart after a manual stop.
   let lastStatus: ConnectionStatus | undefined;
   let lastDetail: string | undefined;
   let lastBusy = false;
@@ -206,8 +206,8 @@ export function activate(context: vscode.ExtensionContext): void {
     );
   };
 
-  // Ersteinrichtung / Hintergrund-Dienst (src/setup.ts). Die Closures greifen
-  // erst nach der Initialisierung des Controllers auf ihn zu.
+  // Initial setup / background service (src/setup.ts). The closures only
+  // reach the controller after it has been initialized.
   const setup = new SetupFlow({
     locale,
     log: (line) => serverLog.appendLine(line),
@@ -223,9 +223,9 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(setup);
 
   /**
-   * Dienst-Modus: keine explizite Server-Adresse und kein Befehl für eine
-   * andere Umgebung (`wsl.exe -e …`) → der offizielle Hintergrund-Dienst
-   * (`opencode service`) statt eines eigenen Server-Prozesses pro Fenster.
+   * Service mode: no explicit server address and no command for another
+   * environment (`wsl.exe -e …`) → the official background service
+   * (`opencode service`) instead of a private server process per window.
    */
   const serviceMode = (cfg: ServerConfig): boolean =>
     explicitServerUrl() === null && !isCommandLine(cfg.serverCommand, existsSync);
@@ -238,7 +238,7 @@ export function activate(context: vscode.ExtensionContext): void {
     locale,
     getWorkspace: () => {
       const folder = vscode.workspace.workspaceFolders?.[0];
-      // Laufwerksbuchstabe groß wie bei OpenCode selbst (Windows, s. paths.ts).
+      // Drive letter upper-case, as in OpenCode itself (Windows, see paths.ts).
       return folder ? { name: folder.name, path: normalizeWorkspacePath(folder.uri.fsPath) } : null;
     },
     onStatus: (status, detail, busy) => {
@@ -249,7 +249,7 @@ export function activate(context: vscode.ExtensionContext): void {
       if (status === "connected") {
         autoStartTried = false;
         if (previous !== "connected") void refreshTodoSetting();
-        // Verbunden: Einrichtungs-Hinweise (außer "kein Modell") sind erledigt.
+        // Connected: setup hints (except "no models") are done.
         const issue = controller.getSetupIssue();
         if (issue && issue.kind !== "no-models") controller.setSetupIssue(null);
       } else if (status === "unreachable" && previous !== "unreachable") {
@@ -257,9 +257,9 @@ export function activate(context: vscode.ExtensionContext): void {
         void runFetchProbe("unreachable");
         if (!autoStartTried) void tryAutoStart(false);
       } else if (status === "auth-error" && previous !== "auth-error" && !autoStartTried) {
-        // Dienst-Modus: Ein fremder/verwaister Server auf dem Default-Port
-        // (falsches Passwort) wird nicht repariert, sondern umgangen – der
-        // Hintergrund-Dienst übernimmt.
+        // Service mode: a foreign/stray server on the default port
+        // (wrong password) is not repaired but worked around – the
+        // background service takes over.
         void tryAutoStart(true);
       }
       refreshStatusBar();
@@ -285,7 +285,7 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push({ dispose: () => controller.dispose() });
   context.subscriptions.push(config);
   config.startWatching();
-  // Warnung bei Klartext-Passwort an entfernte Hosts – je URL einmal pro Fenster.
+  // Warning for a cleartext password to a remote host – once per URL per window.
   const warnedInsecureUrls = new Set<string>();
   const warnIfInsecure = (baseUrl: string, password: string | undefined): void => {
     if (!password || warnedInsecureUrls.has(baseUrl) || !isInsecureRemoteUrl(baseUrl)) return;
@@ -299,15 +299,14 @@ export function activate(context: vscode.ExtensionContext): void {
         const cfg = await config.get();
         warnIfInsecure(cfg.baseUrl, cfg.password);
         const target = parseServerTarget(cfg.baseUrl);
-        // Läuft ein von der Extension gestarteter Server mit einem anderen
-        // Passwort als dem aktuellen? OpenCode lässt sich nicht zur
-        // Laufzeit umauthentifizieren – der Server wird neu gestartet.
-        // Nur, wenn das konfigurierte Ziel genau dieser (verwaltete) Server
-        // ist – ein anderes Ziel (z. B. ein erkannter externer Service)
-        // wird nicht durch Neustart "repariert". managedPassword darf hier
-        // auch undefined sein (z. B. wenn das generierte Passwort der
-        // Server-Zeile nicht lesbar war): undefiniert ≠ neues Passwort ist
-        // ebenfalls ein Wechsel.
+        // Is an extension-started server running with a different password
+        // than the current one? OpenCode cannot re-authenticate at runtime
+        // – the server is restarted. Only if the configured target is
+        // exactly this (managed) server – another target (e.g. a detected
+        // external service) is not "repaired" by a restart.
+        // `managedPassword` may also be undefined here (e.g. if the
+        // generated password of the server line was not readable):
+        // undefined ≠ new password is a change as well.
         if (
           server.isRunning() &&
           target !== null &&
@@ -320,8 +319,8 @@ export function activate(context: vscode.ExtensionContext): void {
           pendingRestart = cfg.password ?? null;
           server.stop();
           if (!server.isRunning()) {
-            // Prozess war bereits beendet: sofort neu starten. Läuft nach dem
-            // Stop bereits ein Prozess, hat onExit den Neustart übernommen.
+            // Process already exited: restart immediately. If a process is
+            // already running after the stop, onExit took over the restart.
             const restartPassword = pendingRestart;
             pendingRestart = undefined;
             launchServer(cfg, target, restartPassword ?? undefined, "restart");
@@ -333,22 +332,23 @@ export function activate(context: vscode.ExtensionContext): void {
     })
   );
 
-  // Passwort, das der laufende Erweiterungs-Server tatsächlich nutzt
-  // (entweder das gespeicherte oder vom Server generierte und übernommene).
+  // Password the running extension server actually uses (either the
+  // stored one or a server-generated one that was adopted).
   let managedPassword: string | undefined;
-  // Port des verwalteten Servers (nur gesetzt, solange er läuft); für die
-  // Passwort-Neustart-Prüfung im Config-Change-Handler.
+  // Port of the managed server (only set while it runs); for the
+  // password restart check in the config-change handler.
   let managedPort: number | undefined;
-  // Neustart nach Passwortwechsel, solange der alte Prozess noch läuft:
-  // null = ohne Passwort (Server generiert ein neues), undefined = nichts anstehend.
+  // Restart after a password change while the old process still runs:
+  // null = without password (server generates a new one),
+  // undefined = nothing pending.
   let pendingRestart: string | null | undefined;
 
   /**
-   * Startet den Serverprozess. `reason`: "auto" = Auto-Start (nur
-   * localhost, Einstellung aktiv), "manual" = vom Benutzer ausgelöst,
-   * "restart" = Neustart nach Passwortwechsel. Ohne Passwort generiert der
-   * Server eines; es wird aus der Server-Ausgabe gelesen und im
-   * SecretStorage übernommen – eine manuelle Eingabe ist nicht nötig.
+   * Starts the server process. `reason`: "auto" = auto-start (localhost
+   * only, setting enabled), "manual" = triggered by the user, "restart" =
+   * restart after a password change. Without a password the server
+   * generates one; it is read from the server output and stored in the
+   * SecretStorage – no manual entry is needed.
    */
   const launchServer = (
     cfg: Awaited<ReturnType<ConfigService["get"]>>,
@@ -373,8 +373,8 @@ export function activate(context: vscode.ExtensionContext): void {
           const generated = parseGeneratedPassword(line);
           if (generated !== undefined) {
             capturedGenerated = true;
-            // Vor setPassword setzen: der onDidChange-Vergleich sieht
-            // Gleichheit und löst keinen zweiten Neustart aus.
+            // Set before setPassword: the onDidChange comparison sees
+            // equality and does not trigger a second restart.
             managedPassword = generated;
             serverLog.appendLine(
               "[Passwort] Vom Server generiertes Passwort übernommen und gespeichert."
@@ -433,10 +433,9 @@ export function activate(context: vscode.ExtensionContext): void {
           : t(locale, "serverStartedManual", { port: target.port })
       );
       void controller.reconnect();
-      // Der Server braucht einen Moment für den Hochlauf; bis die Verbindung
-      // steht (oder der Server stoppt), regelmäßig erneut versuchen – ein
-      // langsamer Kaltstart darf den Status nicht auf "unreachable" stehen
-      // lassen.
+      // The server needs a moment to boot; until the connection is up
+      // (or the server stops), retry regularly – a slow cold start must
+      // not leave the status as "unreachable".
       const retry = setInterval(() => {
         if (!server.isRunning() || controller.getStatus() === "connected") {
           clearInterval(retry);
@@ -454,8 +453,9 @@ export function activate(context: vscode.ExtensionContext): void {
     try {
       const cfg = await config.get();
       if (!cfg.autoStartServer) return;
-      // Erkannter externer Service (z. B. OpenCode-Desktop-App): dessen Port
-      // ist zufällig und gehört der App – keinen zweiten Server starten.
+      // Detected external service (e.g. the OpenCode desktop app): its
+      // port is random and belongs to the app – do not start a second
+      // server.
       if (cfg.discoveredService) return;
       if (serviceMode(cfg)) {
         autoStartTried = true;
@@ -467,14 +467,14 @@ export function activate(context: vscode.ExtensionContext): void {
       if (!target || !LOCAL_HOSTS.has(target.host)) return;
       launchServer(cfg, target, cfg.password, "auto");
     } catch {
-      // Auto-Start darf die Chat-Logik nie stören.
+      // Auto-start must never disturb the chat logic.
     }
   };
 
   /**
-   * Manuelles Starten. Ohne gespeichertes Passwort generiert der Server
-   * eines; die Extension liest es aus der Server-Ausgabe aus und speichert
-   * es im SecretStorage – eine Passworteingabe ist nicht nötig.
+   * Manual start. Without a stored password the server generates one;
+   * the extension reads it from the server output and stores it in the
+   * SecretStorage – no password entry is needed.
    */
   const startServerCommand = async (): Promise<void> => {
     const cfg = await config.get();
@@ -492,7 +492,7 @@ export function activate(context: vscode.ExtensionContext): void {
       void controller.reconnect();
       return;
     }
-    // Läuft bereits außerhalb der Erweiterung? Dann nicht doppelt starten.
+    // Already running outside the extension? Then do not start a second one.
     const probe = await fetch(cfg.baseUrl, {
       method: "GET",
       signal: AbortSignal.timeout(1500)
@@ -506,16 +506,16 @@ export function activate(context: vscode.ExtensionContext): void {
   };
 
   /**
-   * Manueller Server-Neustart: der verwaltete Prozess wird beendet und per
-   * onExit-Callback sofort wieder gestartet – damit lädt er die aktuelle
-   * opencode-Konfiguration (z. B. nach einem API-Key-Wechsel in
-   * ~/.config/opencode/opencode.json). Ein von außen gestarteter Server auf
-   * dem Port wird nicht angefasst.
+   * Manual server restart: the managed process is terminated and started
+   * again immediately via the onExit callback – this way it picks up the
+   * current opencode configuration (e.g. after an API key change in
+   * ~/.config/opencode/opencode.json). A server started from outside on
+   * the port is left untouched.
    */
   const restartServerCommand = async (): Promise<void> => {
     const cfg = await config.get();
     if (serviceMode(cfg) && !server.isRunning()) {
-      // Hintergrund-Dienst: `opencode service restart` (lädt die Konfiguration neu).
+      // Background service: `opencode service restart` (reloads the configuration).
       if (cfg.discoveredService) await setup.service("restart");
       else await setup.ensureService("manual");
       return;
@@ -526,8 +526,8 @@ export function activate(context: vscode.ExtensionContext): void {
       return;
     }
     if (server.isRunning()) {
-      // Gleicher Mechanismus wie der Neustart nach Passwortwechsel: onExit
-      // startet den Server mit demselben Passwort neu.
+      // Same mechanism as the restart after a password change: onExit
+      // restarts the server with the same password.
       pendingRestart = managedPassword ?? null;
       serverLog.appendLine("[Neustart] Manueller Neustart angefordert.");
       void vscode.window.showInformationMessage(t(locale, "serverRestarting"));
@@ -545,7 +545,7 @@ export function activate(context: vscode.ExtensionContext): void {
     launchServer(cfg, target, cfg.password, "manual");
   };
 
-  /** Passwort-Eingabefeld (maskiert); undefined = vom Benutzer abgebrochen. */
+  /** Password input box (masked); undefined = aborted by the user. */
   const promptForPassword = (): Thenable<string | undefined> =>
     vscode.window.showInputBox({
       password: true,
@@ -554,29 +554,29 @@ export function activate(context: vscode.ExtensionContext): void {
     });
 
   /**
-   * Setzt das Server-Passwort im SecretStorage (Befehl und
-   * Webview-Aktion "setPassword"). Bei einem laufenden Server löst die
-   * Config-Änderung den automatischen Neustart aus.
+   * Sets the server password in SecretStorage (command and webview
+   * action "setPassword"). With a running server the config change
+   * triggers the automatic restart.
    */
   const setServerPasswordCommand = async (): Promise<void> => {
     const pw = await promptForPassword();
     if (pw === undefined) return;
     await config.setPassword(pw);
-    // Eine nicht-leere Einstellung schattiert das Secret – darauf
-    // hinweisen, ohne irgendein Passwort anzuzeigen.
+    // A non-empty setting shadows the secret – point that out without
+    // displaying any password.
     const setting = vscode.workspace.getConfiguration("opencodeChat").get<string>("password", "");
     if (setting !== "" && setting !== pw) {
       void vscode.window.showWarningMessage(t(locale, "passwordSettingShadows"));
     }
   };
 
-  /** Workspace-Ordner (wie getWorkspace), für Projekt-Konfigurationen. */
+  /** Workspace folder (like getWorkspace), for project configurations. */
   const workspaceFolder = (): string | undefined => {
     const folder = vscode.workspace.workspaceFolders?.[0];
     return folder ? normalizeWorkspacePath(folder.uri.fsPath) : undefined;
   };
 
-  /** Zustand der Aufgabenliste aus opencode.json lesen und melden. */
+  /** Reads and reports the todo list state from opencode.json. */
   const refreshTodoSetting = async (): Promise<void> => {
     try {
       controller.setTodoEnabled((await readTodoSetting(workspaceFolder())).enabled);
@@ -586,9 +586,9 @@ export function activate(context: vscode.ExtensionContext): void {
   };
 
   /**
-   * Aufgabenliste (`experimental.todo`, Tool `todowrite`) umschalten: schreibt
-   * in die Datei, die den Wert festlegt, sonst in die globale Konfiguration.
-   * Der Server lädt sie nach wenigen Sekunden selbst neu.
+   * Toggle the todo list (`experimental.todo`, tool `todowrite`): writes
+   * to the file that sets the value, otherwise to the global
+   * configuration. The server reloads it itself after a few seconds.
    */
   const setTodoCommand = async (enabled: boolean): Promise<void> => {
     try {
@@ -607,10 +607,10 @@ export function activate(context: vscode.ExtensionContext): void {
   };
 
   /**
-   * Server-Adresse manuell setzen (Befehl und Webview-Aktion "setServerUrl").
-   * Ein leerer Input entfernt die Einstellung – die automatische
-   * Service-Erkennung (Desktop-App) greift wieder. Die Config-Änderung löst
-   * den Reconnect automatisch aus.
+   * Sets the server address manually (command and webview action
+   * "setServerUrl"). An empty input removes the setting – automatic
+   * service detection (desktop app) kicks in again. The config change
+   * triggers the reconnect automatically.
    */
   const setServerUrlCommand = async (): Promise<void> => {
     const current = await config
@@ -621,13 +621,13 @@ export function activate(context: vscode.ExtensionContext): void {
     const input = await vscode.window.showInputBox({
       prompt: t(locale, "serverUrlInputPrompt"),
       placeHolder: current || "http://127.0.0.1:4096",
-      // Nur eine explizit gesetzte Adresse vorbelegen: Die erkannte Dienst-
-      // Adresse hat einen zufälligen Port – mit Enter übernommen, würde sie
-      // die Erkennung dauerhaft abschalten. Sie steht als Platzhalter da.
+      // Only prefill an explicitly set address: the detected service
+      // address has a random port – accepting it with Enter would
+      // permanently disable detection. It is shown as a placeholder.
       value: explicitServerUrl() ?? "",
       validateInput: (v) => {
         const value = v.trim();
-        if (value === "") return null; // leer = zurück zur Erkennung
+        if (value === "") return null; // empty = back to detection
         try {
           const u = new URL(value);
           return u.protocol === "http:" || u.protocol === "https:"
@@ -640,8 +640,8 @@ export function activate(context: vscode.ExtensionContext): void {
     });
     if (input === undefined) return;
     const value = input.trim();
-    // Im selben Scope aktualisieren, in dem der Benutzer den Wert gesetzt
-    // hat (Workspace-Wert hätte sonst Vorrang vor dem Global-Schreiben).
+    // Update in the same scope the user set the value in (a workspace
+    // value would otherwise take precedence over the global write).
     const inspect = cfg.inspect<string>("serverUrl");
     const target =
       inspect?.workspaceFolderValue !== undefined
@@ -676,14 +676,14 @@ export function activate(context: vscode.ExtensionContext): void {
     })
   );
 
-  // Reparatur defekter Tabs aus der Zeit vor der Custom-Editor-Registrierung:
-  // „Chat im Editor öffnen" fiel damals auf den Text-Editor zurück, weil der
-  // Custom Editor noch kein Selector hatte. Diese Tabs sind im Fensterzustand
-  // persistiert, werfen bei jedem Reload „Unable to resolve resource" und
-  // lassen sich vom Text-Editor nicht öffnen. Sobald ein solcher Tab sichtbar
-  // ist, wird für ihn der korrekte Chat-Tab (mit der Session aus der URI)
-  // geöffnet und der defekte Tab geschlossen. Gesunde Chat-Tabs sind Custom
-  // Editor Tabs (TabInputCustom), keine Text-Tabs, und bleiben unberührt.
+  // Repair of broken tabs from before the Custom Editor registration:
+  // "open chat in editor" fell back to the text editor back then because
+  // the custom editor had no selector yet. These tabs are persisted in
+  // the window state, throw "Unable to resolve resource" on every reload
+  // and cannot be opened from the text editor. As soon as such a tab is
+  // visible, the correct chat tab (with the session from the URI) is
+  // opened for it and the broken tab is closed. Healthy chat tabs are
+  // custom editor tabs (`TabInputCustom`), not text tabs, and stay untouched.
   const repairBrokenChatTabs = (): void => {
     for (const group of vscode.window.tabGroups.all) {
       for (const tab of group.tabs) {
@@ -700,23 +700,23 @@ export function activate(context: vscode.ExtensionContext): void {
 
   context.subscriptions.push(
     vscode.commands.registerCommand("opencodeChat.open", () => {
-      // Icon in der Editor-Titelzeile: öffnet den Chat im rechten Panel
-      // (Auxiliary Bar) bzw. fokussiert ihn. Verwendet das automatisch
-      // registrierte Open-Command des View-Containers
-      // (workbench.view.extension.<Container-ID>): Auxiliary Bar zu oder
-      // unfokussiert → öffnen + fokussieren; bereits fokussiert → Fokus
-      // in die aktive Editor-Gruppe (Standard-Toggle von VS Code).
+      // Icon in the editor title bar: opens the chat in the right panel
+      // (auxiliary bar) or focuses it. Uses the automatically registered
+      // open command of the view container
+      // (workbench.view.extension.<container ID>): auxiliary bar closed
+      // or unfocused → open + focus; already focused → focus into the
+      // active editor group (VS Code's default toggle).
       void vscode.commands.executeCommand("workbench.view.extension.opencodeChat");
       controller.requestFocusInput();
     }),
     vscode.commands.registerCommand("opencodeChat.openEditor", () => {
-      // Bestehenden Tab für die aktive Session fokussieren (gleiche URI),
-      // sonst einen neuen anlegen.
+      // Focus the existing tab for the active session (same URI),
+      // otherwise create a new one.
       openChatInEditor();
       controller.requestFocusInput();
     }),
     vscode.commands.registerCommand("opencodeChat.newChat", () => {
-      // Neuer Tab im rechten Panel (Auxiliary Bar), nicht im Editor-Tab-Strip.
+      // New tab in the right panel (auxiliary bar), not in the editor tab strip.
       void vscode.commands.executeCommand("workbench.view.extension.opencodeChat");
       controller.createPanelTab(null);
       controller.focusPanelInput();
@@ -727,7 +727,7 @@ export function activate(context: vscode.ExtensionContext): void {
       controller.openJobs(active?.webview);
     }),
     vscode.commands.registerCommand("opencodeChat.findInChat", () => {
-      // Aktiver Chat-Tab im Editor, sonst die Seitenleiste.
+      // Active chat tab in the editor, otherwise the sidebar.
       const active = [...editorPanels.values()].find((p) => p.active);
       controller.openSearch(active?.webview);
     }),
@@ -760,14 +760,14 @@ export function activate(context: vscode.ExtensionContext): void {
       if (!server.isRunning()) {
         const cfg = await config.get();
         if (serviceMode(cfg) && cfg.discoveredService) {
-          autoStartTried = true; // nicht sofort wieder automatisch starten
+          autoStartTried = true; // do not auto-start again immediately
           await setup.service("stop");
           return;
         }
         void vscode.window.showInformationMessage(t(locale, "noManagedServer"));
         return;
       }
-      autoStartTried = true; // direkt nach manuellem Stop nicht auto-neu starten
+      autoStartTried = true; // no auto-restart right after a manual stop
       managedPassword = undefined;
       managedPort = undefined;
       pendingRestart = undefined;
@@ -793,7 +793,7 @@ export function activate(context: vscode.ExtensionContext): void {
             `Controller-Status=${controller.getStatus()}`
         );
         await runFetchProbe("manuell");
-        // SDK-Check: Session-Liste über den gleichen Pfad wie der Ping.
+        // SDK check: session list over the same path as the ping.
         try {
           const client = buildClient({ baseUrl: cfg?.baseUrl ?? "", password: cfg?.password });
           const t0 = Date.now();
@@ -813,7 +813,7 @@ export function activate(context: vscode.ExtensionContext): void {
               `${err instanceof Error ? err.message : String(err)}`
           );
         }
-        // SSE-Test: erstes Event innerhalb von 5 s.
+        // SSE test: first event within 5 s.
         try {
           const client = buildClient({ baseUrl: cfg?.baseUrl ?? "", password: cfg?.password });
           const t0 = Date.now();
@@ -863,8 +863,8 @@ export function activate(context: vscode.ExtensionContext): void {
     })
   );
 
-  // Ziel-Konfiguration in die Diagnose-Logs (auch nach Config-Änderungen
-  // wird sie vom Controller erneut geloggt, siehe Verbindungsversuch).
+  // Target configuration into the diagnostic logs (after config changes
+  // the controller logs it again as well, see connection attempt).
   void (async () => {
     try {
       const cfg = await config.get();
@@ -881,10 +881,10 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   })();
 
-  // Auto-Anhänge: aktive Datei + Auswahl des Editors werden zu
-  // Composer-Chips (pro Session im Controller; × verwirft sie für die
-  // Session). Auswahl-Events feuern beim Ziehen der Markierung ständig –
-  // daher entprellt; Kontextwechsel sind sparsamer (50 ms).
+  // Auto-attachments: the active file + the editor selection become
+  // composer chips (per session in the controller; × discards them for
+  // the session). Selection events fire constantly while dragging the
+  // selection – hence debounced; context changes are sparser (50 ms).
   let editorContextTimer: ReturnType<typeof setTimeout> | undefined;
   const pushEditorContext = (): void => {
     void (async () => {
@@ -912,14 +912,14 @@ export function activate(context: vscode.ExtensionContext): void {
 
   void controller.reconnect();
 
-  // Selbstprobe mit Verzögerung: unabhängig vom Controller zeigt sie, ob der
-  // Extension-Host überhaupt HTTP-Traffic zum Ziel zustande bringt.
+  // Self-probe with delay: independent of the controller, it shows whether
+  // the extension host can get HTTP traffic to the target at all.
   const probeTimer = setTimeout(() => void runFetchProbe("aktiviert"), 7000);
   probeTimer.unref?.();
 }
 
 export function deactivate(): void {
-  // Subscriptionen und Controller werden über context.subscriptions.dispose() geräumt.
+  // Subscriptions and the controller are disposed via context.subscriptions.dispose().
 }
 
 function updateStatusBar(
@@ -961,8 +961,8 @@ function updateStatusBar(
       command = "opencodeChat.reconnect";
       break;
   }
-  // Einrichtung nötig (CLI fehlt/zu alt, Dienst-Start gescheitert): das ist
-  // die eigentliche Ursache – Klick zeigt Banner und Aktionen im Chat.
+  // Setup needed (CLI missing/too old, service start failed): that is the
+  // actual cause – the click shows the banner and actions in the chat.
   if (
     status !== "connected" &&
     setupIssue !== null &&
@@ -1006,24 +1006,24 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
     const reg = this.controller.registerWebview(webviewView.webview, undefined, "panel");
     webviewView.onDidDispose(() => reg.dispose(), undefined, this.context.subscriptions);
 
-    // Erste Anzeige: Eingabefeld fokussieren. Das Webview fokussiert es beim
-    // Laden selbst; das (einmalige) Flag deckt ab, dass der Panel-Fokus
-    // noch nicht angekommen ist, wenn der Snapshot verschickt wird.
+    // First display: focus the input field. The webview focuses it itself
+    // on load; the (one-time) flag covers the panel focus not having
+    // arrived yet when the snapshot is sent.
     this.controller.requestFocusInput();
 
-    // Das Webview überlebt die Ausblendung – beim erneuten Anzeigen wird
-    // resolveWebviewView NICHT erneut aufgerufen. Sichtbarkeitswechsel
-    // behandeln wir daher selbst: In VS Code 1.90 trägt
-    // onDidChangeVisibility KEIN Argument (Emitter<void>), es feuert aber
-    // genau einmal pro Wechsel. resolveWebviewView wird nur aufgerufen,
-    // wenn die Ansicht gerade sichtbar ist – das ist der Anker; ab da
-    // wechseln sich Sichtbar/Zugeklappt strikt ab.
+    // The webview survives being hidden – resolveWebviewView is NOT
+    // called again when it is shown again. We therefore handle visibility
+    // changes ourselves: in VS Code 1.90 onDidChangeVisibility has NO
+    // argument (Emitter<void>), but it fires exactly once per change.
+    // resolveWebviewView is only called while the view is currently
+    // visible – that is the anchor; from then on visible/collapsed
+    // strictly alternate.
     let visible = true;
     webviewView.onDidChangeVisibility(
       () => {
         visible = !visible;
-        // Erneute Anzeige: Auto-Anhänge neu erkennen (verworfene ×-Chips
-        // zurückgesetzt) und das Eingabefeld fokussieren.
+        // Shown again: re-detect auto-attachments (discarded × chips
+        // reset) and focus the input field.
         if (visible) this.controller.onWebviewShown(webviewView.webview);
       },
       undefined,
@@ -1035,15 +1035,15 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
 const CHAT_TAB_SCHEME = "opencodechat";
 
 /**
- * Tab-URI für eine Session (null = leerer Chat). VS Code stellt offene
- * Custom Editors beim Window-Reload über genau diese URIs wieder her –
- * die Session steckt deshalb als Pfad-Segment in der URI, nicht im
- * Webview. Der Pfad muss ein "/" enthalten: So kann der Editor in
- * package.json mit dem Pfad-Pattern `opencodechat:chat/*` registriert
- * werden, das ausschließlich diese URIs trifft (ein Pattern ohne "/"
- * würde per Basename auch echte Dateien namens „chat" hijacken).
- * `emptyNonce` erzeugt pro Aufruf eine eindeutige URI für leere Chats
- * (+-Button: immer ein neuer Tab statt Fokussieren des bestehenden).
+ * Tab URI for a session (null = empty chat). VS Code restores open
+ * custom editors across a window reload via exactly these URIs – the
+ * session is therefore stored as a path segment in the URI, not in the
+ * webview. The path must contain a "/": that way the editor in
+ * package.json can be registered with the path pattern
+ * `opencodechat:chat/*`, which only matches these URIs (a pattern
+ * without "/" would hijack real files named "chat" by basename too).
+ * `emptyNonce` produces a unique URI per call for empty chats
+ * (+ button: always a new tab instead of focusing the existing one).
  */
 function chatTabUri(sessionID: string | null, emptyNonce?: string): vscode.Uri {
   const segment =
@@ -1052,10 +1052,10 @@ function chatTabUri(sessionID: string | null, emptyNonce?: string): vscode.Uri {
 }
 
 /**
- * Session aus einer Tab-URI (null = leerer Chat). Nur Segmente, die mit
- * "ses_" beginnen, gelten als Session-ID; "new" bzw. "new/<nonce>" (aus dem
- * +-Button) sind leere Chats. Der Query-Fallback deckt alte, persistierte
- * Tabs ab, die noch das frühere URI-Format (Query-Parameter) nutzen.
+ * Session from a tab URI (null = empty chat). Only segments starting
+ * with "ses_" count as session IDs; "new" or "new/<nonce>" (from the
+ * + button) are empty chats. The query fallback covers old, persisted
+ * tabs that still use the earlier URI format (query parameter).
  */
 function sessionFromChatTab(uri: vscode.Uri): string | null {
   const parts = uri.path.split("/").filter((part) => part.length > 0);
@@ -1066,25 +1066,25 @@ function sessionFromChatTab(uri: vscode.Uri): string | null {
 }
 
 /**
- * State-loses Dokument für einen Chat-Tab: Der Chat-Zustand lebt im
- * OpenCode-Server, in der URI steckt nur die Session-ID. Das Dokument
- * wird nie schmutzig, es gibt nichts zu speichern oder zu sichern.
+ * Stateless document for a chat tab: the chat state lives in the
+ * OpenCode server, the URI only carries the session ID. The document
+ * is never dirty, there is nothing to save or back up.
  */
 class ChatCustomDocument implements vscode.CustomDocument {
   constructor(readonly uri: vscode.Uri) {}
 
   public dispose(): void {
-    // Nichts zu räumen.
+    // Nothing to clean up.
   }
 }
 
 /**
- * Provider für die Chat-Tabs (Webview Custom Editor). `resolveCustomEditor`
- * wird auch beim Restore nach einem Window-Reload erneut aufgerufen –
- * dann wird der Webview frisch angelegt und über die Session aus der
- * Tab-URI an die ChatController gebunden; die Historie lädt die
- * Controller mit dem ersten erfolgreichen Reconnect nach (alle an
- * Webviews gebundenen Sessions).
+ * Provider for the chat tabs (webview custom editor).
+ * `resolveCustomEditor` is also called again on restore after a window
+ * reload – the webview is then created fresh and bound to the
+ * ChatController via the session from the tab URI; the history is
+ * loaded by the controller with the first successful reconnect (all
+ * sessions bound to webviews).
  */
 class ChatEditorProvider implements vscode.CustomEditorProvider {
   public static readonly viewType = "opencodeChat.editor";
@@ -1108,7 +1108,7 @@ class ChatEditorProvider implements vscode.CustomEditorProvider {
 
   public resolveCustomEditor(document: ChatCustomDocument, panel: vscode.WebviewPanel): void {
     const sessionID = sessionFromChatTab(document.uri);
-    // Farbiges Logo als Tab-Icon (Editor-Tabs zeigen Bilder unverändert).
+    // Colorful logo as tab icon (editor tabs show images unmodified).
     panel.iconPath = vscode.Uri.joinPath(this.context.extensionUri, "media", "icon.png");
     panel.title =
       sessionID === null
@@ -1124,8 +1124,8 @@ class ChatEditorProvider implements vscode.CustomEditorProvider {
     panel.webview.html = webviewHtml(panel.webview, this.context.extensionUri, this.locale);
     this.editorPanels.set(panel.webview, panel);
     const reg = this.controller.registerWebview(panel.webview, sessionID, "editor");
-    // Tab wieder angezeigt (z. B. auf einen anderen Editor umgeschaltet):
-    // Auto-Anhänge neu erkennen (verworfene ×-Chips zurückgesetzt).
+    // Tab shown again (e.g. switched to another editor): re-detect
+    // auto-attachments (discarded × chips reset).
     panel.onDidChangeViewState(
       (e) => {
         if (e.webviewPanel.visible) this.controller.onWebviewShown(e.webviewPanel.webview);
@@ -1156,7 +1156,7 @@ class ChatEditorProvider implements vscode.CustomEditorProvider {
   }
 
   public backupCustomDocument(): Thenable<vscode.CustomDocumentBackup> {
-    // Das Dokument ist nie schmutzig – ein Backup ist leer.
+    // The document is never dirty – a backup is empty.
     return Promise.resolve({ id: "opencode-chat", delete: () => undefined });
   }
 
@@ -1169,7 +1169,7 @@ function webviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri, locale: 
   const nonce = randomBytes(16).toString("hex");
   const scriptUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, "dist", "webview.js"));
   const styleUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, "dist", "webview.css"));
-  // Farbiges Logo für den Startbildschirm des Chats (img-src erlaubt cspSource).
+  // Colorful logo for the chat start screen (img-src allows cspSource).
   const logoUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, "media", "icon.png"));
   const csp =
     "default-src 'none'; " +
@@ -1177,10 +1177,10 @@ function webviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri, locale: 
     `style-src 'unsafe-inline' ${webview.cspSource}; ` +
     `font-src ${webview.cspSource} data:; ` +
     `script-src 'nonce-${nonce}';`;
-  // UI-Richtung: eine explizite Einstellung setzt dir direkt. Im
-  // "auto"-Modus entscheidet die Webview – sie sieht zusätzlich die
-  // Browsersprachen des Clients; die VS-Code-UI-Sprache übergibt sie
-  // hier als data-Attribut.
+  // UI direction: an explicit setting decides directly. In "auto" mode
+  // the webview decides – it additionally sees the browser languages of
+  // the client; the VS Code UI language is passed here as a data
+  // attribute.
   const configured = vscode.workspace
     .getConfiguration("opencodeChat")
     .get<string>("direction", "auto");
@@ -1224,13 +1224,13 @@ function createActions(
     },
     insertAtCursor: (text, language) => insertAtCursor(text, language),
     openCodeFile: (code, language) => openCodeFile(code, language),
-    // Patch einer beim Zurückspulen wiederhergestellten Datei (farbiges Diff).
+    // Patch of a file restored during revert (colored diff).
     openPatch: async (file, patch, options) => {
-      // Voll-Kontext-Patch (Server-Default) → echter Diff-Editor mit ganzer
-      // Datei; kurzer Kontext (edit-Tool) → Diff-Editor mit den geänderten
-      // Bereichen; unlesbar → Patch als Text.
-      // Tool-Patches haben immer kurzen Kontext – auch wenn ein Hunk bei
-      // Zeile 1 beginnt, wäre „ganze Datei“ dort falsch.
+      // Full-context patch (server default) → real diff editor with the
+      // whole file; short context (edit tool) → diff editor with the
+      // changed regions; unreadable → patch as text.
+      // Tool patches always have short context – even if a hunk starts
+      // at line 1, "whole file" would be wrong there.
       const files = options?.kind === "tool" ? null : reconstructFromPatch(patch);
       const excerpt = files ? null : excerptFromPatch(patch);
       if (excerpt) {
@@ -1261,8 +1261,8 @@ function createActions(
         return;
       }
       const left = diffDocuments.put(file, "before", files.before);
-      // Änderungen des Chats: rechts die echte Datei (editierbar), solange
-      // es sie gibt; sonst (gelöscht, anderer Rechner) der Stand aus dem Patch.
+      // Chat changes: on the right the real file (editable) while it
+      // exists; otherwise (deleted, different machine) the state from the patch.
       const abs = options?.directory ? path.resolve(options.directory, file) : undefined;
       const right =
         options?.kind === "session" && abs && existsSync(abs)
@@ -1293,10 +1293,10 @@ function createActions(
 const DIFF_SCHEME = "opencodechat-diff";
 
 /**
- * Liefert rekonstruierte Datei-Stände für `vscode.diff` – nur im Speicher,
- * überlebt kein Window-Reload. Der Dateiname bleibt am Ende des URI-Pfads,
- * damit VS Code die Sprache erkennt; ältere Einträge werden verworfen
- * (begrenzter Speicher).
+ * Provides reconstructed file states for `vscode.diff` – in memory only,
+ * survives no window reload. The file name stays at the end of the URI
+ * path so VS Code recognizes the language; older entries are discarded
+ * (bounded memory).
  */
 class DiffDocuments implements vscode.TextDocumentContentProvider {
   private readonly docs = new Map<string, string>();
@@ -1323,8 +1323,8 @@ const diffDocuments = new DiffDocuments();
 const BYPASS_CONFIRMED_KEY = "opencodeChat.bypassConfirmed";
 
 /**
- * Modaler Warnhinweis vor dem Bypass-Modus. "Nicht mehr fragen" wird
- * global (fensterübergreifend) gemerkt.
+ * Modal warning before bypass mode. "Do not ask again" is remembered
+ * globally (across windows).
  */
 async function confirmBypassMode(locale: Locale, state?: vscode.Memento): Promise<boolean> {
   if (state?.get<boolean>(BYPASS_CONFIRMED_KEY) === true) return true;
@@ -1340,17 +1340,17 @@ async function confirmBypassMode(locale: Locale, state?: vscode.Memento): Promis
   return choice === enable || choice === always;
 }
 
-/** Laufende Nummern für eindeutige tmp-Dateinamen und -Chips (pro Host). */
+/** Running counters for unique tmp file names and chips (per host). */
 let localFileSeq = 0;
 let localImageSeq = 0;
 
 /**
- * Privates Anhang-Verzeichnis dieses Extension-Hosts (mkdtemp → Modus 0700,
- * zufälliger Name), lazy angelegt. Ein fester, geteilter Pfad unter /tmp
- * wäre für andere Nutzer lesbar bzw. vorab anlegbar.
+ * Private attachment directory of this extension host (mkdtemp → mode
+ * 0700, random name), created lazily. A fixed, shared path under /tmp
+ * would be readable by other users or pre-creatable by them.
  */
 let attachmentDir: Promise<string> | null = null;
-/** Aufgelöster Pfad, damit das Aufräumen synchron laufen kann. */
+/** Resolved path so the cleanup can run synchronously. */
 let attachmentDirPath: string | undefined;
 
 function ensureAttachmentDir(): Promise<string> {
@@ -1362,7 +1362,7 @@ function ensureAttachmentDir(): Promise<string> {
         attachmentDirPath = dir;
       },
       () => {
-        // Fehlgeschlagenes Anlegen nicht cachen – nächster Versuch legt neu an.
+        // Do not cache a failed creation – the next attempt creates fresh.
         if (attachmentDir === created) attachmentDir = null;
       }
     );
@@ -1371,9 +1371,9 @@ function ensureAttachmentDir(): Promise<string> {
 }
 
 /**
- * Entfernt das Anhang-Verzeichnis samt Inhalt (beim Deaktivieren).
- * Synchron, weil der Extension-Host beim Schließen des Fensters nicht
- * auf ausstehende Promises wartet.
+ * Removes the attachment directory including its content (on
+ * deactivation). Synchronous, because the extension host does not wait
+ * for pending promises when the window closes.
  */
 function removeAttachmentDir(): void {
   const dir = attachmentDirPath;
@@ -1383,17 +1383,17 @@ function removeAttachmentDir(): void {
   try {
     rmSync(dir, { recursive: true, force: true });
   } catch {
-    // bereits entfernt bzw. nicht löschbar – /tmp wird ohnehin geleert.
+    // already removed or not deletable – /tmp is cleared anyway.
   }
 }
 
 /**
- * Aus dem System-Dateidialog des Webviews übergebene Dateien (als data-URLs)
- * auf dem Extension-Host anhängen. Bilder bleiben inline (data-URL-Chips);
- * alle anderen Dateien werden als temporäre Datei im tmp-Verzeichnis des
- * Hosts abgelegt, damit der OpenCode-Server sie als file://-URI von der
- * Platte lesen kann. Ablage im privaten Verzeichnis (ensureAttachmentDir,
- * Dateien 0600), das beim Deaktivieren der Erweiterung entfernt wird.
+ * Attaches files handed over from the webview's system file dialog (as
+ * data URLs) on the extension host. Images stay inline (data URL chips);
+ * all other files are written as temporary files into the host's tmp
+ * directory so the OpenCode server can read them from disk as file://
+ * URIs. Stored in the private directory (ensureAttachmentDir, files
+ * 0600), which is removed when the extension deactivates.
  */
 async function saveLocalFiles(
   files: FilePayload[],
@@ -1401,9 +1401,9 @@ async function saveLocalFiles(
 ): Promise<AttachmentRef[] | null> {
   const out: AttachmentRef[] = [];
   for (const f of files) {
-    // data-URL in MIME-Präfix und Base64-Körper zerlegen.
+    // Split the data URL into MIME prefix and Base64 body.
     const match = /^data:([^;,]+)?(;base64)?,([\s\S]*)$/.exec(f.dataUrl);
-    if (!match || match[2] !== ";base64") continue; // Ungültige data-URL überspringen.
+    if (!match || match[2] !== ";base64") continue; // Skip invalid data URLs.
     const mime = match[1] ?? "application/octet-stream";
     const bytes = Buffer.from(match[3] ?? "", "base64");
     const label = f.name || t(locale, "fileLabelDefault");
@@ -1416,7 +1416,7 @@ async function saveLocalFiles(
       });
       continue;
     }
-    // Nicht-Bild: Name für den Dateinamen absichern und tmp-Datei schreiben.
+    // Non-image: sanitize the name for the file name and write the tmp file.
     const safeName = path.basename(f.name).replace(/[^\w.-]+/g, "_") || "datei";
     let p: string;
     try {
@@ -1505,7 +1505,7 @@ async function openCodeFile(code: string, language: string): Promise<void> {
   await vscode.window.showTextDocument(doc, { preview: false });
 }
 
-/** Gibt einen einzelnen umschlossenen Codeblock wieder (Sprache + Code). */
+/** Returns a single fenced code block (language + code). */
 function singleCodeBlock(text: string): { code: string; language: string } {
   const m = text.match(/^\s*```([^\n`]*)\n([\s\S]*?)\n```\s*$/);
   if (m) {

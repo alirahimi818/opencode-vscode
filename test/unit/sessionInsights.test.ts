@@ -1,7 +1,7 @@
 /**
- * Subagent-Status (Jobs-API), Änderungen eines Chats (Session-Diff) und
- * Aufgabenliste (`experimental.todo`): Event-Parsing, Protokoll und
- * Konfigurations-Helfer. Formen live verifiziert gegen Server 2.4.3.
+ * Subagent status (jobs API), a chat's changes (session diff) and the
+ * todo list (`experimental.todo`): event parsing, protocol and config
+ * helpers. Shapes live verified against server 2.4.3.
  */
 import { describe, expect, it } from "vitest";
 import type { V2Event } from "@opencode-ai/sdk/v2/types";
@@ -23,17 +23,17 @@ function jobEvent(info: Record<string, unknown>): V2Event {
 
 const SUBAGENT_JOB = {
   kind: "subagent",
-  id: "ses_kind",
-  sessionID: "ses_eltern",
+  id: "ses_child",
+  sessionID: "ses_parent",
   title: "count lines",
   time: { started: 1 },
-  childSessionID: "ses_kind",
+  childSessionID: "ses_child",
   agent: "General",
   description: "count lines"
 };
 
 describe("experimental.job.updated → jobUpdated", () => {
-  it("bildet die Server-Status ab (error → failed)", () => {
+  it("maps the server statuses (error → failed)", () => {
     for (const [server, mapped] of [
       ["running", "running"],
       ["completed", "completed"],
@@ -43,12 +43,12 @@ describe("experimental.job.updated → jobUpdated", () => {
       expect(toChatEvent(jobEvent({ ...SUBAGENT_JOB, status: server }))).toEqual({
         kind: "jobUpdated",
         job: {
-          id: "ses_kind",
+          id: "ses_child",
           kind: "subagent",
-          sessionID: "ses_eltern",
+          sessionID: "ses_parent",
           status: mapped,
           title: "count lines",
-          childSessionID: "ses_kind",
+          childSessionID: "ses_child",
           agent: "General",
           description: "count lines",
           started: 1
@@ -57,13 +57,13 @@ describe("experimental.job.updated → jobUpdated", () => {
     }
   });
 
-  it("Shell-Jobs werden ebenfalls geliefert, unbekannte Status nicht", () => {
+  it("shell jobs are delivered too, unknown statuses are not", () => {
     expect(
       toChatEvent(
         jobEvent({
           kind: "shell",
           id: "sh_1",
-          sessionID: "ses_kind",
+          sessionID: "ses_child",
           status: "completed",
           command: "wc -l a.txt",
           time: { started: 1, completed: 2 }
@@ -77,17 +77,17 @@ describe("experimental.job.updated → jobUpdated", () => {
   });
 });
 
-describe("Protokoll", () => {
-  it("Webview → Extension: Änderungen, Aufgabenliste", () => {
+describe("protocol", () => {
+  it("webview → extension: changes, todo list", () => {
     expect(isWebviewMessage({ type: "loadChanges" })).toBe(true);
     expect(isWebviewMessage({ type: "loadChanges", x: 1 })).toBe(false);
     expect(isWebviewMessage({ type: "openChange", file: "src/a.ts" })).toBe(true);
     expect(isWebviewMessage({ type: "openChange", file: "" })).toBe(false);
     expect(isWebviewMessage({ type: "setTodo", enabled: true })).toBe(true);
-    expect(isWebviewMessage({ type: "setTodo", enabled: "ja" })).toBe(false);
+    expect(isWebviewMessage({ type: "setTodo", enabled: "yes" })).toBe(false);
   });
 
-  it("Extension → Webview: sessionChanges, subagentStatus, features", () => {
+  it("extension → webview: sessionChanges, subagentStatus, features", () => {
     const file = { file: "a.ts", status: "modified", additions: 1, deletions: 2 };
     expect(isExtensionMessage({ type: "sessionChanges", sessionID: "ses_1", files: [file] })).toBe(
       true
@@ -123,30 +123,30 @@ describe("Protokoll", () => {
 });
 
 describe("experimental.todo in opencode.json", () => {
-  it("liest den Wert (fehlt → undefined)", () => {
+  it("reads the value (missing → undefined)", () => {
     expect(todoFlag('{ "experimental": { "todo": true } }')).toBe(true);
     expect(todoFlag('{ "experimental": { "todo": false } }')).toBe(false);
     expect(todoFlag('{ "experimental": {} }')).toBeUndefined();
     expect(todoFlag("")).toBeUndefined();
   });
 
-  it("setzt den Wert und erhält Kommentare", () => {
-    const text = '{\n  // meine Config\n  "model": "x/y"\n}\n';
+  it("sets the value and keeps comments", () => {
+    const text = '{\n  // my config\n  "model": "x/y"\n}\n';
     const on = setTodoFlag(text, true);
-    expect(on).toContain("// meine Config");
+    expect(on).toContain("// my config");
     expect(todoFlag(on)).toBe(true);
     expect(todoFlag(setTodoFlag(on, false))).toBe(false);
     expect(todoFlag(setTodoFlag("", true))).toBe(true);
   });
 });
 
-describe("Tool-Diffs (edit: metadata.files)", () => {
+describe("tool diffs (edit: metadata.files)", () => {
   const PATCH =
     "Index: a.txt\n===================================================================\n" +
     "--- a.txt\n+++ a.txt\n@@ -1,2 +1,2 @@\n hello\n-world\n+planet\n";
   const files = [{ file: "a.txt", patch: PATCH, status: "modified", additions: 1, deletions: 1 }];
 
-  it("fileDiffsOf liest metadata.files und kürzt sehr große Patches", () => {
+  it("fileDiffsOf reads metadata.files and truncates very large patches", () => {
     expect(fileDiffsOf({ files })).toEqual([
       { file: "a.txt", status: "modified", additions: 1, deletions: 1, patch: PATCH }
     ]);
@@ -156,7 +156,7 @@ describe("Tool-Diffs (edit: metadata.files)", () => {
     expect(big[0]!.truncated).toBe(true);
   });
 
-  it("Live-Event session.tool.success trägt die Diffs (live verifiziert 2.4.3)", () => {
+  it("live event session.tool.success carries the diffs (live verified against 2.4.3)", () => {
     const ev = toChatEvent({
       id: "evt_1",
       created: 1,
@@ -172,7 +172,7 @@ describe("Tool-Diffs (edit: metadata.files)", () => {
     expect(ev).toMatchObject({ kind: "toolSuccess", fileDiffs: [{ file: "a.txt" }] });
   });
 
-  it("Historie: abgeschlossenes edit → fileDiffs am Tool-Part", () => {
+  it("history: completed edit → fileDiffs on the tool part", () => {
     const views = messagesToViews("ses_1", [
       {
         id: "msg_a",
@@ -198,14 +198,14 @@ describe("Tool-Diffs (edit: metadata.files)", () => {
     ]);
   });
 
-  it("Protokoll: openToolDiff", () => {
+  it("protocol: openToolDiff", () => {
     expect(isWebviewMessage({ type: "openToolDiff", file: "a.txt", patch: PATCH })).toBe(true);
     expect(isWebviewMessage({ type: "openToolDiff", file: "", patch: PATCH })).toBe(false);
   });
 });
 
-describe("Suche im Chat: Protokoll", () => {
-  it("searchState (Webview → Extension) und openSearch (Extension → Webview)", () => {
+describe("chat search: protocol", () => {
+  it("searchState (webview → extension) and openSearch (extension → webview)", () => {
     expect(isWebviewMessage({ type: "searchState", open: true })).toBe(true);
     expect(isWebviewMessage({ type: "searchState" })).toBe(false);
     expect(isExtensionMessage({ type: "openSearch" })).toBe(true);
@@ -213,7 +213,7 @@ describe("Suche im Chat: Protokoll", () => {
   });
 });
 
-describe("Entwürfe & Verlauf: Protokoll", () => {
+describe("drafts & history: protocol", () => {
   it("saveDraft, promptHistory, chatState.draft", () => {
     expect(isWebviewMessage({ type: "saveDraft", sessionID: "", text: "x" })).toBe(true);
     expect(isWebviewMessage({ type: "saveDraft", sessionID: "ses_1" })).toBe(false);
@@ -222,8 +222,8 @@ describe("Entwürfe & Verlauf: Protokoll", () => {
   });
 });
 
-describe("Senden: Zustellart im Protokoll", () => {
-  it("delivery steer/queue/interrupt, sonst abgelehnt", () => {
+describe("sending: delivery mode in the protocol", () => {
+  it("delivery steer/queue/interrupt, anything else rejected", () => {
     for (const delivery of ["steer", "queue", "interrupt"]) {
       expect(isWebviewMessage({ type: "send", text: "x", attachments: [], delivery })).toBe(true);
     }
@@ -233,14 +233,14 @@ describe("Senden: Zustellart im Protokoll", () => {
   });
 });
 
-describe("Subagent-Ergebnis: Hülle von Server 2.4.x", () => {
-  it("entfernt <background-result …> wie <subagent …>", async () => {
+describe("subagent result: envelope from server 2.4.x", () => {
+  it("strips <background-result …> like <subagent …>", async () => {
     const { stripSubagentEnvelope } = await import("../../src/chat/agentParts");
     expect(
       stripSubagentEnvelope(
-        '<background-result kind="subagent" sessionID="ses_1" state="completed">\n\nFertig.\n</background-result>'
+        '<background-result kind="subagent" sessionID="ses_1" state="completed">\n\nDone.\n</background-result>'
       )
-    ).toBe("Fertig.");
+    ).toBe("Done.");
     expect(stripSubagentEnvelope('<subagent sessionID="ses_1">\nok\n</subagent>')).toBe("ok");
   });
 });

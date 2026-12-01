@@ -1,78 +1,76 @@
 /**
- * Erkennung eines laufenden OpenCode-Hintergrund-Dienstes (Desktop-App,
+ * Detection of a running OpenCode background service (desktop app,
  * `opencode serve --service`).
  *
- * Solange der Dienst läuft, schreibt er eine Live-State-Datei
- * (Linux/WSL: `~/.local/state/opencode/service.json`, respektive
- * `$XDG_STATE_HOME/opencode/`; Windows:
- * `%USERPROFILE%\.local\state\opencode\service.json`) mit dem Schema
+ * While running, the service writes a live state file (Linux/WSL:
+ * `~/.local/state/opencode/service.json`, or `$XDG_STATE_HOME/opencode/`;
+ * Windows: `%USERPROFILE%\.local\state\opencode\service.json`) with the
+ * schema
  *
  *   { "id": "<uuid>", "version": "2.4.3", "url": "http://127.0.0.1:28894",
- *     "pid": 40952, "password": "<40 Zeichen>" }
+ *     "pid": 40952, "password": "<40 chars>" }
  *
- * Beim Stoppen des Dienstes wird die Datei gelöscht. Nach einem Crash kann
- * ein veralteter Eintrag zurückbleiben (anderer/neuer Port) – deshalb wird
- * die Entdeckung immer mit einem HTTP-Health-Check bestätigt. Der Port ist
- * pro Dienst-Start zufällig, daher bleibt nur das Lesen der State-Datei
- * (und keine manuell gepflegte Einstellung) dauerhaft richtig.
+ * The file is deleted when the service stops. After a crash a stale entry
+ * may remain (different/new port) – so discovery is always confirmed by an
+ * HTTP health check. The port is random per service start, so only reading
+ * the state file (not a manually maintained setting) stays correct.
  *
- * Dieses Modul ist bewusst vscode-frei (Node-APIs, injizierbare
- * Abhängigkeiten für Tests).
+ * Deliberately vscode-free (Node APIs, injectable dependencies for tests).
  */
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import * as path from "node:path";
 
-/** Geparster Inhalt der Service-State-Datei. */
+/** Parsed content of the service state file. */
 export interface ServiceState {
-  /** Dienst-Instanz-ID (UUID). */
+  /** Service instance ID (UUID). */
   id: string;
-  /** OpenCode-Version des Dienstes, z. B. "2.4.3". */
+  /** The service's OpenCode version, e.g. "2.4.3". */
   version: string;
-  /** Basis-URL des laufenden Servers (ohne abschließenden Slash). */
+  /** Base URL of the running server (no trailing slash). */
   url: string;
-  /** Prozess-ID des laufenden Dienstes. */
+  /** Process ID of the running service. */
   pid: number;
-  /** Server-Passwort (HTTP Basic, Username "opencode"). */
+  /** Server password (HTTP Basic, username "opencode"). */
   password: string;
 }
 
-/** Ergebnis des Health-Checks: erreichbar, falsches Passwort oder tot. */
+/** Health check result: reachable, wrong password or dead. */
 export type ProbeResult = "ok" | "auth-error" | "unreachable";
 
-/** Ergebnis der Discovery (null = kein nutzbarer Dienst). */
+/** Discovery result (null = no usable service). */
 export interface DiscoveredService {
   baseUrl: string;
   password: string;
-  /** Version aus der State-Datei (leer, wenn das Feld fehlte). */
+  /** Version from the state file (empty if the field was missing). */
   version: string;
-  /** PID des laufenden Dienstes. */
+  /** PID of the running service. */
   pid: number;
 }
 
-/** Injizierbare Abhängigkeiten (Tests ohne echtes FS/Netzwerk). */
+/** Injectable dependencies (tests without real FS/network). */
 export interface DiscoveryDeps {
-  /** Liest eine State-Datei; Default: node:fs. Fehler dürfen geworfen werden. */
+  /** Reads a state file; default: node:fs. May throw. */
   readStateFile?: (file: string) => Promise<string>;
-  /** HTTP-Client für den Probe; Default: globaler fetch. */
+  /** HTTP client for the probe; default: global fetch. */
   fetch?: (
     url: string,
     init?: { signal?: AbortSignal; headers?: Record<string, string> }
   ) => Promise<{ status: number }>;
 }
 
-/** State-Verzeichnis des OpenCode-Dienstes (plattformabhängig). */
+/** State directory of the OpenCode service (platform-dependent). */
 export function serviceStateDir(): string {
   if (process.platform === "win32") {
     const user = process.env.USERPROFILE ?? homedir();
     return path.win32.join(user, ".local", "state", "opencode");
   }
-  // Leeres XDG_STATE_HOME gilt laut XDG-Spec als nicht gesetzt.
+  // Per the XDG spec an empty XDG_STATE_HOME counts as unset.
   const state = process.env.XDG_STATE_HOME || path.posix.join(homedir(), ".local", "state");
   return path.posix.join(state, "opencode");
 }
 
-/** Kandidaten-State-Dateien (Kanalvarianten), in Prüf-Reihenfolge. */
+/** Candidate state files (channel variants), in check order. */
 export function serviceStateFiles(): string[] {
   const dir = serviceStateDir();
   const join = process.platform === "win32" ? path.win32.join : path.posix.join;
@@ -80,9 +78,9 @@ export function serviceStateFiles(): string[] {
 }
 
 /**
- * Parst und validiert eine State-Datei. null = nicht nutzbar (kein JSON,
- * fehlende/ungültige url, password oder pid). Der URL-Weg wird normalisiert
- * (abschließende Slashes gestrippt).
+ * Parses and validates a state file. null = unusable (no JSON,
+ * missing/invalid url, password or pid). The URL is normalized (trailing
+ * slashes stripped).
  */
 export function parseServiceState(text: string): ServiceState | null {
   let raw: unknown;
@@ -106,8 +104,8 @@ export function parseServiceState(text: string): ServiceState | null {
 }
 
 /**
- * Liest die erste gültige State-Datei (service.json, dann
- * service-prod.json). null = keine vorhanden oder keine gültig.
+ * Reads the first valid state file (service.json, then service-prod.json).
+ * null = none present or none valid.
  */
 export async function readServiceState(deps: DiscoveryDeps = {}): Promise<ServiceState | null> {
   const read = deps.readStateFile ?? ((file: string) => readFile(file, "utf8"));
@@ -116,7 +114,7 @@ export async function readServiceState(deps: DiscoveryDeps = {}): Promise<Servic
     try {
       text = await read(file);
     } catch {
-      continue; // Datei fehlt oder ist nicht lesbar → nächste Kandidatin
+      continue; // file missing or unreadable → next candidate
     }
     const state = parseServiceState(text);
     if (state) return state;
@@ -125,9 +123,9 @@ export async function readServiceState(deps: DiscoveryDeps = {}): Promise<Servic
 }
 
 /**
- * Liveness-Check des Dienstes (HTTP Basic, Username "opencode"):
- * 200 = erreichbar, 401 = falsches Passwort (veraltete State-Datei),
- * sonst oder Netzwerkfehler = nicht erreichbar.
+ * Liveness check of the service (HTTP Basic, username "opencode"):
+ * 200 = reachable, 401 = wrong password (stale state file), anything else
+ * or a network error = unreachable.
  */
 export async function probeService(
   baseUrl: string,
@@ -155,11 +153,11 @@ export async function probeService(
 }
 
 /**
- * Erkennt den laufenden Hintergrund-Dienst: State-Datei lesen und per
- * Health-Check bestätigen. null = keine State-Datei, ungültig oder der
- * Dienst antwortet nicht (veralteter Eintrag nach Crash, falsches Passwort,
- * Port belegt) – in diesen Fällen greift der Aufrufer auf das bisherige
- * Verhalten (eigener Server / manuelle Konfiguration) zurück.
+ * Detects the running background service: reads the state file and
+ * confirms it with a health check. null = no state file, invalid, or the
+ * service does not respond (stale entry after a crash, wrong password, port
+ * taken) – the caller then falls back to the previous behavior (own server /
+ * manual configuration).
  */
 export async function discoverService(deps: DiscoveryDeps = {}): Promise<DiscoveredService | null> {
   const state = await readServiceState(deps);
