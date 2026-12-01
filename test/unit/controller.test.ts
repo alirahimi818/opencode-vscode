@@ -3204,6 +3204,61 @@ describe("ChatController: Agenten", () => {
   });
 });
 
+describe("ChatController: Server-Regeln zum Permission-Modus", () => {
+  const patches = (h: ReturnType<typeof makeHarness>) =>
+    h.sessionMutate.mock.calls
+      .map(([url, init]) => [String(url), init as RequestInit] as const)
+      .filter(([, init]) => init.method === "PATCH")
+      .map(([url, init]) => ({
+        session: /\/api\/session\/([^/?]+)$/.exec(url)?.[1],
+        body: JSON.parse(String(init.body)) as {
+          permissions?: { action: string; effect: string }[];
+        }
+      }))
+      .filter((p) => p.body.permissions);
+  const effects = (p: { body: { permissions?: { action: string; effect: string }[] } }) =>
+    Object.fromEntries((p.body.permissions ?? []).map((r) => [r.action, r.effect]));
+
+  it("vor dem ersten Prompt: Regeln zum Modus (Standard Fragen); Moduswechsel setzt neu", async () => {
+    const h = makeHarness();
+    const c = makeController(h);
+    const wv = await sendInConnected(c);
+    expect(patches(h).map((p) => [p.session, effects(p)])).toEqual([
+      ["ses_new", { edit: "ask", shell: "ask" }]
+    ]);
+    wv.send({ type: "setPermissionMode", mode: "bypass" });
+    await settle();
+    expect(effects(patches(h).at(-1)!)).toMatchObject({ edit: "allow", shell: "allow" });
+    // Gleicher Modus: kein erneutes PATCH beim nächsten Senden
+    const n = patches(h).length;
+    await c.controller.send("noch was", [], wv.wv);
+    expect(patches(h).length).toBe(n);
+  });
+
+  it("ein neuer Subagent erhält die Regeln des Haupt-Chats", async () => {
+    const h = makeHarness();
+    const c = makeController(h);
+    const wv = await sendInConnected(c);
+    wv.send({ type: "setPermissionMode", mode: "auto" });
+    await settle();
+    h.queue.push(
+      ev("experimental.job.updated", {
+        info: {
+          kind: "subagent",
+          id: "ses_kind",
+          sessionID: "ses_new",
+          childSessionID: "ses_kind",
+          status: "running",
+          time: { started: 1 }
+        }
+      })
+    );
+    await settle();
+    const child = patches(h).find((p) => p.session === "ses_kind");
+    expect(child && effects(child)).toEqual({ edit: "allow", shell: "ask" });
+  });
+});
+
 describe("ChatController: Sessions umbenennen und löschen (Server)", () => {
   it("Umbenennen per PATCH; ein alter lokaler Titel wird verworfen", async () => {
     const h = makeHarness();

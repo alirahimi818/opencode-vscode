@@ -186,6 +186,8 @@ die Versionierung folgt [SemVer](https://semver.org/lang/de/).
 
 ### Geändert
 
+- Die Modus-Auswahl (Fragen/Auto/Bypass/Plan) steht jetzt direkt neben dem
+  Senden-Button; das Menü öffnet rechtsbündig.
 - **Suche im Chat:** Standardmäßig wird nur das Gespräch durchsucht
   (Nachrichten und Antworten); der Umschalter (Ebenen-Symbol) bezieht auch
   Denken, Tool-Ausgaben (gelesene/geänderte Dateien, Shell), Diffs und
@@ -239,6 +241,16 @@ die Versionierung folgt [SemVer](https://semver.org/lang/de/).
 
 ### Behoben
 
+- **Permission-Modi wirken jetzt wirklich:** Server 2.4.x erlaubt
+  Dateiänderungen im Projekt, Shell und Web-Suche standardmäßig – im Modus
+  „Fragen“ kam deshalb nie eine Anfrage (live geprüft: Datei wurde ohne
+  Rückfrage geschrieben). Die Extension setzt pro Session die passenden
+  Server-Regeln (`PATCH /api/session/{id}` `{ permissions }`): Fragen =
+  Dateiänderungen und Shell fragen, Auto = Dateiänderungen erlaubt / Shell
+  fragt, Bypass = alles Übliche erlaubt. Gilt beim Anlegen, beim Moduswechsel,
+  vor dem ersten Prompt älterer Sessions und für Subagenten (Modus des
+  Haupt-Chats). Live verifiziert: „Fragen“ fragt vor dem Schreiben, „Auto“
+  schreibt direkt.
 - **Berechtigungen beantworten mit Server 2.4.x:** Jede Antwort (auch die
   automatische Freigabe im Modus Auto/Bypass) scheiterte mit
   `Missing key at ["decision"]` – der Server erwartet jetzt `{ decision }`

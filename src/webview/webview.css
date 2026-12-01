@@ -325,11 +325,12 @@ html[dir="rtl"] .settings-wrap {
   inset-inline-start: 10px;
 }
 
-/* Fallback ohne JS: linke Composer-Kante. Die eigentliche Position setzt
-   positionModeMenu() per Inline-Style (left). */
+/* Fallback ohne JS: rechte Composer-Kante (Pill neben Senden). Die
+   eigentliche Position setzt positionModeMenu() per Inline-Style (left). */
 .mode-menu {
-  left: 10px;
-  right: auto;
+  inset-inline-start: auto;
+  inset-inline-end: 10px;
+  left: auto;
 }
 
 .model-menu-title,

@@ -665,11 +665,12 @@ export class ChatApp {
     this.slashBtn = iconButton("slash", t(this.locale, "openCommands"), () => this.openSlashMenu());
     composerActions.appendChild(this.slashBtn);
     composerActions.appendChild(this.modelPill);
-    composerActions.appendChild(this.modePill);
-    // Ring-Gauge hinter den Pills (am Rand stabil – der Stop-Button
-    // erscheint und verschwindet auf der anderen Seite).
+    // Ring-Gauge hinter der Modell-Pill.
     composerActions.appendChild(this.contextTipWrap);
     composerActions.appendChild(actionsSpacer);
+    // Permission-Modus direkt neben Senden: er bestimmt, was beim Senden
+    // ohne Rückfrage passieren darf.
+    composerActions.appendChild(this.modePill);
     composerActions.appendChild(this.sendBtn);
     const composer = el("div", "composer");
     this.composer = composer;
@@ -1521,7 +1522,9 @@ export class ChatApp {
     const menuW = this.modeMenu.offsetWidth;
     const pillLeft = this.modePill.offsetLeft;
     const pillRight = pillLeft + this.modePill.offsetWidth;
-    let left = document.documentElement.dir === "rtl" ? pillRight - menuW : pillLeft;
+    // Pill steht rechts neben Senden: Menü endet an ihrer Außenkante
+    // (LTR rechts, RTL links), damit es nicht über den Rand ragt.
+    let left = document.documentElement.dir === "rtl" ? pillLeft : pillRight - menuW;
     left = Math.max(0, Math.min(left, this.composer.clientWidth - menuW));
     this.modeMenu.style.left = `${left}px`;
     this.modeMenu.style.right = "auto";

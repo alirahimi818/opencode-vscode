@@ -2755,3 +2755,16 @@ it("Anfrage eines Hintergrund-Agenten: Hinweis auf der Karte, Chip „wartet auf
     "waiting for your approval"
   );
 });
+
+it("Modus-Pill steht direkt vor dem Senden-Button", async () => {
+  vi.resetModules();
+  installVsCodeApi();
+  document.body.innerHTML = '<div id="root"></div>';
+  document.documentElement.setAttribute("data-locale", "en");
+  await import("../../src/webview/webview");
+  const actions = document.querySelector(".composer-actions")!;
+  const children = Array.from(actions.children);
+  const send = children.findIndex((c) => c.classList.contains("send-btn"));
+  expect(children[send - 1]?.classList.contains("mode-pill")).toBe(true);
+  expect(children.findIndex((c) => c.classList.contains("composer-spacer"))).toBeLessThan(send - 1);
+});

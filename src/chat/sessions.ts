@@ -29,6 +29,7 @@ import type {
   SessionSummary
 } from "../protocol";
 import { formatModelRef } from "../modelref";
+import type { PermissionRule } from "./permissionMode";
 import { isPathInside } from "./paths";
 import { t, type Locale } from "../i18n";
 import { buildAuthHeader, payloadOf } from "../server/client";
@@ -496,6 +497,18 @@ export class SessionService {
       throw new ChatServerError("unknown", t(this.locale, "errUnknownServer"));
     }
     return parsed.data;
+  }
+
+  /**
+   * Berechtigungs-Regeln einer Session setzen (`PATCH /api/session/{id}`
+   * `{ permissions }`, Server 2.4.x; überschreiben die Standardregeln).
+   */
+  async setSessionPermissions(sessionID: string, rules: PermissionRule[]): Promise<void> {
+    const path = `/api/session/${encodeURIComponent(sessionID)}`;
+    const res = await this.call((signal) =>
+      this.request("PATCH", path, { permissions: rules }, signal)
+    );
+    this.ensureNoError(res);
   }
 
   async getSession(sessionID: string): Promise<SessionV2Info> {

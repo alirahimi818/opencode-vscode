@@ -36,7 +36,7 @@ import type {
 import { isWebviewMessage } from "./protocol";
 import type { ServerConfig } from "./config";
 import type { PermissionMode } from "./chat/permissionMode";
-import { shouldAutoApprove } from "./chat/permissionMode";
+import { sessionRulesFor, shouldAutoApprove } from "./chat/permissionMode";
 import type { ChatEvent } from "./chat/chatEvent";
 import type { ChatSessionState } from "./chat/chatState";
 import { createChatSessionState, messagesOf, reduceChatEvent } from "./chat/chatState";
@@ -361,6 +361,8 @@ export class ChatController {
   private readonly subagentStatus = new Map<string, SubagentJobStatus>();
   /** Server-Funktionen aus der Konfiguration (undefined = unbekannt). */
   private todoEnabled: boolean | undefined;
+  /** Session → Modus, dessen Server-Regeln zuletzt gesetzt wurden. */
+  private readonly appliedRules = new Map<string, PermissionMode>();
   /** Kind-Session (Subagent) → Eltern-Session; für Weiterleitung und Modus. */
   private readonly childParent = new Map<string, string>();
   /** Hintergrund-Aufgaben (Job-ID → Job), laufend und zuletzt beendet. */
@@ -1273,6 +1275,25 @@ export class ChatController {
     if (finalEmitted.some((m) => m.type === "busyChanged")) this.emitStatus();
   }
 
+  /**
+   * Setzt die Server-Regeln passend zum Permission-Modus (Subagenten: Modus
+   * des Haupt-Chats). Nur bei Änderung; ältere Server ohne Session-Regeln
+   * lehnen ab – dann bleibt es bei der Auto-Freigabe der Extension.
+   */
+  private async applySessionRules(sessionID: string): Promise<void> {
+    const s = this.sessions;
+    if (!s) return;
+    const mode = this.modeFor(this.rootOf(sessionID));
+    if (this.appliedRules.get(sessionID) === mode) return;
+    this.appliedRules.set(sessionID, mode);
+    try {
+      await s.setSessionPermissions(sessionID, sessionRulesFor(mode));
+      this.logLine(`Server-Regeln für ${sessionID}: ${mode}`);
+    } catch (err) {
+      this.logLine(`Server-Regeln für ${sessionID} nicht gesetzt: ${describeCause(err)}`);
+    }
+  }
+
   /** Oberste Session eines Subagenten-Baums (die Session selbst, wenn keine Kind-Session). */
   private rootOf(sessionID: string): string {
     let id = sessionID;
@@ -1870,6 +1891,8 @@ export class ChatController {
       this.broadcast({ type: "attachments", sessionID, attachments: chips });
       // Vorgemerktes Zurückspulen gilt mit der neuen Nachricht als bestätigt.
       await this.commitPendingRevert(sessionID);
+      // Server-Regeln zum Modus (auch für ältere Sessions ohne Regeln).
+      await this.applySessionRules(sessionID);
       const input = toPromptInput(trimmed, this.collectSendAttachments(chips));
       // „Stoppen und senden“: laufende Antwort erst unterbrechen.
       if (delivery === "interrupt" && this.sessionStates.get(sessionID)?.busy) {
@@ -2453,7 +2476,11 @@ export class ChatController {
     if (jobs.length === 0) return;
     for (const job of jobs) {
       this.jobs.set(job.id, { ...this.jobs.get(job.id), ...job });
-      if (job.childSessionID) this.childParent.set(job.childSessionID, job.sessionID);
+      if (job.childSessionID) {
+        this.childParent.set(job.childSessionID, job.sessionID);
+        // Neuer Subagent: Regeln des Haupt-Chats übernehmen.
+        if (job.status === "running") void this.applySessionRules(job.childSessionID);
+      }
     }
     const finished = [...this.jobs.values()].filter((j) => j.status !== "running");
     for (const old of finished.slice(0, Math.max(0, finished.length - MAX_FINISHED_JOBS))) {
@@ -2861,6 +2888,11 @@ export class ChatController {
     if (prev === mode) return;
     this.permissionModes.set(id, mode);
     this.logLine(`Permission-Modus für ${id}: ${prev} -> ${mode}`);
+    void this.applySessionRules(id);
+    // Laufende Subagenten folgen dem Modus ihres Haupt-Chats.
+    for (const [child] of this.childParent) {
+      if (child !== id && this.rootOf(child) === id) void this.applySessionRules(child);
+    }
     const st = this.sessionStates.get(id);
     if (st) {
       const pending = [...st.pendingPermissions.values()].filter((c) => !c.autoApproved);

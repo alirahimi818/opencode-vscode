@@ -35,3 +35,30 @@ export function shouldAutoApprove(mode: PermissionMode, action: string): boolean
   if (mode === "auto") return FILE_ACTIONS.has(action);
   return true; // "bypass"
 }
+
+/** Regel des Servers (`Permission.Rule`, OpenCode 2.4.x). */
+export interface PermissionRule {
+  action: string;
+  resource: string;
+  effect: "allow" | "ask" | "deny";
+}
+
+/**
+ * Regeln, die die Extension pro Session setzt (`PATCH /api/session/{id}`
+ * `{ permissions }`, live verifiziert 2.4.3: Session-Regeln haben Vorrang vor
+ * den Standardregeln). Ohne sie fragt der Server fast nie – Dateiänderungen
+ * im Projekt, Shell, Web-Suche sind standardmäßig erlaubt – und „Fragen“
+ * hätte keine Wirkung.
+ */
+export function sessionRulesFor(mode: PermissionMode): PermissionRule[] {
+  const rule = (action: string, effect: PermissionRule["effect"]): PermissionRule => ({
+    action,
+    resource: "*",
+    effect
+  });
+  if (mode === "ask") return [rule("edit", "ask"), rule("shell", "ask")];
+  if (mode === "auto") return [rule("edit", "allow"), rule("shell", "ask")];
+  return ["edit", "shell", "webfetch", "websearch", "external_directory"].map((a) =>
+    rule(a, "allow")
+  );
+}
