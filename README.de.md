@@ -92,16 +92,16 @@ npm-Paket `opencode-ai` installieren noch 1.x.
 
 Die meisten brauchen keine davon.
 
-| Einstellung                     | Standard          | Wirkung                                                                                                                                                                     |
-| ------------------------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `opencodeChat.serverUrl`        | _(nicht gesetzt)_ | Adresse des OpenCode-Servers. Nicht gesetzt = automatisch (OpenCode-Hintergrund-Dienst erkennen bzw. starten); ein explizit gesetzter Wert hat immer Vorrang                |
-| `opencodeChat.autoStartServer`  | `true`            | OpenCode automatisch starten, wenn es nicht erreichbar ist (Hintergrund-Dienst bzw. lokaler Server bei expliziter localhost-Adresse)                                        |
-| `opencodeChat.serverCommand`    | `opencode`        | OpenCode-Programm – wird automatisch gefunden; oder absoluter Pfad bzw. Befehlszeile wie `wsl.exe -e …`                                                                     |
-| `opencodeChat.defaultModel`     | _(leer)_          | Standardmodell als `providerID/modelID`; leer = Server-Standard                                                                                                             |
-| `opencodeChat.requestTimeout`   | `30000`           | Timeout (ms) für Anfragen ohne Streaming                                                                                                                                    |
-| `opencodeChat.includeWorkspace` | `false`           | Zusätzlich Name und Pfad des Workspace-Ordners mitsenden                                                                                                                    |
-| `opencodeChat.direction`        | `auto`            | Textrichtung: `auto`, `ltr` oder `rtl`                                                                                                                                      |
-| `opencodeChat.password`         | _(leer)_          | Festes Server-Passwort (schlägt das Passwort des erkannten Dienstes und das gespeicherte) – besser den Befehl **Server-Passwort setzen** nutzen (verschlüsselt gespeichert) |
+| Einstellung                     | Standard          | Wirkung                                                                                                                                                                                                     |
+| ------------------------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `opencodeChat.serverUrl`        | _(nicht gesetzt)_ | Adresse des OpenCode-Servers. Nicht gesetzt = automatisch (OpenCode-Hintergrund-Dienst erkennen bzw. starten); ein explizit gesetzter Wert hat immer Vorrang                                                |
+| `opencodeChat.autoStartServer`  | `true`            | OpenCode automatisch starten, wenn es nicht erreichbar ist (Hintergrund-Dienst bzw. lokaler Server bei expliziter localhost-Adresse)                                                                        |
+| `opencodeChat.serverCommand`    | `opencode`        | OpenCode-Programm – wird automatisch gefunden; oder absoluter Pfad bzw. Befehlszeile wie `wsl.exe -e …`                                                                                                     |
+| `opencodeChat.defaultModel`     | _(leer)_          | Standardmodell als `providerID/modelID`; leer = Server-Standard                                                                                                                                             |
+| `opencodeChat.requestTimeout`   | `30000`           | Timeout (ms) für Anfragen ohne Streaming                                                                                                                                                                    |
+| `opencodeChat.includeWorkspace` | `false`           | Zusätzlich Name und Pfad des Workspace-Ordners mitsenden                                                                                                                                                    |
+| `opencodeChat.direction`        | `auto`            | Textrichtung: `auto`, `ltr` oder `rtl`                                                                                                                                                                      |
+| `opencodeChat.password`         | _(leer)_          | Festes Server-Passwort für einen eigenen Server (schlägt das gespeicherte; ein erkannter Dienst nutzt immer sein eigenes) – besser den Befehl **Server-Passwort setzen** nutzen (verschlüsselt gespeichert) |
 
 **Eigener Server?** Selbst starten mit `OPENCODE_SERVER_PASSWORD=… opencode serve --port 4096`
 und dasselbe Passwort über **OpenCode Chat: Server-Passwort setzen** eintragen.

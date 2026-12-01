@@ -2910,6 +2910,29 @@ describe("ChatController: Entwürfe und Prompt-Verlauf", () => {
   });
 });
 
+describe("ChatController: Suchleiste (Esc-Kontext)", () => {
+  it("Kontext gilt, solange ein Webview die Suche offen hat; Schließen/Reload setzt zurück", async () => {
+    const h = makeHarness();
+    const setSearchOpen = vi.fn();
+    h.actions.setSearchOpen = setSearchOpen;
+    const c = makeController(h);
+    const a = makeWebview();
+    const b = makeWebview();
+    const regA = c.controller.registerWebview(a.wv);
+    c.controller.registerWebview(b.wv);
+    a.send({ type: "searchState", open: true });
+    b.send({ type: "searchState", open: true });
+    await settle();
+    expect(setSearchOpen.mock.calls).toEqual([[true]]);
+    b.send({ type: "ready" }); // b neu geladen → zählt nicht mehr
+    await settle();
+    expect(setSearchOpen.mock.calls).toEqual([[true]]);
+    regA.dispose(); // a geschlossen → niemand mehr
+    await settle();
+    expect(setSearchOpen.mock.calls).toEqual([[true], [false]]);
+  });
+});
+
 describe("ChatController: Agenten", () => {
   it("useAgent wechselt den Agenten der Session (optimistisch, switchAgent)", async () => {
     const h = makeHarness();

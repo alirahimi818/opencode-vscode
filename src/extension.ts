@@ -594,9 +594,10 @@ export function activate(context: vscode.ExtensionContext): void {
     try {
       const res = await writeTodoSetting(workspaceFolder(), enabled);
       controller.setTodoEnabled(res.enabled);
-      serverLog.appendLine(`[Konfiguration] experimental.todo = ${enabled} (${res.file})`);
+      const files = res.files.join(", ");
+      serverLog.appendLine(`[Konfiguration] experimental.todo = ${enabled} (${files})`);
       void vscode.window.showInformationMessage(
-        t(locale, enabled ? "todoEnabledInfo" : "todoDisabledInfo", { file: res.file })
+        t(locale, enabled ? "todoEnabledInfo" : "todoDisabledInfo", { file: files })
       );
     } catch (err) {
       void vscode.window.showErrorMessage(
@@ -619,8 +620,11 @@ export function activate(context: vscode.ExtensionContext): void {
     const cfg = vscode.workspace.getConfiguration("opencodeChat");
     const input = await vscode.window.showInputBox({
       prompt: t(locale, "serverUrlInputPrompt"),
-      placeHolder: "http://127.0.0.1:28894",
-      value: explicitServerUrl() ?? current,
+      placeHolder: current || "http://127.0.0.1:4096",
+      // Nur eine explizit gesetzte Adresse vorbelegen: Die erkannte Dienst-
+      // Adresse hat einen zufälligen Port – mit Enter übernommen, würde sie
+      // die Erkennung dauerhaft abschalten. Sie steht als Platzhalter da.
+      value: explicitServerUrl() ?? "",
       validateInput: (v) => {
         const value = v.trim();
         if (value === "") return null; // leer = zurück zur Erkennung
@@ -1241,7 +1245,15 @@ function createActions(
       const files = options?.kind === "tool" ? null : reconstructFromPatch(patch);
       const excerpt = files ? null : excerptFromPatch(patch);
       if (excerpt) {
-        const title = t(locale, "diffTitleTool", { file: path.basename(file) });
+        const title = t(
+          locale,
+          options?.kind === "revert"
+            ? "diffTitleRevert"
+            : options?.kind === "session"
+              ? "diffTitleSession"
+              : "diffTitleTool",
+          { file: path.basename(file) }
+        );
         await vscode.commands.executeCommand(
           "vscode.diff",
           diffDocuments.put(file, "before", excerpt.before),

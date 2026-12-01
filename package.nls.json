@@ -16,7 +16,7 @@
   "cmdInsertAtCursor": "OpenCode Chat: Insert Code at Cursor",
   "cmdOpenCodeFile": "OpenCode Chat: Open Code in New File",
   "cfgServerUrl": "Base URL of the OpenCode server. Not explicitly set (or empty) = automatic: a running OpenCode background service (e.g. the desktop app) is detected; if none is running, the extension starts it itself (`opencode service start`). An explicitly set value always takes precedence.",
-  "cfgPassword": "Server password of the local OpenCode server. A non-empty value takes precedence over the password stored in SecretStorage (command 'OpenCode Chat: Set Server Password'). Empty (default) = use the stored password; without a stored password the server generates one.",
+  "cfgPassword": "Server password of the local OpenCode server. A non-empty value takes precedence over the password stored in SecretStorage (command 'OpenCode Chat: Set Server Password'). Empty (default) = use the stored password; without a stored password the server generates one. Not used for an auto-detected OpenCode background service – it always uses its own password.",
   "cfgDefaultModel": "Default model in providerID/modelID format (e.g. twos/qwen3.8-27b). Empty = server default. The selection chosen per workspace takes precedence.",
   "cfgRequestTimeout": "Timeout in ms for non-streaming server calls.",
   "cfgIncludeWorkspace": "Append the active workspace folder name and path as context to the prompt. Disabled (default), because the server runs in the workspace anyway – the preamble text would only be noise in the prompt.",

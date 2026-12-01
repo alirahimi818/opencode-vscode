@@ -353,6 +353,8 @@ export class ChatController {
   private readonly subagentStatus = new Map<string, SubagentJobStatus>();
   /** Server-Funktionen aus der Konfiguration (undefined = unbekannt). */
   private todoEnabled: boolean | undefined;
+  /** Webviews mit offener Suchleiste (Kontext-Schlüssel für Esc). */
+  private readonly searchOpenWebviews = new Set<WebviewLike>();
   /** Zuletzt geladene Dateiänderungen pro Session (Änderungs-Panel). */
   private readonly changes = new Map<string, SessionFileDiff[]>();
   private selectedModel: ModelRef | null = null;
@@ -682,8 +684,23 @@ export class ChatController {
         this.pendingAgents.delete(wv);
         this.pendingModes.delete(wv);
         if (this.panelWebview === wv) this.panelWebview = null;
+        this.setSearchOpenFor(wv, false);
       }
     };
+  }
+
+  /**
+   * Suchleiste je Webview: Der Kontext-Schlüssel (Esc stoppt nicht) gilt,
+   * solange irgendein Webview die Suche offen hat; geschlossene oder neu
+   * geladene Webviews zählen nicht mehr.
+   */
+  private setSearchOpenFor(wv: WebviewLike | undefined, open: boolean): void {
+    if (!wv) return;
+    const before = this.searchOpenWebviews.size > 0;
+    if (open) this.searchOpenWebviews.add(wv);
+    else this.searchOpenWebviews.delete(wv);
+    const after = this.searchOpenWebviews.size > 0;
+    if (before !== after) this.safeRun(() => this.actions.setSearchOpen?.(after));
   }
 
   /**
@@ -2808,6 +2825,8 @@ export class ChatController {
     switch (msg.type) {
       case "ready":
         this.logLine(`Webview bereit (aktueller Status: ${this.status})`);
+        // Neu geladenes Webview: eine vorher offene Suche ist weg.
+        this.setSearchOpenFor(target, false);
         this.sendSnapshot(target);
         if (this.pendingCatalog && target === this.panelWebview) {
           this.postTo(target, { type: "showCatalog", what: this.pendingCatalog });
@@ -2869,7 +2888,7 @@ export class ChatController {
         this.saveDraft(msg.sessionID, msg.text);
         return;
       case "searchState":
-        this.safeRun(() => this.actions.setSearchOpen?.(msg.open));
+        this.setSearchOpenFor(target, msg.open);
         return;
       case "setTodo":
         this.safeRun(() => this.actions.setTodoEnabled?.(msg.enabled));

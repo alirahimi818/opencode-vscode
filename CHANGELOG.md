@@ -170,8 +170,9 @@ die Versionierung folgt [SemVer](https://semver.org/lang/de/).
   Server mit falschem Passwort auf Port 4096 wird umgangen statt
   angemeckert. Der eigene Server-Prozess bleibt für eine explizite
   localhost-Adresse und für Befehlszeilen wie `wsl.exe -e …`.
-- **Passwort-Priorität:** explizite `opencodeChat.password`-Einstellung >
-  Passwort des erkannten Dienstes > SecretStorage.
+- **Passwort-Priorität:** Ein erkannter Dienst nutzt immer sein eigenes
+  Passwort aus `service.json` (mit dem die Erkennung ihn gerade bestätigt
+  hat); sonst explizite `opencodeChat.password`-Einstellung > SecretStorage.
 - **Auto-Start:** wird nicht für einen erkannten externen Service
   ausgeführt (kein zweiter Server); stirbt der Dienst, greift der
   bisherige Auto-Start auf `http://127.0.0.1:4096` als Fallback.

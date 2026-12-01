@@ -2057,3 +2057,106 @@ it("Entwurf pro Chat + Verlauf mit ↑/↓", async () => {
   expect(posts).toContainEqual({ type: "saveDraft", sessionID: "ses_b", text: "" });
   expect(input.value).toBe("");
 });
+
+it("Review-Fixes: Zurückspulen-Buttons folgen busy, fremde Änderungen verworfen, Verlauf öffnet kein /-Menü, Diff behält „-- “-Zeilen", async () => {
+  vi.resetModules();
+  installVsCodeApi();
+  posts.length = 0;
+  document.body.innerHTML = '<div id="root"></div>';
+  document.documentElement.setAttribute("data-locale", "en");
+  await import("../../src/webview/webview");
+  const send = (data: unknown): void => {
+    window.dispatchEvent(new MessageEvent("message", { data }));
+  };
+  const wait = (ms = 30): Promise<void> => new Promise((r) => setTimeout(r, ms));
+  const user = (id: string, text: string) => ({
+    id,
+    sessionID: "ses_r",
+    role: "user",
+    timestamp: 1,
+    text
+  });
+  send({ type: "connection", status: "connected" });
+  send({ type: "promptHistory", items: ["/review"] });
+  send({
+    type: "chatState",
+    sessionID: "ses_r",
+    messages: [
+      user("msg_u1", "erste"),
+      {
+        id: "a1",
+        sessionID: "ses_r",
+        role: "assistant",
+        timestamp: 2,
+        parts: [
+          {
+            id: "t1",
+            kind: "tool",
+            toolName: "edit",
+            toolStatus: "success",
+            fileDiffs: [
+              {
+                file: "a.sql",
+                status: "modified",
+                additions: 1,
+                deletions: 1,
+                patch: "--- a.sql\n+++ a.sql\n@@ -1,1 +1,1 @@\n--- alte Notiz\n+select 1;\n"
+              }
+            ]
+          }
+        ]
+      },
+      user("msg_u2", "zweite")
+    ],
+    busy: false,
+    attachments: [],
+    permissions: [],
+    questions: [],
+    model: null,
+    models: [],
+    permissionMode: "ask"
+  });
+  await wait();
+  const rewindOn = (id: string): boolean =>
+    document.querySelector(`.msg[data-id="${id}"] button[aria-label^="Rewind to here"]`) !== null;
+  expect(rewindOn("msg_u1")).toBe(true);
+  send({ type: "busyChanged", sessionID: "ses_r", busy: true });
+  await wait();
+  expect(rewindOn("msg_u1")).toBe(false);
+  send({ type: "busyChanged", sessionID: "ses_r", busy: false });
+  await wait();
+  expect(rewindOn("msg_u1")).toBe(true);
+
+  // Diff: die gelöschte Zeile „-- alte Notiz“ (im Patch „--- alte Notiz“) bleibt sichtbar.
+  const pre = document.querySelector(".tool-diff-pre")!;
+  expect(Array.from(pre.children).map((c) => c.textContent)).toEqual([
+    "@@ -1,1 +1,1 @@\n",
+    "--- alte Notiz\n",
+    "+select 1;\n"
+  ]);
+
+  // Verspätete Änderungen eines anderen Chats werden ignoriert.
+  document.querySelector<HTMLButtonElement>('button[aria-label="Changes in this chat"]')!.click();
+  send({
+    type: "sessionChanges",
+    sessionID: "ses_ANDERS",
+    files: [{ file: "x.ts", status: "modified", additions: 1, deletions: 0 }]
+  });
+  await wait();
+  expect(document.querySelector(".changes-panel")!.textContent).not.toContain("x.ts");
+
+  // Verlauf mit „/review“: kein Befehlsmenü, ↑ blättert weiter.
+  const input = document.querySelector<HTMLTextAreaElement>("textarea")!;
+  input.value = "";
+  input.setSelectionRange(0, 0);
+  const up = (): void => {
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true })
+    );
+  };
+  up(); // zweite
+  up(); // erste
+  up(); // /review
+  expect(input.value).toBe("/review");
+  expect(document.querySelector<HTMLElement>(".slash-menu")!.hidden).toBe(true);
+});

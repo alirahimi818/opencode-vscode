@@ -151,12 +151,12 @@ describe("ConfigService.get", () => {
     expect(cfg.discoveredService).toBe(true);
   });
 
-  it("gibt der expliziten Passwort-Einstellung Vorrang vor dem erkannten Dienst", async () => {
+  it("nutzt für einen erkannten Dienst immer dessen Passwort (alte Einstellung → sonst 401)", async () => {
     discoveryState.result = discoveredService;
     configValues.set("password", "aus-einstellung");
     const cfg = await service().get();
     expect(cfg.baseUrl).toBe(discoveredService.baseUrl);
-    expect(cfg.password).toBe("aus-einstellung");
+    expect(cfg.password).toBe(discoveredService.password);
     expect(cfg.discoveredService).toBe(true);
   });
 

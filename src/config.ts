@@ -106,22 +106,24 @@ export class ConfigService {
 
   async get(): Promise<ServerConfig> {
     const cfg = readConfig();
-    const settingPassword = cfg.password; // roher Einstellungswert
     const secret = (await this.context.secrets.get(this.secretKey)) || undefined;
-    cfg.password = resolvePassword(settingPassword, secret);
+    cfg.password = resolvePassword(cfg.password, secret);
 
     // Service-Discovery: nur, wenn serverUrl nicht explizit gesetzt ist.
     // Priorität: explizite serverUrl > erkannter Dienst > Default 4096.
-    // Ein erkanter Dienst ersetzt Basis-URL und Passwort (außer die
-    // Einstellung opencodeChat.password überschreibt es ebenfalls);
-    // bei Fehlern bleibt das bisherige Verhalten bestehen.
+    // Ein erkannter Dienst ersetzt Basis-URL und Passwort (das Passwort aus
+    // service.json, mit dem die Probe gerade erfolgreich war); bei Fehlern
+    // bleibt das bisherige Verhalten bestehen.
     if (explicitServerUrl() === null) {
       try {
         const service = await discoverService();
         if (service) {
           cfg.baseUrl = service.baseUrl;
           cfg.discoveredService = true;
-          if (!settingPassword) cfg.password = service.password;
+          // Immer das Passwort des Dienstes: Die Probe hat genau damit
+          // bestätigt; eine (alte) Passwort-Einstellung gehört zu einem
+          // anderen Server und führte hier sonst dauerhaft zu 401.
+          cfg.password = service.password;
         }
       } catch {
         // Discovery-Fehler (z. B. fetch nicht verfügbar) → Default-Ziel.

@@ -86,16 +86,16 @@ package `opencode-ai` still install 1.x.
 
 Most people need none of these.
 
-| Setting                         | Default    | What it does                                                                                                                                   |
-| ------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `opencodeChat.serverUrl`        | _(unset)_  | Address of the OpenCode server. Unset = automatic (detect or start the OpenCode background service); an explicitly set value always wins       |
-| `opencodeChat.autoStartServer`  | `true`     | Start OpenCode automatically when it is not reachable (background service, or a local server for an explicit localhost address)                |
-| `opencodeChat.serverCommand`    | `opencode` | OpenCode program – found automatically; or an absolute path or a command line such as `wsl.exe -e …`                                           |
-| `opencodeChat.defaultModel`     | _(empty)_  | Default model as `providerID/modelID`; empty = server default                                                                                  |
-| `opencodeChat.requestTimeout`   | `30000`    | Timeout (ms) for non-streaming requests                                                                                                        |
-| `opencodeChat.includeWorkspace` | `false`    | Also send the workspace folder name and path                                                                                                   |
-| `opencodeChat.direction`        | `auto`     | Text direction: `auto`, `ltr` or `rtl`                                                                                                         |
-| `opencodeChat.password`         | _(empty)_  | Fixed server password (beats the detected service password and the stored one) – prefer the **Set server password** command (stored encrypted) |
+| Setting                         | Default    | What it does                                                                                                                                                             |
+| ------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `opencodeChat.serverUrl`        | _(unset)_  | Address of the OpenCode server. Unset = automatic (detect or start the OpenCode background service); an explicitly set value always wins                                 |
+| `opencodeChat.autoStartServer`  | `true`     | Start OpenCode automatically when it is not reachable (background service, or a local server for an explicit localhost address)                                          |
+| `opencodeChat.serverCommand`    | `opencode` | OpenCode program – found automatically; or an absolute path or a command line such as `wsl.exe -e …`                                                                     |
+| `opencodeChat.defaultModel`     | _(empty)_  | Default model as `providerID/modelID`; empty = server default                                                                                                            |
+| `opencodeChat.requestTimeout`   | `30000`    | Timeout (ms) for non-streaming requests                                                                                                                                  |
+| `opencodeChat.includeWorkspace` | `false`    | Also send the workspace folder name and path                                                                                                                             |
+| `opencodeChat.direction`        | `auto`     | Text direction: `auto`, `ltr` or `rtl`                                                                                                                                   |
+| `opencodeChat.password`         | _(empty)_  | Fixed server password for your own server (beats the stored one; a detected service always uses its own) – prefer the **Set server password** command (stored encrypted) |
 
 **Own server?** Start it yourself with `OPENCODE_SERVER_PASSWORD=… opencode serve --port 4096`
 and enter the same password via **OpenCode Chat: Set server password**.

@@ -281,41 +281,50 @@ async function createAgent(
 }
 
 /**
- * Effektiver Zustand der Aufgabenliste (`experimental.todo`): die
- * Projekt-Konfiguration überschreibt die globale; nirgends gesetzt = aus
- * (Server-Default). `file` = wohin ein Umschalten schreibt – die Datei, die
- * den Wert festlegt, sonst die globale Konfiguration.
+ * Effektiver Zustand der Aufgabenliste (`experimental.todo`). OpenCode führt
+ * mehrere Projekt-Dateien zusammen (`opencode.json(c)` im Projekt, dann
+ * `.opencode/opencode.json(c)` mit höherem Vorrang); die Projekt-
+ * Konfiguration überschreibt die globale, nirgends gesetzt = aus.
+ * `files` = wohin ein Umschalten schreibt: alle Projekt-Dateien, die den
+ * Wert setzen (so stimmt das Ergebnis unabhängig von ihrer Reihenfolge),
+ * sonst die globale Konfiguration.
  */
 export async function readTodoSetting(
   workspace: string | undefined
-): Promise<{ enabled: boolean; file: string }> {
-  const firstExisting = async (scope: Scope): Promise<string | undefined> => {
-    for (const file of configCandidates(scope, workspace)) if (await exists(file)) return file;
-    return undefined;
-  };
-  const flagOf = async (file: string | undefined): Promise<boolean | undefined> => {
-    if (!file) return undefined;
+): Promise<{ enabled: boolean; files: string[] }> {
+  const flagOf = async (file: string): Promise<boolean | undefined> => {
     try {
       return todoFlag(await fs.readFile(file, "utf8"));
     } catch {
       return undefined;
     }
   };
-  const projectFile = await firstExisting("project");
-  const project = await flagOf(projectFile);
-  if (projectFile && project !== undefined) return { enabled: project, file: projectFile };
-  const globalFile = (await firstExisting("global")) ?? configCandidates("global")[0]!;
-  return { enabled: (await flagOf(globalFile)) ?? false, file: globalFile };
+  // Kandidaten in Vorrang-Reihenfolge (niedrig → hoch); der letzte gewinnt.
+  const defining: { file: string; value: boolean }[] = [];
+  for (const file of configCandidates("project", workspace)) {
+    const value = await flagOf(file);
+    if (value !== undefined) defining.push({ file, value });
+  }
+  const winner = defining[defining.length - 1];
+  if (winner) return { enabled: winner.value, files: defining.map((d) => d.file) };
+  let globalFile = configCandidates("global")[0]!;
+  for (const file of configCandidates("global")) {
+    if (await exists(file)) {
+      globalFile = file;
+      break;
+    }
+  }
+  return { enabled: (await flagOf(globalFile)) ?? false, files: [globalFile] };
 }
 
-/** Schaltet die Aufgabenliste um; liefert den neuen Zustand und die Datei. */
+/** Schaltet die Aufgabenliste um; liefert den neuen Zustand und die Dateien. */
 export async function writeTodoSetting(
   workspace: string | undefined,
   enabled: boolean
-): Promise<{ enabled: boolean; file: string }> {
-  const { file } = await readTodoSetting(workspace);
-  await updateConfig(file, (text) => setTodoFlag(text, enabled));
-  return { enabled, file };
+): Promise<{ enabled: boolean; files: string[] }> {
+  const { files } = await readTodoSetting(workspace);
+  for (const file of files) await updateConfig(file, (text) => setTodoFlag(text, enabled));
+  return { enabled, files };
 }
 
 /** Erste vorhandene Konfigurationsdatei des Scopes, sonst die Standard-Datei. */

@@ -581,7 +581,10 @@ export class ChatApp {
     this.input.addEventListener("input", () => {
       this.autogrow();
       this.slashIndex = 0;
-      this.updateSlashMenu();
+      // Beim Blättern im Verlauf (z. B. „/review“) kein Befehlsmenü öffnen –
+      // sonst übernähmen ↑/↓/Enter das Menü statt des Verlaufs.
+      if (this.historyNavigating) this.closeSlashMenu();
+      else this.updateSlashMenu();
       this.updateComposerDirection();
       // Eigene Eingabe beendet das Blättern im Verlauf und wird Entwurf.
       if (!this.historyNavigating) this.historyIndex = -1;
@@ -1936,6 +1939,8 @@ export class ChatApp {
         this.renderTodoItem();
         break;
       case "sessionChanges":
+        // Verspätete Antwort für einen anderen Chat (nach Chat-Wechsel) verwerfen.
+        if ((raw.sessionID || null) !== this.state.activeSessionID) break;
         this.changes = {
           sessionID: raw.sessionID,
           files: raw.files,
@@ -2814,6 +2819,12 @@ export class ChatApp {
     const lastAssistant = this.lastMessageOfRole("assistant");
     if (lastUser) ids.add(lastUser.id);
     if (lastAssistant) ids.add(lastAssistant.id);
+    // Auch „Bis hierher zurückspulen“ (jede Nutzernachricht) und „Erneut
+    // versuchen“ (Fehler) hängen am Busy-Zustand – nur gerenderte zählen.
+    for (const m of this.state.messages) {
+      if (!this.messageEls.has(m.id)) continue;
+      if (m.role === "user" || m.error?.retryable) ids.add(m.id);
+    }
     for (const id of ids) this.scheduleMessageRender(id);
   }
 
@@ -3059,9 +3070,11 @@ export class ChatApp {
     head.appendChild(open);
     box.appendChild(head);
     const pre = el("pre", "tool-diff-pre");
-    const lines = f.patch
-      .split("\n")
-      .filter((l) => !/^(Index: |={3,}|--- |\+\+\+ |diff --git |index )/.test(l) && l !== "");
+    // Kopfzeilen (Index/---/+++) nur VOR dem ersten Hunk entfernen – eine
+    // gelöschte Zeile „-- Kommentar“ erscheint im Patch als „--- Kommentar“.
+    const all = f.patch.split("\n");
+    const firstHunk = all.findIndex((l) => l.startsWith("@@"));
+    const lines = (firstHunk >= 0 ? all.slice(firstHunk) : all).filter((l) => l !== "");
     const MAX_DIFF_LINES = 400;
     for (const line of lines.slice(0, MAX_DIFF_LINES)) {
       const cls = line.startsWith("@@")

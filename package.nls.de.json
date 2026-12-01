@@ -16,7 +16,7 @@
   "cmdInsertAtCursor": "OpenCode Chat: Code an Cursor einfügen",
   "cmdOpenCodeFile": "OpenCode Chat: Code in neuer Datei öffnen",
   "cfgServerUrl": "Base-URL des OpenCode-Servers. Nicht explizit gesetzt (oder leer) = automatisch: ein laufender OpenCode-Hintergrund-Dienst (z. B. der Desktop-App) wird erkannt; läuft keiner, startet die Extension ihn selbst (`opencode service start`). Ein explizit gesetzter Wert hat immer Vorrang.",
-  "cfgPassword": "Server-Passwort des lokalen OpenCode-Servers. Ein nicht-leerer Wert hat Vorrang vor dem im SecretStorage gespeicherten Passwort (Befehl 'OpenCode Chat: Server-Passwort setzen'). Leer (Standard) = gespeichertes Passwort nutzen; ohne gespeichertes Passwort generiert der Server eines.",
+  "cfgPassword": "Server-Passwort des lokalen OpenCode-Servers. Ein nicht-leerer Wert hat Vorrang vor dem im SecretStorage gespeicherten Passwort (Befehl 'OpenCode Chat: Server-Passwort setzen'). Leer (Standard) = gespeichertes Passwort nutzen; ohne gespeichertes Passwort generiert der Server eines. Gilt nicht für einen automatisch erkannten OpenCode-Hintergrund-Dienst – der nutzt immer sein eigenes Passwort.",
   "cfgDefaultModel": "Standard-Modell im Format providerID/modelID (z. B. twos/qwen3.8-27b). Leer = Server-Default. Die pro Workspace gewählte Auswahl hat Vorrang.",
   "cfgRequestTimeout": "Timeout in ms für nicht-streamende Server-Aufrufe.",
   "cfgIncludeWorkspace": "Aktiven Workspace-Ordner-Namen und -Pfad als Kontext zum Prompt hinzufügen. Deaktiviert (Standard), da der Server ohnehin im Workspace laeuft – der Praeambul-Text waere nur Rauschen im Prompt.",
