@@ -1,8 +1,7 @@
 /**
- * Verwaltungs-Modal im Webview: Skills und MCP-Server in zwei Tabs –
- * statt der QuickPick-Dialoge oben im VS-Code-Fenster. Das Modal hält nur
- * Anzeige-Zustand; Daten kommen als `catalog`-Nachricht, Aktionen gehen als
- * `catalogAction` (bzw. `attachSkill`) an die Extension.
+ * Verwaltungs-Modal im Webview: Skills, Agenten und MCP-Server – statt der QuickPick-Dialoge
+ * im VS-Code-Fenster. Hält nur Anzeige-Zustand; Daten kommen als `catalog`-Nachricht,
+ * Aktionen gehen als `catalogAction` (bzw. `attachSkill`) an die Extension.
  */
 import type {
   AgentView,
@@ -131,7 +130,6 @@ export class CatalogModal {
     this.returnFocus?.focus();
   }
 
-  /** Neuer Datenstand von der Extension. */
   update(data: CatalogData): void {
     this.data[data.what] = data;
     if (this.isOpen && data.what === this.tab) this.render();
@@ -140,8 +138,6 @@ export class CatalogModal {
   private send(action: CatalogAction): void {
     this.post({ type: "catalogAction", action });
   }
-
-  // -------------------------------------------------------------------------
 
   private render(): void {
     for (const [id, b] of this.tabButtons) {
@@ -195,8 +191,6 @@ export class CatalogModal {
     sel.value = hasWorkspace ? "project" : "global";
     return sel;
   }
-
-  // ---------- Skills ----------
 
   private renderSkills(data: CatalogData | null): HTMLElement {
     const L = this.locale;
@@ -340,8 +334,6 @@ export class CatalogModal {
     );
     return form;
   }
-
-  // ---------- Agenten ----------
 
   private renderAgents(data: CatalogData | null): HTMLElement {
     const L = this.locale;
@@ -497,8 +489,6 @@ export class CatalogModal {
     );
     return form;
   }
-
-  // ---------- MCP ----------
 
   private renderMcp(data: CatalogData | null): HTMLElement {
     const L = this.locale;

@@ -24,7 +24,6 @@ export class DiagnosticLog {
     }
   }
 
-  /** Zeigt den Kanal im OUTPUT-Tab an. */
   reveal(): void {
     this.channel.show(true);
   }

@@ -44,7 +44,6 @@ export function baseLanguage(language: string | null | undefined): string {
   return (language ?? "").toLowerCase().split(/[-_]/)[0] ?? "";
 }
 
-/** True, wenn die Basis-Sprache des Tags rechtsläufig ist. */
 export function isRtlLanguage(language: string | null | undefined): boolean {
   return RTL_BASE_LANGUAGES.has(baseLanguage(language));
 }

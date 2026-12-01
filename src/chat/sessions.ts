@@ -96,7 +96,6 @@ function isRecord(x: unknown): x is Record<string, unknown> {
   return typeof x === "object" && x !== null;
 }
 
-/** SessionV2Info in die Webview-Ansicht; lokale Titel und Busy-Flag optional. */
 /**
  * Leere Session: ohne Titel, ohne Kosten und ohne einen einzigen Token –
  * also nie beantwortet. Entsteht, wenn nach dem Anlegen der erste Prompt
@@ -113,6 +112,7 @@ export function isEmptySession(info: SessionV2Info): boolean {
   return counts.every((n) => typeof n !== "number" || n === 0);
 }
 
+/** SessionV2Info in die Webview-Ansicht; lokale Titel und Busy-Flag optional. */
 export function sessionToSummary(
   info: SessionV2Info,
   extra?: { localTitle?: string; busy?: boolean }
@@ -384,7 +384,6 @@ interface SdkOkResult<T> {
   request?: unknown;
 }
 
-/** Bricht einen SDK-Aufruf nach `timeoutMs` ab (Zeitüberschreitung). */
 async function withTimeout<T>(
   run: (signal: AbortSignal) => Promise<T>,
   timeoutMs: number
@@ -866,11 +865,6 @@ export class SessionService {
   }
 
   /**
-   * MCP-Server zur Laufzeit verbinden/trennen
-   * (`POST /api/experimental/mcp/{name}/connect|disconnect` → 204).
-   * Nicht persistent – dauerhaft (de)aktivieren geht über opencode.json.
-   */
-  /**
    * Session auf dem Server umbenennen (`PATCH /api/session/{id}` `{ title }`
    * → 204, Event `session.renamed`; live verifiziert, Server 2.3.2 – im
    * SDK 1.19.6 fehlend).
@@ -1020,6 +1014,11 @@ export class SessionService {
     return o === "succeeded" || o === "failed" || o === "interrupted" ? o : undefined;
   }
 
+  /**
+   * MCP-Server zur Laufzeit verbinden/trennen
+   * (`POST /api/experimental/mcp/{name}/connect|disconnect` → 204).
+   * Nicht persistent – dauerhaft (de)aktivieren geht über opencode.json.
+   */
   async setMcpConnected(
     name: string,
     connected: boolean,

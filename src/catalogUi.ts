@@ -65,10 +65,6 @@ function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-// ---------------------------------------------------------------------------
-// Daten
-// ---------------------------------------------------------------------------
-
 interface ConfigHit {
   scope: Scope;
   file: string;
@@ -131,7 +127,6 @@ async function agentFileOf(
   return undefined;
 }
 
-/** Lädt die Modal-Daten und schickt sie an das Webview. */
 export async function sendCatalog(
   deps: CatalogDeps,
   what: CatalogTab,
@@ -164,10 +159,6 @@ export async function sendCatalog(
   }
   deps.controller.postCatalog(data, target);
 }
-
-// ---------------------------------------------------------------------------
-// Aktionen
-// ---------------------------------------------------------------------------
 
 /** Führt eine Modal-Aktion aus und schickt danach den neuen Stand. */
 export async function runCatalogAction(
@@ -281,13 +272,12 @@ async function createAgent(
 }
 
 /**
- * Effektiver Zustand der Aufgabenliste (`experimental.todo`). OpenCode führt
- * mehrere Projekt-Dateien zusammen (`opencode.json(c)` im Projekt, dann
- * `.opencode/opencode.json(c)` mit höherem Vorrang); die Projekt-
- * Konfiguration überschreibt die globale, nirgends gesetzt = aus.
- * `files` = wohin ein Umschalten schreibt: alle Projekt-Dateien, die den
- * Wert setzen (so stimmt das Ergebnis unabhängig von ihrer Reihenfolge),
- * sonst die globale Konfiguration.
+ * Effektiver Zustand der Aufgabenliste (`experimental.todo`). OpenCode
+ * fügt zusammen: `opencode.json(c)` im Projekt, dann
+ * `.opencode/opencode.json(c)` (höherer Vorrang); Projekt überschreibt
+ * global, nirgends gesetzt = aus. `files` = wohin ein Umschalten schreibt:
+ * alle Projekt-Dateien, die den Wert setzen (reihenfolgenunabhängig), sonst
+ * die globale Konfiguration.
  */
 export async function readTodoSetting(
   workspace: string | undefined
@@ -317,7 +307,6 @@ export async function readTodoSetting(
   return { enabled: (await flagOf(globalFile)) ?? false, files: [globalFile] };
 }
 
-/** Schaltet die Aufgabenliste um; liefert den neuen Zustand und die Dateien. */
 export async function writeTodoSetting(
   workspace: string | undefined,
   enabled: boolean
@@ -334,7 +323,6 @@ async function targetConfigFile(deps: CatalogDeps, scope: Scope): Promise<string
   return candidates[0];
 }
 
-/** Liest, transformiert und schreibt eine Konfigurationsdatei. */
 async function updateConfig(file: string, change: (text: string) => string): Promise<void> {
   let text = "";
   try {

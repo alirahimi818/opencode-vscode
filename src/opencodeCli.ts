@@ -42,7 +42,6 @@ export function defaultCliEnv(): CliEnv {
   return { platform: process.platform, env: process.env, home: homedir(), exists: existsSync };
 }
 
-/** Ergebnis eines CLI-Aufrufs. */
 export interface CliResult {
   code: number | null;
   stdout: string;

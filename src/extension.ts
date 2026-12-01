@@ -917,10 +917,6 @@ export function deactivate(): void {
   // Subscriptionen und Controller werden über context.subscriptions.dispose() geräumt.
 }
 
-// ---------------------------------------------------------------------------
-// Statusleiste
-// ---------------------------------------------------------------------------
-
 function updateStatusBar(
   item: vscode.StatusBarItem,
   status: ConnectionStatus,
@@ -980,10 +976,6 @@ function updateStatusBar(
   item.show();
 }
 
-// ---------------------------------------------------------------------------
-// Webviews
-// ---------------------------------------------------------------------------
-
 class ChatViewProvider implements vscode.WebviewViewProvider {
   public static readonly viewType = "opencodeChat.chat";
 
@@ -1034,10 +1026,6 @@ class ChatViewProvider implements vscode.WebviewViewProvider {
     );
   }
 }
-
-// ---------------------------------------------------------------------------
-// Custom Editor: Chat-Tabs im Editor, die einen Window-Reload überleben
-// ---------------------------------------------------------------------------
 
 const CHAT_TAB_SCHEME = "opencodechat";
 
@@ -1209,10 +1197,6 @@ function webviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri, locale: 
 </html>`;
 }
 
-// ---------------------------------------------------------------------------
-// VS Code-Adapter (Aktionen der ChatController)
-// ---------------------------------------------------------------------------
-
 function createActions(
   openEditorPanel: (initial?: string | null) => void,
   openNewChatTab: () => void,
@@ -1301,16 +1285,13 @@ function createActions(
   };
 }
 
-// ---------------------------------------------------------------------------
-// Diff-Editor: Datei-Stände aus Server-Patches (nur im Speicher)
-// ---------------------------------------------------------------------------
-
 const DIFF_SCHEME = "opencodechat-diff";
 
 /**
- * Liefert rekonstruierte Datei-Stände für `vscode.diff`. Der Dateiname
- * bleibt am Ende des URI-Pfads, damit VS Code die Sprache erkennt; ältere
- * Einträge werden verworfen (begrenzter Speicher).
+ * Liefert rekonstruierte Datei-Stände für `vscode.diff` – nur im Speicher,
+ * überlebt kein Window-Reload. Der Dateiname bleibt am Ende des URI-Pfads,
+ * damit VS Code die Sprache erkennt; ältere Einträge werden verworfen
+ * (begrenzter Speicher).
  */
 class DiffDocuments implements vscode.TextDocumentContentProvider {
   private readonly docs = new Map<string, string>();

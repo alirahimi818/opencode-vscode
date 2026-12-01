@@ -210,9 +210,8 @@ export type ChatEvent =
   | { kind: "questionResolved"; sessionID: string; requestID: string }
   | { kind: "compactionEnded"; sessionID: string; timestamp: number }
   /**
-   * Status eines Subagenten (Event `experimental.job.updated`, kind
-   * "subagent", live verifiziert 2.4.3): Job-ID = Kind-Session-ID,
-   * `sessionID` = Eltern-Session.
+   * Hintergrund-Aufgabe geändert (Event `experimental.job.updated`, live
+   * verifiziert 2.4.3): Subagenten (Job-ID = Kind-Session) und Shell-Jobs.
    */
   | { kind: "jobUpdated"; job: JobView };
 

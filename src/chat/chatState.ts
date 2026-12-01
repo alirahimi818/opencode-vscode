@@ -242,7 +242,6 @@ function ensureAssistant(
   return st;
 }
 
-/** Markiert alle noch streamenden Assistentennachrichten als beendet. */
 function finalizeStreaming(
   state: ChatSessionState,
   emitted: ExtensionToWebview[]
@@ -261,7 +260,6 @@ function finalizeStreaming(
   return st;
 }
 
-/** Markiert alle noch streamenden Assistentennachrichten als fehlgeschlagen. */
 function markErrorInStreaming(state: ChatSessionState, message: string): ChatSessionState {
   let st = state;
   for (const msg of state.messages.values()) {

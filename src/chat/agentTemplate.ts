@@ -10,7 +10,6 @@
 import * as path from "node:path";
 import { globalConfigDir } from "./mcpConfig";
 
-/** Zielpfad einer neuen Agenten-Datei. */
 export function agentFilePath(
   scope: "project" | "global",
   name: string,

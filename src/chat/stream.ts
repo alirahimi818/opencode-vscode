@@ -28,7 +28,6 @@ export interface EventStreamOptions {
    * Typisch: `(signal) => client.v2.event.subscribe({ signal })`.
    */
   subscribe: (signal: AbortSignal) => Promise<SseStream<V2Event>>;
-  /** Jedes relevante Event (bereits auf ChatEvents reduziert). */
   onEvent: (event: ChatEvent) => void;
   /** Verbindungszustandswechsel (Statusleiste, UI). */
   onState?: (state: EventStreamState, detail?: string) => void;

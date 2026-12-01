@@ -47,7 +47,6 @@ export function payloadOf<T>(body: unknown): T {
   return body as T;
 }
 
-/** True, wenn der Body eine Location-Envelope ist. */
 export function isEnvelope(body: unknown): boolean {
   return (
     !!body && typeof body === "object" && (body as { location?: unknown }).location !== undefined

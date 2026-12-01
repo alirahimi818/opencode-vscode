@@ -48,8 +48,7 @@ function namedErrorFields(x: unknown): { tag?: string; message?: string } {
 
 /**
  * Klassifiziert jeden Fehler aus einem SDK-Aufruf oder Fetch in einen
- * anwendbaren ChatServerError.
- *
+ * ChatServerError.
  * @param err Fehlerwert (SDK-RequestResult oder geworfener Fehler)
  * @param baseUrl für die „nicht erreichbar"-Meldung
  * @param locale für die lokalisierten Meldungen (Default Deutsch)

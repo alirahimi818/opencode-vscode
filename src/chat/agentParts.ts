@@ -110,6 +110,8 @@ export function subagentResultOf(
  * nur den eigentlichen Bericht zeigt.
  */
 export function stripSubagentEnvelope(text: string): string {
+  // Server 2.3.x: `<subagent …>…</subagent>`; 2.4.x: `<background-result
+  // kind="subagent" …>…</background-result>` (live verifiziert).
   return text
     .replace(/^\s*<(subagent|background-result)\b[^>]*>\s*/, "")
     .replace(/\s*<\/(subagent|background-result)>\s*$/, "")

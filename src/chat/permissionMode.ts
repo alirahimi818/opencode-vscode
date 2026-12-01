@@ -2,10 +2,9 @@
  * Permission-Modi des Composers (pro Session, Extension-seitig).
  *
  * Der OpenCode-Server kennt keinen "Permission-Mode"-Endpunkt (keine
- * yolo/bypass-Schalter in der v2-API) – stattdessen entscheidet er jede
- * Aktion regelbasiert (opencode.json) und meldet unsichere Aktionen als
- * Permission-Request. Die Modi bestimmen daher nur, wie die EXTENSION auf
- * diese Requests reagiert:
+ * yolo/bypass-Schalter in der v2-API); er entscheidet jede Aktion
+ * regelbasiert (opencode.json) und meldet unsichere als Permission-Request.
+ * Die Modi bestimmen nur, wie die EXTENSION darauf reagiert:
  *
  *   "ask"    – nichts wird automatisch freigegeben, jede Anfrage wird als
  *              Karte angezeigt (Standard, bisheriges Verhalten).
@@ -29,7 +28,6 @@ export const PERMISSION_MODES: readonly PermissionMode[] = ["ask", "auto", "bypa
 /** v2 bündelt Dateiänderungen unter "edit"; v1-Events liefern die Einzelnamen. */
 const FILE_ACTIONS: ReadonlySet<string> = new Set(["edit", "write", "patch"]);
 
-/** Soll die gegebene Permission-Aktion im gegebenen Modus automatisch freigegeben werden? */
 export function shouldAutoApprove(mode: PermissionMode, action: string): boolean {
   if (mode === "ask") return false;
   if (mode === "auto") return FILE_ACTIONS.has(action);

@@ -14,7 +14,6 @@ export function isValidSkillName(name: string): boolean {
   return /^[a-z0-9]+(-[a-z0-9]+)*$/.test(name) && name.length <= 64;
 }
 
-/** Zielpfad der SKILL.md für Projekt- bzw. globale Skills. */
 export function skillFilePath(
   scope: "project" | "global",
   name: string,
@@ -25,7 +24,6 @@ export function skillFilePath(
   return path.join(workspaceDir, ".opencode", "skills", name, "SKILL.md");
 }
 
-/** YAML-sicherer Einzeiler (Anführungszeichen, wenn nötig). */
 function yamlString(value: string): string {
   const v = value.replace(/\s+/g, " ").trim();
   return /^[\w ,.()/-]+$/.test(v) && !/^[\s-]/.test(v) ? v : JSON.stringify(v);

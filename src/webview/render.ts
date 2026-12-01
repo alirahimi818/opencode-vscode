@@ -1,7 +1,6 @@
 /**
  * Rendering-Hilfen fuer den Webview: Markdown (marked + DOMPurify),
- * Codebloecke mit Syntax-Highlighting und Aktionsknuepfen, DOM-Builder.
- * Kein vscode-Import – laeuft nur im Webview-Context.
+ * Codebloecke mit Syntax-Highlighting, DOM-Builder. Kein vscode-Import – laeuft nur im Webview-Context.
  */
 import { Marked } from "marked";
 import DOMPurify from "dompurify";
@@ -115,8 +114,7 @@ const ICON_PATHS: Record<IconName, string[]> = {
     "M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"
   ],
   type: ["M4 7V4h16v3", "M9 20h6", "M12 4v16"],
-  // Box (Eingabefeld) mit Slash darin: öffnet das Befehlsmenü.
-  // Gleiche Höhe wie die übrigen Composer-Icons (quadratischer Rahmen)
+  // Box (Eingabefeld) mit Slash: öffnet das Befehlsmenü (gleiche Höhe wie die übrigen Composer-Icons).
   slash: ["M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z", "M15 7l-6 10"],
   folder: ["M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"],
   send: ["M22 2L11 13", "M22 2l-7 20-4-9-9-4 20-7z"],
@@ -258,14 +256,9 @@ export function iconButton(
 }
 
 /**
- * Wiederverwendbarer Hover-/Focus-Tooltip: wrappt einen Trigger
- * (z. B. Ring-Gauge oder Label) und beliebigen Popup-Inhalt in einen
- * Wrapper. Das Popup erscheint per CSS-Klasse `tip-open` (Hover-Intent
- * mit ~250 ms Verzögerung, kein Aufleuchten beim Drüberziehen) und
- * unverzögert über `:focus-within` (Tastatur) – auch klickbare Inhalte
- * (z. B. der Kompaktieren-Button) bleiben erreichbar. `direction`
- * legt fest, ob das Popup über ("up", Default) oder unter dem
- * Trigger schwebt.
+ * Wiederverwendbarer Hover-/Focus-Tooltip um einen Trigger und Popup-Inhalt. Das Popup erscheint per
+ * CSS-Klasse `tip-open`: per Hover-Intent mit ~250 ms Verzögerung (kein Aufleuchten beim Drüberziehen),
+ * unverzögert über `:focus-within` (Tastatur, klickbare Inhalte bleiben erreichbar). `direction`: "up" (Default) oder "down".
  */
 export function tooltipWrap(
   trigger: HTMLElement,
@@ -275,10 +268,6 @@ export function tooltipWrap(
   const wrap = el("div", direction === "down" ? "tooltip tooltip-down" : "tooltip");
   const pop = el("div", "tooltip-pop");
   pop.appendChild(content);
-  // Hover-Intent: das Popup öffnet erst nach einer kurzen Pause des
-  // Zeigers über dem Trigger – sonst leuchtet es auf, wenn der Zeiger
-  // nur über die Zeile zieht (oder beim Laden auf dem Trigger ruht).
-  // Die Tastatur bleibt unverzögert über :focus-within erreichbar.
   let timer: number | undefined;
   wrap.addEventListener("mouseenter", () => {
     window.clearTimeout(timer);
@@ -298,12 +287,9 @@ const GAUGE_RADIUS = 10;
 export const GAUGE_CIRCUMFERENCE = 2 * Math.PI * GAUGE_RADIUS;
 
 /**
- * SVG-Ring-Gauge in Composer-Icon-Groesse: ein Track-Kreis und ein
- * Fortschrittskreis (Start bei 12 Uhr, via CSS rotiert). Die
- * Fuellung steuert man ueber
- * `progress.style.strokeDashoffset` (0 = voll,
- * GAUGE_CIRCUMFERENCE = leer). Die Farbklassen ok/warn/err werden
- * vom Aufrufer auf dem Eltern-Button gesetzt.
+ * SVG-Ring-Gauge (Composer-Icon-Groesse): Track- und Fortschrittskreis, Start bei 12 Uhr (via CSS rotiert).
+ * Fuellung ueber `progress.style.strokeDashoffset` (0 = voll, GAUGE_CIRCUMFERENCE = leer); die Farbklassen
+ * ok/warn/err setzt der Aufrufer auf dem Eltern-Button.
  */
 export function ringGauge(): { svg: SVGSVGElement; progress: SVGCircleElement } {
   const svg = document.createElementNS(SVG_NS, "svg");
@@ -327,9 +313,8 @@ export function ringGauge(): { svg: SVGSVGElement; progress: SVGCircleElement } 
 }
 
 /**
- * Verwandelt alle `pre > code`-Bloecke innerhalb von root in Codebloecke
- * mit Kopfzeile (Sprache) und Aktionen: Kopieren, Am Cursor einfuegen,
- * In neuer Datei oeffnen. Ruft post() mit den Protokoll-Nachrichten auf.
+ * Wandelt alle `pre > code`-Bloecke in root in Codebloecke mit Kopfzeile (Sprache) und Aktionen um:
+ * Kopieren, Am Cursor einfuegen, In neuer Datei oeffnen – post() mit den Protokoll-Nachrichten.
  */
 export function decorateCodeBlocks(root: HTMLElement, post: PostFn, locale: Locale = "de"): void {
   const pres = Array.from(root.querySelectorAll("pre"));

@@ -10,10 +10,9 @@ import type { Locale } from "../i18n";
 import { ChatApp, type WebviewApi } from "./app";
 
 /**
- * Die Webview-seitige VS-Code-API (acquireVsCodeApi) bietet NUR
- * postMessage/getState/setState. Nachrichten VON der Extension kommen
- * als DOM-`message`-Events auf window – es gibt kein onDidReceiveMessage
- * auf dieser Seite (dieses gehört zur Extension-seitigen Webview-Klasse).
+ * Webview-seitige VS-Code-API: NUR postMessage/getState/setState. Nachrichten VON der Extension kommen
+ * als DOM-`message`-Events auf window – es gibt kein onDidReceiveMessage auf dieser Seite (dieses gehört
+ * zur Extension-seitigen Webview-Klasse).
  */
 interface VsCodeApi {
   postMessage(message: WebviewToExtension): void;
@@ -27,7 +26,6 @@ declare global {
   }
 }
 
-/** Baut die für die App benötigte WebviewApi auf der VS-Code-API auf. */
 function createApi(): WebviewApi {
   const vscode = window.acquireVsCodeApi();
   return {
@@ -41,12 +39,10 @@ function createApi(): WebviewApi {
 }
 
 function main(): void {
-  // UI-Richtung: Eine explizite Einstellung setzt dir bereits im HTML.
-  // Im auto-Modus folgt die Oberfläche AUSSCHLIESSLICH der VS-Code-UI-
-  // Sprache (data-Attribut) – die Browsersprache des Clients darf die
-  // Oberfläche NICHT umklappen (deutsches VS Code auf einem persischen
-  // System bleibt LTR). Das Eingabefeld passt sich beim Tippen selbst an
-  // die geschriebene Sprache an (updateComposerDirection in app.ts).
+  // UI-Richtung: explizite Einstellung setzt dir bereits im HTML. Im auto-Modus folgt die Oberfläche
+  // AUSSCHLIESSLICH der VS-Code-UI-Sprache (data-Attribut) – die Browsersprache des Clients darf die
+  // Oberfläche NICHT umklappen (deutsches VS Code auf persischem System bleibt LTR); das Eingabefeld
+  // passt sich beim Tippen selbst an (updateComposerDirection in app.ts).
   const doc = document.documentElement;
   if (doc.getAttribute("dir") !== "ltr" && doc.getAttribute("dir") !== "rtl") {
     doc.setAttribute("dir", resolveUiDirection(undefined, doc.getAttribute("data-ui-language")));

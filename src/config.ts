@@ -9,14 +9,12 @@ export const LEGACY_PASSWORD_SECRET_KEY = "opencodeChat.serverPassword";
 
 /**
  * SecretStorage-Schlüssel für das Server-Passwort, getrennt pro Umgebung.
- *
- * Hintergrund: VS Code legt die Secrets einer Remote-Extension (WSL, SSH,
- * Container) auf dem lokalen Client ab – mit demselben Schlüssel wie die
- * lokale Instanz derselben Extension. Ein gemeinsamer Schlüssel bedeutet:
- * Das Passwort des WSL-Servers und das des Windows-Servers überschreiben
- * sich gegenseitig, und die jeweils andere Seite bekommt 401. Deshalb
- * enthält der Schlüssel die Remote-Art (`vscode.env.remoteName`, lokal
- * "local") und die Plattform des Extension Hosts.
+ * VS Code legt die Secrets einer Remote-Extension (WSL, SSH, Container)
+ * auf dem lokalen Client ab – ein gemeinsamer Schlüssel ließe das
+ * WSL-Passwort und das Windows-Passwort sich gegenseitig überschreiben
+ * (401 auf der jeweils anderen Seite). Deshalb enthält der Schlüssel die
+ * Remote-Art (`vscode.env.remoteName`, lokal "local") und die Plattform
+ * des Extension Hosts.
  */
 export function passwordSecretKey(
   remoteName: string | undefined,
