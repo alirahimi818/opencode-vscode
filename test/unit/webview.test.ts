@@ -2466,3 +2466,70 @@ it("Hintergrund: grüner Punkt, schwebende Leiste, Modal mit Stoppen/Weiter; Auf
   expect(bar.querySelector(".jobs-chip")).toBeNull();
   expect(bar.querySelector(".todo-chip")).not.toBeNull();
 });
+
+it("Aufgaben-Chip: nur per Klick auf/zu, Klick außerhalb schließt, kein Neuzeichnen bei Updates", async () => {
+  vi.resetModules();
+  installVsCodeApi();
+  document.body.innerHTML = '<div id="root"></div>';
+  document.documentElement.setAttribute("data-locale", "en");
+  await import("../../src/webview/webview");
+  const send = (data: unknown): void => {
+    window.dispatchEvent(new MessageEvent("message", { data }));
+  };
+  const wait = (ms = 30): Promise<void> => new Promise((r) => setTimeout(r, ms));
+  const msg = (text: string) => ({
+    id: "a1",
+    sessionID: "ses_t",
+    role: "assistant",
+    timestamp: 1,
+    parts: [
+      {
+        id: "td",
+        kind: "tool",
+        toolName: "todowrite",
+        toolStatus: "success",
+        todos: [
+          { content: "A", status: "completed" },
+          { content: "B", status: "pending" }
+        ]
+      },
+      { id: "x1", kind: "text", text }
+    ]
+  });
+  send({ type: "connection", status: "connected" });
+  send({
+    type: "chatState",
+    sessionID: "ses_t",
+    messages: [msg("eins")],
+    busy: true,
+    attachments: [],
+    permissions: [],
+    questions: [],
+    model: null,
+    models: [],
+    permissionMode: "ask"
+  });
+  await wait();
+  const wrap = (): HTMLElement => document.querySelector<HTMLElement>(".float-todo")!;
+  const chip = document.querySelector<HTMLButtonElement>(".todo-chip")!;
+  expect(chip.textContent).toBe("Tasks 1/2");
+  expect(wrap().classList.contains("open")).toBe(false);
+
+  chip.click();
+  expect(wrap().classList.contains("open")).toBe(true);
+  // Streaming-Update mit gleicher Aufgabenliste: Chip bleibt dasselbe Element, Liste bleibt offen.
+  send({ type: "messageUpdated", sessionID: "ses_t", message: msg("eins zwei") });
+  await wait();
+  expect(document.querySelector(".todo-chip")).toBe(chip);
+  expect(wrap().classList.contains("open")).toBe(true);
+
+  // Klick außerhalb schließt.
+  document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+  expect(wrap().classList.contains("open")).toBe(false);
+  // Chip öffnet und schließt wieder.
+  chip.click();
+  expect(wrap().classList.contains("open")).toBe(true);
+  chip.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+  chip.click();
+  expect(wrap().classList.contains("open")).toBe(false);
+});

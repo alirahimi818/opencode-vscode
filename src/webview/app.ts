@@ -196,6 +196,9 @@ export class ChatApp {
   private floatBar!: HTMLElement;
   /** Aufgabenliste in der schwebenden Leiste per Klick aufgeklappt. */
   private todoPopOpen = false;
+  private todoPopOutside: ((e: MouseEvent) => void) | null = null;
+  /** Zuletzt gezeichneter Inhalt der schwebenden Leiste. */
+  private floatBarSignature = "";
   /** Status der Subagenten (Kind-Session → Status) aus der Extension. */
   private subagentStatus: Record<string, SubagentStatus> = {};
   /** Verwaltungs-Modal für Skills und MCP-Server. */
@@ -1986,9 +1989,19 @@ export class ChatApp {
   private renderFloatBar(): void {
     const bar = this.floatBar;
     if (!bar) return;
-    bar.replaceChildren();
     const L = this.locale;
     const running = this.chatJobs().filter((j) => j.status === "running").length;
+    const todos = this.latestTodos();
+    const showTodos =
+      todos !== undefined &&
+      todos.some((x) => x.status !== "completed" && x.status !== "cancelled");
+    // Nur neu zeichnen, wenn sich der Inhalt geändert hat – sonst ersetzte
+    // jedes Streaming-Update die Leiste (Flackern, offene Liste geht zu).
+    const signature = JSON.stringify([running, showTodos ? todos : null]);
+    if (signature === this.floatBarSignature) return;
+    this.floatBarSignature = signature;
+    if (!showTodos) this.setTodoPopOpen(false);
+    bar.replaceChildren();
     if (running > 0) {
       const chip = el("button", "float-chip jobs-chip");
       chip.type = "button";
@@ -2003,8 +2016,7 @@ export class ChatApp {
       chip.addEventListener("click", () => this.openJobsModal());
       bar.appendChild(chip);
     }
-    const todos = this.latestTodos();
-    if (todos && todos.some((x) => x.status !== "completed" && x.status !== "cancelled")) {
+    if (todos && showTodos) {
       const done = todos.filter((x) => x.status === "completed").length;
       const wrap = el("div", "float-todo");
       const chip = el("button", "float-chip todo-chip");
@@ -2016,14 +2028,32 @@ export class ChatApp {
       const pop = el("div", "float-todo-pop");
       pop.appendChild(this.buildTodoPart(todos));
       if (this.todoPopOpen) wrap.classList.add("open");
-      chip.addEventListener("click", () => {
-        this.todoPopOpen = !this.todoPopOpen;
-        wrap.classList.toggle("open", this.todoPopOpen);
-      });
+      chip.setAttribute("aria-expanded", String(this.todoPopOpen));
+      // Nur per Klick: Chip öffnet/schließt, Klick außerhalb schließt.
+      chip.addEventListener("click", () => this.setTodoPopOpen(!this.todoPopOpen));
       wrap.append(chip, pop);
       bar.appendChild(wrap);
     }
     bar.hidden = bar.children.length === 0;
+  }
+
+  /** Aufgabenliste der schwebenden Leiste öffnen/schließen. */
+  private setTodoPopOpen(open: boolean): void {
+    if (this.todoPopOpen === open) return;
+    this.todoPopOpen = open;
+    const wrap = this.floatBar.querySelector(".float-todo");
+    wrap?.classList.toggle("open", open);
+    wrap?.querySelector(".todo-chip")?.setAttribute("aria-expanded", String(open));
+    if (open) {
+      this.todoPopOutside = (e: MouseEvent) => {
+        const w = this.floatBar.querySelector(".float-todo");
+        if (w && !w.contains(e.target as Node)) this.setTodoPopOpen(false);
+      };
+      document.addEventListener("mousedown", this.todoPopOutside, true);
+    } else if (this.todoPopOutside) {
+      document.removeEventListener("mousedown", this.todoPopOutside, true);
+      this.todoPopOutside = null;
+    }
   }
 
   private openJobsModal(): void {

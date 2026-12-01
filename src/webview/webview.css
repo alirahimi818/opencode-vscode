@@ -3284,8 +3284,7 @@ mark.search-hit.current {
   box-shadow: var(--oc-shadow);
 }
 
-.float-todo:hover .float-todo-pop,
-.float-todo:focus-within .float-todo-pop,
+/* Nur per Klick (kein Hover – das flackerte beim Streaming). */
 .float-todo.open .float-todo-pop {
   display: block;
 }
