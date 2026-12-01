@@ -21,6 +21,7 @@ import type {
   SkillItem,
   RevertFile,
   RevertView,
+  JobView,
   SendDelivery,
   SetupAction,
   SetupIssue,
@@ -179,19 +180,22 @@ export class ChatApp {
   private revertBar!: HTMLElement;
   /** "/"-Button der Aktionszeile (zählt beim Outside-Klick zum Menü). */
   private slashBtn!: HTMLButtonElement;
-  /**
-   * Vom Nutzer auf-/zugeklappte Tool-, Shell- und Denk-Zeilen (Part-ID →
-   * offen). Überlebt das Neuzeichnen; ohne Eintrag gilt die Grundregel
-   * „offen, solange es läuft“.
-   */
-  private readonly partOpen = new Map<string, boolean>();
-  /**
-   * Ein gemeinsamer mousedown-Listener schließt "/"-Menü und Chat-Liste,
-   * sobald außerhalb geklickt wird.
-   */
+  /** Gemeinsamer mousedown-Listener: schließt "/"-Menü und Chat-Liste bei Outside-Klick. */
   private outsidePointer: ((e: MouseEvent) => void) | null = null;
   /** Subagent-Karten → zugehöriger Tool-Part (für Status-Updates). */
   private readonly subagentCards = new WeakMap<HTMLElement, ChatPart>();
+  /** Auf-/zugeklappte Tool-, Shell- und Denk-Zeilen (Part-ID → offen); überlebt das Neuzeichnen (Grundregel: „offen, solange es läuft“). */
+  private readonly partOpen = new Map<string, boolean>();
+  /** Hintergrund-Aufgaben (Jobs) aus der Extension. */
+  private jobs: JobView[] = [];
+  private jobsToggle!: HTMLElement;
+  private jobsDot!: HTMLElement;
+  private jobsModal: HTMLElement | null = null;
+  private jobsTimer: ReturnType<typeof setInterval> | null = null;
+  /** Schwebende Leiste über dem Eingabefeld (Hintergrund + Aufgabenliste). */
+  private floatBar!: HTMLElement;
+  /** Aufgabenliste in der schwebenden Leiste per Klick aufgeklappt. */
+  private todoPopOpen = false;
   /** Status der Subagenten (Kind-Session → Status) aus der Extension. */
   private subagentStatus: Record<string, SubagentStatus> = {};
   /** Verwaltungs-Modal für Skills und MCP-Server. */
@@ -414,12 +418,22 @@ export class ChatApp {
       this.searchBar.hidden ? this.openSearch() : this.closeSearch()
     );
     this.searchToggle.setAttribute("aria-expanded", "false");
+    // Hintergrund-Aufgaben: grüner Punkt, solange im Chat (oder seinen
+    // Unter-Sessions) etwas läuft; Klick öffnet die Liste.
+    this.jobsToggle = iconButton("agents", t(this.locale, "jobsToggle"), () =>
+      this.openJobsModal()
+    );
+    this.jobsToggle.classList.add("jobs-toggle");
+    this.jobsDot = el("span", "jobs-dot");
+    this.jobsDot.hidden = true;
+    this.jobsToggle.appendChild(this.jobsDot);
     this.buildSettingsMenu();
     header.append(
       this.sessionsToggle,
       this.headerStatus,
       this.headerTitle,
       this.searchToggle,
+      this.jobsToggle,
       this.changesToggle,
       newBtn,
       editorBtn,
@@ -679,7 +693,9 @@ export class ChatApp {
     this.revertBar = el("div", "revert-bar");
     this.revertBar.hidden = true;
     this.revertBar.setAttribute("role", "status");
-    footer.append(this.editHint, this.workingRow, this.revertBar, composer);
+    this.floatBar = el("div", "float-bar");
+    this.floatBar.hidden = true;
+    footer.append(this.editHint, this.floatBar, this.workingRow, this.revertBar, composer);
 
     this.toastsEl = el("div", "toasts");
     this.toastsEl.setAttribute("role", "status");
@@ -1900,7 +1916,215 @@ export class ChatApp {
     });
   }
 
-  /** Änderungs-Panel auf-/zuklappen; beim Öffnen frisch laden. */
+  // -------------------------------------------------------------------------
+  // Hintergrund-Aufgaben (Jobs) und schwebende Leiste
+  // -------------------------------------------------------------------------
+
+  /**
+   * Chat + alle Unter-Sessions (Subagenten, auch verschachtelt) – über die
+   * Kind-Sessions der Jobs und der Subagent-Karten.
+   */
+  private sessionTree(): Set<string> {
+    const tree = new Set<string>();
+    if (!this.state.activeSessionID) return tree;
+    tree.add(this.state.activeSessionID);
+    for (const m of this.state.messages) {
+      for (const p of m.parts ?? []) if (p.subagent?.sessionID) tree.add(p.subagent.sessionID);
+    }
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const j of this.jobs) {
+        if (j.childSessionID && tree.has(j.sessionID) && !tree.has(j.childSessionID)) {
+          tree.add(j.childSessionID);
+          grew = true;
+        }
+      }
+    }
+    return tree;
+  }
+
+  /** Jobs dieses Chats: laufende zuerst, dann die zuletzt beendeten. */
+  private chatJobs(): JobView[] {
+    const tree = this.sessionTree();
+    return this.jobs
+      .filter((j) => tree.has(j.sessionID))
+      .sort(
+        (a, b) =>
+          Number(b.status === "running") - Number(a.status === "running") ||
+          (b.started ?? 0) - (a.started ?? 0)
+      );
+  }
+
+  /** Punkt am Kopfzeilen-Symbol, schwebende Leiste und offenes Modal aktualisieren. */
+  private renderJobs(): void {
+    const running = this.chatJobs().filter((j) => j.status === "running").length;
+    this.jobsDot.hidden = running === 0;
+    this.jobsToggle.classList.toggle("active", running > 0);
+    this.renderFloatBar();
+    if (this.jobsModal) this.fillJobsModal();
+  }
+
+  /** Neueste Aufgabenliste des Chats (letzter todowrite-Aufruf). */
+  private latestTodos(): TodoItem[] | undefined {
+    for (let i = this.state.messages.length - 1; i >= 0; i--) {
+      const parts = this.state.messages[i]?.parts ?? [];
+      for (let k = parts.length - 1; k >= 0; k--) {
+        const todos = parts[k]?.todos;
+        if (todos && todos.length > 0) return todos;
+      }
+    }
+    return undefined;
+  }
+
+  /**
+   * Schwebende Leiste über dem Eingabefeld: „N laufen im Hintergrund“ (Klick
+   * → Liste) und der Fortschritt der Aufgabenliste (Hover/Klick → Liste).
+   * Sichtbar auch, wenn der Haupt-Agent schon fertig ist – sonst sähe es so
+   * aus, als sei alles erledigt, während Subagenten noch arbeiten.
+   */
+  private renderFloatBar(): void {
+    const bar = this.floatBar;
+    if (!bar) return;
+    bar.replaceChildren();
+    const L = this.locale;
+    const running = this.chatJobs().filter((j) => j.status === "running").length;
+    if (running > 0) {
+      const chip = el("button", "float-chip jobs-chip");
+      chip.type = "button";
+      chip.append(
+        el("span", "jobs-dot"),
+        el(
+          "span",
+          "",
+          running === 1 ? t(L, "jobsRunningOne") : t(L, "jobsRunningChip", { count: running })
+        )
+      );
+      chip.addEventListener("click", () => this.openJobsModal());
+      bar.appendChild(chip);
+    }
+    const todos = this.latestTodos();
+    if (todos && todos.some((x) => x.status !== "completed" && x.status !== "cancelled")) {
+      const done = todos.filter((x) => x.status === "completed").length;
+      const wrap = el("div", "float-todo");
+      const chip = el("button", "float-chip todo-chip");
+      chip.type = "button";
+      chip.append(
+        icon("list", 13),
+        el("span", "", t(L, "todoChip", { done, total: todos.length }))
+      );
+      const pop = el("div", "float-todo-pop");
+      pop.appendChild(this.buildTodoPart(todos));
+      if (this.todoPopOpen) wrap.classList.add("open");
+      chip.addEventListener("click", () => {
+        this.todoPopOpen = !this.todoPopOpen;
+        wrap.classList.toggle("open", this.todoPopOpen);
+      });
+      wrap.append(chip, pop);
+      bar.appendChild(wrap);
+    }
+    bar.hidden = bar.children.length === 0;
+  }
+
+  private openJobsModal(): void {
+    if (this.jobsModal) return;
+    const overlay = el("div", "jobs-modal");
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-modal", "true");
+    overlay.setAttribute("aria-label", t(this.locale, "jobsTitle"));
+    overlay.addEventListener("mousedown", (e) => {
+      if (e.target === overlay) this.closeJobsModal();
+    });
+    overlay.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        this.closeJobsModal();
+      }
+    });
+    this.jobsModal = overlay;
+    this.root?.appendChild(overlay);
+    this.fillJobsModal();
+    overlay.querySelector<HTMLElement>("button")?.focus();
+    // Laufzeit-Anzeige sekündlich aktualisieren, solange das Modal offen ist.
+    this.jobsTimer = setInterval(() => this.fillJobsModal(), 1000);
+  }
+
+  private closeJobsModal(): void {
+    if (this.jobsTimer) clearInterval(this.jobsTimer);
+    this.jobsTimer = null;
+    this.jobsModal?.remove();
+    this.jobsModal = null;
+    this.jobsToggle.focus();
+  }
+
+  private fillJobsModal(): void {
+    const overlay = this.jobsModal;
+    if (!overlay) return;
+    const L = this.locale;
+    const box = el("div", "jobs-box");
+    const head = el("div", "jobs-head");
+    head.appendChild(el("span", "jobs-title", t(L, "jobsTitle")));
+    head.appendChild(iconButton("x", t(L, "jobsClose"), () => this.closeJobsModal()));
+    box.appendChild(head);
+    const jobs = this.chatJobs();
+    if (jobs.length === 0) box.appendChild(el("div", "changes-empty", t(L, "jobsEmpty")));
+    const list = el("ul", "jobs-list");
+    for (const j of jobs) {
+      const li = el("li", "jobs-row " + j.status);
+      li.appendChild(
+        j.status === "running"
+          ? el("span", "spin")
+          : icon(j.kind === "shell" ? "terminal" : "agents", 14)
+      );
+      const main = el("div", "jobs-main");
+      const name =
+        j.kind === "shell"
+          ? "$ " + (j.command ?? j.title ?? "")
+          : [j.agent, j.description ?? j.title].filter(Boolean).join(" · ");
+      main.appendChild(el("span", "jobs-name", name || j.id));
+      const status =
+        j.status === "running"
+          ? t(L, "jobsStatusRunning", {
+              time: formatElapsed(Date.now() - (j.started ?? Date.now()))
+            })
+          : t(
+              L,
+              j.status === "completed"
+                ? "jobsStatusCompleted"
+                : j.status === "cancelled"
+                  ? "jobsStatusCancelled"
+                  : "jobsStatusFailed"
+            );
+      main.appendChild(el("span", "jobs-status", status));
+      li.appendChild(main);
+      const actions = el("div", "jobs-actions");
+      const child = j.childSessionID;
+      const btn = (label: string, msg: WebviewToExtension, title?: string): void => {
+        const b = el("button", "cm-btn ghost", label);
+        b.type = "button";
+        if (title) b.title = title;
+        b.addEventListener("click", () => this.post(msg));
+        actions.appendChild(b);
+      };
+      if (child) btn(t(L, "jobsOpen"), { type: "openSubagent", sessionID: child });
+      if (j.status === "running") btn(t(L, "jobsStop"), { type: "cancelJob", id: j.id });
+      else if (child && (j.status === "cancelled" || j.status === "failed")) {
+        btn(
+          t(L, "jobsContinue"),
+          { type: "continueSession", sessionID: child },
+          t(L, "jobsContinueHint")
+        );
+      }
+      li.appendChild(actions);
+      list.appendChild(li);
+    }
+    if (jobs.length > 0) box.appendChild(list);
+    const focused = overlay.contains(document.activeElement);
+    overlay.replaceChildren(box);
+    if (focused) box.querySelector<HTMLElement>("button")?.focus();
+  }
+
   private toggleChanges(): void {
     if (this.changesPanel.hidden) {
       this.changesPanel.hidden = false;
@@ -2023,6 +2247,10 @@ export class ChatApp {
         break;
       case "openSearch":
         this.openSearch();
+        break;
+      case "jobs":
+        this.jobs = raw.jobs;
+        this.renderJobs();
         break;
       case "features":
         this.todoEnabled = raw.todo;
@@ -2342,6 +2570,7 @@ export class ChatApp {
     this.renderSessionList();
     this.renderMessages();
     this.renderChrome();
+    this.renderJobs();
   }
 
   /** Alles außer Nachrichtenliste und Chat-Liste (günstig, z. B. bei busy). */
@@ -2913,7 +3142,7 @@ export class ChatApp {
     // versuchen“ (Fehler) hängen am Busy-Zustand – nur gerenderte zählen.
     for (const m of this.state.messages) {
       if (!this.messageEls.has(m.id)) continue;
-      if (m.role === "user" || m.error?.retryable) ids.add(m.id);
+      if (m.role === "user" || m.error) ids.add(m.id);
     }
     for (const id of ids) this.scheduleMessageRender(id);
   }
@@ -3046,6 +3275,15 @@ export class ChatApp {
         retry.type = "button";
         retry.addEventListener("click", () => this.post({ type: "retry" }));
         err.appendChild(retry);
+      } else if (!this.state.busy && this.state.activeSessionID) {
+        // Nicht wiederholbar (z. B. Zeitüberschreitung beim Provider):
+        // „Weiter“ lässt den Agenten dort fortfahren, wo er aufgehört hat.
+        const sessionID = this.state.activeSessionID;
+        const go = el("button", "banner-btn", t(this.locale, "jobsContinue"));
+        go.type = "button";
+        go.title = t(this.locale, "jobsContinueHint");
+        go.addEventListener("click", () => this.post({ type: "continueSession", sessionID }));
+        err.appendChild(go);
       }
       body.appendChild(err);
     }
@@ -3184,10 +3422,18 @@ export class ChatApp {
     }
     box.appendChild(pre);
     return box;
-  /**
-   * Auf-/Zu-Zustand einer Zeile: die Wahl des Nutzers (Klick auf die
-   * Kopfzeile) hat Vorrang vor der Grundregel `defaultOpen`.
-   */
+  }
+
+  private subagentResultFor(childID: string): SubagentResult | undefined {
+    // Nach „Weiter“ gibt es mehrere Ergebnisse – das neueste zählt.
+    for (let i = this.state.messages.length - 1; i >= 0; i--) {
+      const r = this.state.messages[i]?.subagentResult;
+      if (r?.childID === childID) return r;
+    }
+    return undefined;
+  }
+
+  /** Auf-/Zu-Zustand einer Zeile: die Wahl des Nutzers (Klick auf die Kopfzeile) hat Vorrang vor der Grundregel `defaultOpen`. */
   private applyOpenState(det: HTMLDetailsElement, partID: string, defaultOpen: boolean): void {
     det.open = this.partOpen.get(partID) ?? defaultOpen;
     det.addEventListener("click", (e) => {
@@ -3199,17 +3445,6 @@ export class ChatApp {
     });
   }
 
-  }
-
-  /** Ergebnis eines Subagenten zu einer Kind-Session (falls schon da). */
-  private subagentResultFor(childID: string): SubagentResult | undefined {
-    for (const m of this.state.messages) {
-      if (m.subagentResult?.childID === childID) return m.subagentResult;
-    }
-    return undefined;
-  }
-
-  /** Karte für einen gestarteten Subagenten (Agent, Aufgabe, Status, Aktionen). */
   private buildSubagentCard(part: ChatPart): HTMLElement {
     const card = el("div", "subagent-card");
     this.subagentCards.set(card, part);
@@ -3225,7 +3460,7 @@ export class ChatApp {
     // Vorrang: Tool-Fehler > Ergebnis-Nachricht > Server-Status (Jobs-API /
     // outcome) > „läuft“ (noch nichts bekannt).
     const job = sa.sessionID ? this.subagentStatus[sa.sessionID] : undefined;
-    const state = part.toolStatus === "failed" ? "failed" : subagentCardState(result?.state ?? job);
+    const state = part.toolStatus === "failed" ? "failed" : subagentCardState(job ?? result?.state);
     card.className = "subagent-card " + state;
     card.dataset.child = sa.sessionID ?? "";
     const head = el("div", "subagent-head");
@@ -3263,6 +3498,16 @@ export class ChatApp {
         stop.type = "button";
         stop.addEventListener("click", () => this.post({ type: "stopSubagent", sessionID: child }));
         actions.appendChild(stop);
+      } else if (state === "cancelled" || state === "failed") {
+        // Unterbrochen: in der Kind-Session weitermachen; die Eltern-Session
+        // erhält danach automatisch das neue Ergebnis.
+        const go = el("button", "cm-btn ghost", t(L, "jobsContinue"));
+        go.type = "button";
+        go.title = t(L, "jobsContinueHint");
+        go.addEventListener("click", () =>
+          this.post({ type: "continueSession", sessionID: child })
+        );
+        actions.appendChild(go);
       }
     }
     if (part.toolError) actions.appendChild(el("span", "subagent-error", part.toolError));
@@ -3914,6 +4159,8 @@ export class ChatApp {
   }
 
   private afterContentChange(): void {
+    // Aufgabenliste/Subagenten können sich mit jeder Nachricht ändern.
+    this.renderJobs();
     // Neue Inhalte, während der Nutzer weiter oben liest → Punkt am ↓-Button.
     if (!this.autoScroll) this.jumpBtn.classList.add("has-new");
     this.scrollBottom(false);
@@ -4118,4 +4365,13 @@ function saveSearchThinking(on: boolean): void {
   } catch {
     // Speicher nicht verfügbar – gilt dann nur für diese Ansicht.
   }
+}
+
+/** Laufzeit kompakt: 45 s, 3 min 05 s, 1 h 02 min. */
+function formatElapsed(ms: number): string {
+  const sec = Math.max(0, Math.round(ms / 1000));
+  if (sec < 60) return `${sec} s`;
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `${min} min ${String(sec % 60).padStart(2, "0")} s`;
+  return `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, "0")} min`;
 }

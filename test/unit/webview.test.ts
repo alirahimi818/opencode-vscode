@@ -1679,7 +1679,11 @@ it("Änderungs-Panel: lädt beim Öffnen, listet Dateien, Klick öffnet den Diff
   await tick();
   expect(card()?.classList.contains("cancelled")).toBe(true);
   expect(card()?.textContent).toContain("stopped");
-  expect(card()?.querySelector("button.ghost")).toBeNull(); // kein Stopp-Button mehr
+  // Kein Stopp mehr, stattdessen „Weiter“ (Kind-Session fortsetzen).
+  const ghost = Array.from(card()?.querySelectorAll("button.ghost") ?? []).map(
+    (b) => b.textContent
+  );
+  expect(ghost).toEqual(["Continue"]);
 
   // Panel öffnen → loadChanges
   const toggle = document.querySelector<HTMLButtonElement>(
@@ -2338,4 +2342,127 @@ it("Tool-/Shell-Zeilen: offen solange sie laufen, danach zu; eigene Wahl bleibt 
   });
   await wait();
   expect(shellRow().open).toBe(false);
+});
+
+it("Hintergrund: grüner Punkt, schwebende Leiste, Modal mit Stoppen/Weiter; Aufgaben-Chip", async () => {
+  vi.resetModules();
+  installVsCodeApi();
+  posts.length = 0;
+  document.body.innerHTML = '<div id="root"></div>';
+  document.documentElement.setAttribute("data-locale", "en");
+  await import("../../src/webview/webview");
+  const send = (data: unknown): void => {
+    window.dispatchEvent(new MessageEvent("message", { data }));
+  };
+  const wait = (ms = 30): Promise<void> => new Promise((r) => setTimeout(r, ms));
+  send({ type: "connection", status: "connected" });
+  send({
+    type: "chatState",
+    sessionID: "ses_p",
+    messages: [
+      {
+        id: "a1",
+        sessionID: "ses_p",
+        role: "assistant",
+        timestamp: 1,
+        parts: [
+          {
+            id: "td",
+            kind: "tool",
+            toolName: "todowrite",
+            toolStatus: "success",
+            todos: [
+              { content: "Plan", status: "completed" },
+              { content: "Bauen", status: "in_progress" },
+              { content: "Testen", status: "pending" }
+            ]
+          }
+        ]
+      }
+    ],
+    busy: false,
+    attachments: [],
+    permissions: [],
+    questions: [],
+    model: null,
+    models: [],
+    permissionMode: "ask"
+  });
+  // Ein laufender Subagent des Chats, ein abgebrochener in einer Unter-Session,
+  // ein Job eines fremden Chats (darf nicht zählen).
+  send({
+    type: "jobs",
+    jobs: [
+      {
+        id: "ses_k1",
+        kind: "subagent",
+        sessionID: "ses_p",
+        childSessionID: "ses_k1",
+        status: "running",
+        agent: "General",
+        description: "Tests",
+        started: Date.now() - 65000
+      },
+      {
+        id: "ses_k2",
+        kind: "subagent",
+        sessionID: "ses_k1",
+        childSessionID: "ses_k2",
+        status: "cancelled",
+        agent: "Explore",
+        description: "Suche"
+      },
+      {
+        id: "ses_x",
+        kind: "subagent",
+        sessionID: "ses_fremd",
+        childSessionID: "ses_x",
+        status: "running"
+      }
+    ]
+  });
+  await wait();
+  const toggle = document.querySelector<HTMLButtonElement>(".jobs-toggle")!;
+  expect(toggle.querySelector<HTMLElement>(".jobs-dot")!.hidden).toBe(false);
+  const bar = document.querySelector<HTMLElement>(".float-bar")!;
+  expect(bar.hidden).toBe(false);
+  expect(bar.querySelector(".jobs-chip")?.textContent).toBe("1 running in the background");
+  expect(bar.querySelector(".todo-chip")?.textContent).toBe("Tasks 1/3");
+
+  bar.querySelector<HTMLButtonElement>(".jobs-chip")!.click();
+  const modal = document.querySelector<HTMLElement>(".jobs-modal")!;
+  const rows = Array.from(modal.querySelectorAll(".jobs-row"));
+  expect(rows.map((r) => r.querySelector(".jobs-name")?.textContent)).toEqual([
+    "General · Tests",
+    "Explore · Suche"
+  ]);
+  expect(rows[0]!.querySelector(".jobs-status")?.textContent).toMatch(/^running 1 min 0\d s$/);
+  const buttons = (row: Element): string[] =>
+    Array.from(row.querySelectorAll(".jobs-actions button")).map((b) => b.textContent ?? "");
+  expect(buttons(rows[0]!)).toEqual(["Open", "Stop"]);
+  expect(buttons(rows[1]!)).toEqual(["Open", "Continue"]);
+  (rows[0]!.querySelectorAll(".jobs-actions button")[1] as HTMLButtonElement).click();
+  expect(posts).toContainEqual({ type: "cancelJob", id: "ses_k1" });
+  (rows[1]!.querySelectorAll(".jobs-actions button")[1] as HTMLButtonElement).click();
+  expect(posts).toContainEqual({ type: "continueSession", sessionID: "ses_k2" });
+
+  // Esc schließt; alles fertig → Punkt und Leiste weg (Aufgabenliste bleibt).
+  modal.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  expect(document.querySelector(".jobs-modal")).toBeNull();
+  send({
+    type: "jobs",
+    jobs: [
+      {
+        id: "ses_k1",
+        kind: "subagent",
+        sessionID: "ses_p",
+        childSessionID: "ses_k1",
+        status: "completed"
+      }
+    ]
+  });
+  await wait();
+  expect(toggle.querySelector<HTMLElement>(".jobs-dot")!.hidden).toBe(true);
+  expect(bar.querySelector(".jobs-chip")).toBeNull();
+  expect(bar.querySelector(".todo-chip")).not.toBeNull();
 });

@@ -3195,3 +3195,183 @@ mark.search-hit.current {
   opacity: 0.45;
   cursor: default;
 }
+
+/* ---------- Hintergrund-Aufgaben: Kopfzeilen-Punkt, schwebende Leiste, Modal ---------- */
+
+.jobs-toggle {
+  position: relative;
+}
+
+.jobs-dot {
+  display: inline-block;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--oc-ok);
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--oc-ok) 60%, transparent);
+  animation: jobs-pulse 1.6s ease-out infinite;
+}
+
+.jobs-toggle .jobs-dot {
+  position: absolute;
+  top: 3px;
+  inset-inline-end: 3px;
+}
+
+.jobs-dot[hidden] {
+  display: none;
+}
+
+@keyframes jobs-pulse {
+  70% {
+    box-shadow: 0 0 0 5px transparent;
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+.float-bar {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.float-bar[hidden] {
+  display: none;
+}
+
+.float-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  font: inherit;
+  font-size: 11.5px;
+  color: var(--vscode-foreground);
+  background: color-mix(in srgb, var(--vscode-foreground) 7%, transparent);
+  border: 1px solid var(--oc-panel-border);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.float-chip:hover,
+.float-chip:focus-visible {
+  border-color: var(--vscode-focusBorder);
+}
+
+/* Popover an der ganzen Leiste ausrichten (nicht am Chip) – sonst ragt es rechts hinaus. */
+.float-todo {
+  position: static;
+}
+
+.float-todo-pop {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  inset-inline: 0;
+  z-index: 30;
+  display: none;
+  max-height: 50vh;
+  overflow: auto;
+  padding: 4px;
+  background: var(--vscode-editorWidget-background, var(--vscode-sideBar-background));
+  border: 1px solid var(--vscode-widget-border, var(--oc-panel-border));
+  border-radius: 8px;
+  box-shadow: var(--oc-shadow);
+}
+
+.float-todo:hover .float-todo-pop,
+.float-todo:focus-within .float-todo-pop,
+.float-todo.open .float-todo-pop {
+  display: block;
+}
+
+.jobs-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 24px 10px 10px;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.jobs-box {
+  display: flex;
+  flex-direction: column;
+  width: min(560px, 100%);
+  max-height: 100%;
+  overflow: auto;
+  padding: 6px 10px 10px;
+  color: var(--vscode-foreground);
+  background: var(--vscode-editorWidget-background, var(--vscode-sideBar-background));
+  border: 1px solid var(--vscode-widget-border, var(--oc-panel-border));
+  border-radius: 10px;
+  box-shadow: var(--oc-shadow);
+}
+
+.jobs-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 30px;
+  font-weight: 600;
+}
+
+.jobs-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.jobs-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 4px;
+  font-size: 12px;
+  border-top: 1px solid var(--oc-panel-border);
+}
+
+.jobs-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.jobs-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.jobs-status {
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground);
+}
+
+.jobs-row.completed .jobs-status {
+  color: var(--oc-ok);
+}
+
+.jobs-row.failed .jobs-status {
+  color: var(--oc-err);
+}
+
+.jobs-actions {
+  display: flex;
+  flex: none;
+  gap: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jobs-dot {
+    animation: none;
+  }
+}

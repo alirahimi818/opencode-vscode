@@ -171,6 +171,36 @@ export type SetupIssue =
   /** Verbunden, aber kein Modell verfügbar (kein Provider angemeldet). */
   | { kind: "no-models" };
 
+/**
+ * Hintergrund-Aufgabe (`Job.Info`, Jobs-API/`experimental.job.updated`,
+ * Server 2.4.3): Subagent (Job-ID = Kind-Session) oder Shell-Befehl.
+ */
+export interface JobView {
+  id: string;
+  kind: string;
+  /** Session, in der der Job läuft (Eltern-Session des Subagenten). */
+  sessionID: string;
+  status: SubagentStatus;
+  title?: string;
+  childSessionID?: string;
+  agent?: string;
+  description?: string;
+  command?: string;
+  started?: number;
+  completed?: number;
+}
+
+function isJobView(x: unknown): x is JobView {
+  return (
+    isRecord(x) &&
+    isNonEmptyString(x.id) &&
+    typeof x.kind === "string" &&
+    typeof x.sessionID === "string" &&
+    typeof x.status === "string" &&
+    SUBAGENT_STATUSES.has(x.status)
+  );
+}
+
 /** Zustellart einer Nachricht während einer laufenden Antwort. */
 export type SendDelivery = "steer" | "queue" | "interrupt";
 
@@ -440,6 +470,13 @@ export type WebviewToExtension =
   | { type: "saveDraft"; sessionID: string; text: string }
   /** Suchleiste geöffnet/geschlossen (Kontext für die Esc-Taste). */
   | { type: "searchState"; open: boolean }
+  /** Hintergrund-Aufgabe abbrechen (Jobs-API). */
+  | { type: "cancelJob"; id: string }
+  /**
+   * Unterbrochene Session weiterlaufen lassen („Weiter“): Prompt an diese
+   * Session (Kind-Session eines Subagenten oder der Chat selbst).
+   */
+  | { type: "continueSession"; sessionID: string }
   /** Patch einer Tool-Änderung im Editor zeigen. */
   | { type: "openToolDiff"; file: string; patch: string }
   /** Dateiänderungen des aktuellen Chats laden (Änderungs-Panel). */
@@ -526,6 +563,8 @@ export type ExtensionToWebview =
   | { type: "connection"; status: ConnectionStatus; detail?: string }
   /** Einrichtungs-Zustand (null = in Ordnung). */
   | { type: "setupIssue"; issue: SetupIssue | null }
+  /** Bekannte Hintergrund-Aufgaben (laufend + zuletzt beendet). */
+  | { type: "jobs"; jobs: JobView[] }
   /** Suche im Chat öffnen (Strg+F / Befehl). */
   | { type: "openSearch" }
   /** Server-Funktionen aus der Konfiguration (todo = `experimental.todo`). */
@@ -670,6 +709,10 @@ export function isWebviewMessage(x: unknown): x is WebviewToExtension {
       return typeof x.open === "boolean";
     case "saveDraft":
       return typeof x.sessionID === "string" && typeof x.text === "string";
+    case "cancelJob":
+      return isNonEmptyString(x.id);
+    case "continueSession":
+      return isNonEmptyString(x.sessionID);
     case "openToolDiff":
       return isNonEmptyString(x.file) && typeof x.patch === "string";
     case "openInEditor":
@@ -946,6 +989,8 @@ export function isExtensionMessage(x: unknown): x is ExtensionToWebview {
       return typeof x.todo === "boolean";
     case "openSearch":
       return Object.keys(x).length === 1;
+    case "jobs":
+      return Array.isArray(x.jobs) && x.jobs.every(isJobView);
     case "sessionChanges":
       return (
         typeof x.sessionID === "string" &&

@@ -788,13 +788,17 @@ describe("Änderungen, Subagent-Jobs und outcome gegen Mock-Server (Server 2.4.3
     stream.start();
     await waitFor(() => mock.sseConnectionCount > 0);
     await s.cancelJob("ses_k1");
-    await waitFor(() => events.some((e) => e.kind === "subagentJob"));
+    await waitFor(() => events.some((e) => e.kind === "jobUpdated"));
     stream.stop();
-    expect(events.find((e) => e.kind === "subagentJob")).toEqual({
-      kind: "subagentJob",
-      sessionID: "ses_p",
-      childID: "ses_k1",
-      status: "cancelled"
+    expect(events.find((e) => e.kind === "jobUpdated")).toMatchObject({
+      kind: "jobUpdated",
+      job: {
+        id: "ses_k1",
+        kind: "subagent",
+        sessionID: "ses_p",
+        childSessionID: "ses_k1",
+        status: "cancelled"
+      }
     });
     expect(await s.runningSubagents("ses_p")).toEqual([]);
     await expect(s.cancelJob("ses_unbekannt")).rejects.toBeInstanceOf(ChatServerError);

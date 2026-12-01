@@ -111,7 +111,7 @@ export function subagentResultOf(
  */
 export function stripSubagentEnvelope(text: string): string {
   return text
-    .replace(/^\s*<subagent\b[^>]*>\s*/, "")
-    .replace(/\s*<\/subagent>\s*$/, "")
+    .replace(/^\s*<(subagent|background-result)\b[^>]*>\s*/, "")
+    .replace(/\s*<\/(subagent|background-result)>\s*$/, "")
     .trim();
 }

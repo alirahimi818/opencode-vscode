@@ -2949,6 +2949,115 @@ describe("ChatController: Suchleiste (Esc-Kontext)", () => {
   });
 });
 
+describe("ChatController: Hintergrund-Aufgaben und „Weiter“", () => {
+  const JOB = {
+    kind: "subagent",
+    id: "ses_kind",
+    sessionID: "ses_a",
+    childSessionID: "ses_kind",
+    agent: "General",
+    description: "zählen",
+    status: "running",
+    time: { started: 1000 }
+  };
+  const jsonResponse = (body: unknown): Response =>
+    new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { "Content-Type": "application/json" }
+    });
+
+  it("Job-Events und Job-Liste (mit Unter-Sessions) gehen als jobs an das Webview", async () => {
+    const h = makeHarness();
+    h.jobFetch.mockImplementation(async (url: string) =>
+      /cancel$/.test(url) ? new Response(null, { status: 204 }) : jsonResponse({ data: [JOB] })
+    );
+    const c = makeController(h);
+    const wv = makeWebview();
+    c.controller.registerWebview(wv.wv);
+    await connect(c);
+    await c.controller.openSession("ses_a", wv.wv);
+    await settle();
+    const listCall = h.jobFetch.mock.calls
+      .map((x) => String(x[0]))
+      .find((u) => /descendants=true/.test(u));
+    expect(listCall).toMatch(/sessionID=ses_a&descendants=true/);
+    expect(wv.last("jobs")).toMatchObject({
+      type: "jobs",
+      jobs: [{ id: "ses_kind", status: "running" }]
+    });
+
+    // Shell-Job einer Unter-Session per Event
+    h.queue.push(
+      ev("experimental.job.updated", {
+        info: {
+          kind: "shell",
+          id: "sh_1",
+          sessionID: "ses_kind",
+          status: "completed",
+          command: "ls",
+          time: { started: 1 }
+        }
+      })
+    );
+    await settle();
+    const jobs = wv.last("jobs");
+    expect(jobs && jobs.type === "jobs" ? jobs.jobs.map((j) => j.id).sort() : []).toEqual([
+      "ses_kind",
+      "sh_1"
+    ]);
+
+    // Stoppen über die Jobs-API
+    wv.send({ type: "cancelJob", id: "sh_1" });
+    await settle();
+    expect(h.jobFetch.mock.calls.map((x) => String(x[0]))).toContainEqual(
+      expect.stringMatching(/\/api\/experimental\/job\/sh_1\/cancel$/)
+    );
+  });
+
+  it("„Weiter“: Prompt an die Kind-Session bzw. an den eigenen Chat", async () => {
+    const h = makeHarness();
+    const c = makeController(h);
+    const wv = await sendInConnected(c);
+    const before = h.prompt.mock.calls.length;
+    wv.send({ type: "continueSession", sessionID: "ses_kind" });
+    await settle();
+    expect(promptUrlOf(h.prompt, before)).toMatch(/\/api\/session\/ses_kind\/prompt$/);
+    expect(promptBodyOf(h.prompt, before)).toEqual({ text: "Continue where you left off." });
+    expect(wv.last("subagentStatus")).toMatchObject({ statuses: { ses_kind: "running" } });
+
+    wv.send({ type: "continueSession", sessionID: "ses_new" });
+    await settle();
+    expect(promptUrlOf(h.prompt, before + 1)).toMatch(/\/api\/session\/ses_new\/prompt$/);
+  });
+
+  it("ein (neues) Subagent-Ergebnis setzt den Status", async () => {
+    const h = makeHarness();
+    const c = makeController(h);
+    const wv = await sendInConnected(c);
+    h.queue.push(
+      ev("session.inbox.enqueued", {
+        sessionID: "ses_new",
+        inboxID: "msg_r2",
+        item: {
+          type: "synthetic",
+          payload: {
+            text: '<background-result kind="subagent" sessionID="ses_kind" state="completed">ok</background-result>',
+            description: "zählen",
+            metadata: {
+              source: "subagent",
+              childID: "ses_kind",
+              agent: "General",
+              state: "completed"
+            }
+          }
+        }
+      })
+    );
+    await settle();
+    expect(wv.last("subagentStatus")).toMatchObject({ statuses: { ses_kind: "completed" } });
+  });
+});
+
 describe("ChatController: Agenten", () => {
   it("useAgent wechselt den Agenten der Session (optimistisch, switchAgent)", async () => {
     const h = makeHarness();

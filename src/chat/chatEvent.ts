@@ -11,6 +11,7 @@ import type {
   PermissionReply,
   QuestionInfo,
   QuestionOption,
+  JobView,
   SubagentStatus,
   ToolFileDiff
 } from "../protocol";
@@ -213,7 +214,7 @@ export type ChatEvent =
    * "subagent", live verifiziert 2.4.3): Job-ID = Kind-Session-ID,
    * `sessionID` = Eltern-Session.
    */
-  | { kind: "subagentJob"; sessionID: string; childID: string; status: SubagentJobStatus };
+  | { kind: "jobUpdated"; job: JobView };
 
 /** Job-Status eines Subagenten (Server: running | completed | error | cancelled). */
 export type SubagentJobStatus = SubagentStatus;
@@ -484,21 +485,8 @@ export function toChatEvent(ev: V2Event, locale: Locale = "de"): ChatEvent | nul
       return meta ? { kind: "sessionMeta", meta } : null;
     }
     case "experimental.job.updated": {
-      const info = data && isRecord(data.info) ? data.info : undefined;
-      if (!info || info.kind !== "subagent" || !isStr(info.sessionID)) return null;
-      const childID = isStr(info.childSessionID) ? info.childSessionID : info.id;
-      if (!isStr(childID)) return null;
-      const status =
-        info.status === "running"
-          ? "running"
-          : info.status === "completed"
-            ? "completed"
-            : info.status === "cancelled"
-              ? "cancelled"
-              : info.status === "error"
-                ? "failed"
-                : null;
-      return status ? { kind: "subagentJob", sessionID: info.sessionID, childID, status } : null;
+      const job = toJobView(data && isRecord(data.info) ? data.info : undefined);
+      return job ? { kind: "jobUpdated", job } : null;
     }
     case "session.renamed": {
       if (!data || !isStr(data.sessionID) || !isStr(data.title)) return null;
@@ -1070,4 +1058,31 @@ export function toChatEvent(ev: V2Event, locale: Locale = "de"): ChatEvent | nul
     default:
       return null;
   }
+}
+
+/**
+ * `Job.Info` (Jobs-API / `experimental.job.updated`) → JobView; Server-Status
+ * `error` heißt hier `failed`. null = unbrauchbar.
+ */
+export function toJobView(info: unknown): JobView | null {
+  if (!isRecord(info) || !isStr(info.id) || !isStr(info.kind) || !isStr(info.sessionID)) {
+    return null;
+  }
+  const status =
+    info.status === "running" || info.status === "completed" || info.status === "cancelled"
+      ? info.status
+      : info.status === "error"
+        ? "failed"
+        : null;
+  if (!status) return null;
+  const time = isRecord(info.time) ? info.time : {};
+  const job: JobView = { id: info.id, kind: info.kind, sessionID: info.sessionID, status };
+  if (isStr(info.title)) job.title = info.title;
+  if (isStr(info.childSessionID)) job.childSessionID = info.childSessionID;
+  if (isStr(info.agent)) job.agent = info.agent;
+  if (isStr(info.description)) job.description = info.description;
+  if (isStr(info.command)) job.command = info.command;
+  if (isNum(time.started)) job.started = time.started;
+  if (isNum(time.completed)) job.completed = time.completed;
+  return job;
 }

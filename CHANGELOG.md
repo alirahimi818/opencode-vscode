@@ -8,6 +8,19 @@ die Versionierung folgt [SemVer](https://semver.org/lang/de/).
 
 ### Hinzugefügt
 
+- **Hintergrund-Aufgaben sichtbar:** Neues Kopfzeilen-Symbol mit grünem
+  Punkt, solange im Chat oder einer seiner Unter-Sessions etwas läuft
+  (Subagenten, auch verschachtelt, und Shell-Jobs – Jobs-API mit
+  `descendants=true` und `experimental.job.updated`). Klick öffnet eine Liste
+  mit Laufzeit, Status und den Aktionen Öffnen, Stoppen und Weiter. Über dem
+  Eingabefeld schwebt eine Leiste „N laufen im Hintergrund“ und der
+  Fortschritt der Aufgabenliste (Hover/Klick zeigt sie) – auch wenn der
+  Haupt-Agent schon fertig ist.
+- **Weiter nach Unterbrechung:** Abgebrochene oder fehlgeschlagene
+  Subagenten lassen sich fortsetzen (Prompt an die Kind-Session; die
+  Eltern-Session erhält danach automatisch das neue Ergebnis und arbeitet
+  weiter – live verifiziert). Nicht wiederholbare Fehler im Chat (z. B. eine
+  Zeitüberschreitung beim Provider) bieten ebenfalls „Weiter“.
 - **Senden während der Agent arbeitet:** Ein Button für Senden und Stoppen –
   arbeitet der Agent und ist das Eingabefeld leer, stoppt er; sobald Text da
   ist, sendet er. Rechtsklick wählt die Zustellart: **Jetzt senden**
@@ -216,6 +229,9 @@ die Versionierung folgt [SemVer](https://semver.org/lang/de/).
 
 ### Behoben
 
+- **Subagent-Ergebnisse von Server 2.4.x** zeigten die Hülle
+  `<background-result …>` als Text; sie wird jetzt wie `<subagent …>` entfernt.
+  Nach „Weiter“ gilt das neueste Ergebnis.
 - **Tool-, Shell- und Denk-Zeilen** sind nur noch offen, solange sie laufen
   (fehlgeschlagene Tools bleiben offen); fertige Zeilen klappen zu. Live
   blieben bisher alle Tool-Zeilen offen (die gestreamte Eingabe galt als

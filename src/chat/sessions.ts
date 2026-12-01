@@ -17,6 +17,7 @@ import type {
 } from "@opencode-ai/sdk/v2/types";
 import type {
   AgentView,
+  JobView,
   RevertFile,
   RevertView,
   CommandItem,
@@ -31,7 +32,7 @@ import { formatModelRef } from "../modelref";
 import { isPathInside } from "./paths";
 import { t, type Locale } from "../i18n";
 import { buildAuthHeader, payloadOf } from "../server/client";
-import { toFormFieldInfos, toQuestionInfos } from "./chatEvent";
+import { toFormFieldInfos, toJobView, toQuestionInfos } from "./chatEvent";
 import { ChatServerError, classifyError } from "../server/errors";
 
 /** Admitted-Input-Antwort des Prompt-Endpunkts (flacher `{ data }`-Body). */
@@ -942,6 +943,25 @@ export class SessionService {
    * live verifiziert 2.4.3): die Liste enthält **nur laufende** Jobs –
    * abgeschlossene verschwinden. Job-ID = Kind-Session-ID.
    */
+  /**
+   * Laufende Hintergrund-Aufgaben einer Session samt Unter-Sessions
+   * (`descendants=true`): Subagenten und Shell-Jobs (nur laufende – der
+   * Server listet abgeschlossene nicht).
+   */
+  async listJobs(sessionID: string): Promise<JobView[]> {
+    const path =
+      `/api/experimental/job?sessionID=${encodeURIComponent(sessionID)}` + `&descendants=true`;
+    const res = await this.call((signal) => this.getJson(path, signal));
+    this.assertOk(res);
+    const body = payloadOf<unknown>(res.data);
+    const list = isRecord(body) && Array.isArray(body.data) ? body.data : body;
+    if (!Array.isArray(list)) return [];
+    return list.flatMap((j) => {
+      const job = toJobView(j);
+      return job ? [job] : [];
+    });
+  }
+
   async runningSubagents(sessionID: string): Promise<string[]> {
     const path =
       `/api/experimental/job?sessionID=${encodeURIComponent(sessionID)}&kind=subagent` +

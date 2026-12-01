@@ -18,6 +18,7 @@ import type {
   CommandItem,
   SkillItem,
   ConnectionStatus,
+  JobView,
   SendDelivery,
   SetupAction,
   SetupIssue,
@@ -42,6 +43,7 @@ import { createChatSessionState, messagesOf, reduceChatEvent } from "./chat/chat
 import { messagesToViews } from "./chat/history";
 import { toPromptInput } from "./chat/context";
 import type { SubagentJobStatus } from "./chat/chatEvent";
+import { subagentResultOf } from "./chat/agentParts";
 import {
   SessionService,
   isEmptySession,
@@ -188,6 +190,16 @@ const CATALOG_REFRESH_DELAY_MS = 500;
 const STUCK_CHECK_DELAY_MS = 15000;
 const SELECTED_MODEL_KEY = "opencodeChat.selectedModel";
 const ACTIVE_SESSION_KEY = "opencodeChat.activeSession";
+/** Wie viele beendete Hintergrund-Aufgaben die Liste noch zeigt. */
+const MAX_FINISHED_JOBS = 30;
+/** Text für „Weiter“ nach einer Unterbrechung (Abbruch, Zeitüberschreitung). */
+const CONTINUE_PROMPT = "Continue where you left off.";
+
+/** Ergebnis-Zustand eines Subagenten → Status. */
+function toSubagentStatus(state: string): SubagentJobStatus {
+  if (state === "completed" || state === "running" || state === "cancelled") return state;
+  return "failed";
+}
 /** Entwürfe des Eingabefelds pro Chat ("" = neuer Chat), überleben Reloads. */
 const DRAFTS_KEY = "opencodeChat.drafts";
 /** Höchstzahl gespeicherter Entwürfe (älteste fallen weg). */
@@ -349,6 +361,8 @@ export class ChatController {
   private readonly subagentStatus = new Map<string, SubagentJobStatus>();
   /** Server-Funktionen aus der Konfiguration (undefined = unbekannt). */
   private todoEnabled: boolean | undefined;
+  /** Hintergrund-Aufgaben (Job-ID → Job), laufend und zuletzt beendet. */
+  private readonly jobs = new Map<string, JobView>();
   /** Webviews mit offener Suchleiste (Kontext-Schlüssel für Esc). */
   private readonly searchOpenWebviews = new Set<WebviewLike>();
   /** Zuletzt geladene Dateiänderungen pro Session (Änderungs-Panel). */
@@ -811,6 +825,7 @@ export class ChatController {
     this.postTo(target, { type: "connection", status: this.status, detail: this.statusDetail });
     this.postTo(target, { type: "setupIssue", issue: this.setupIssue });
     this.postTo(target, this.subagentStatusMessage());
+    this.postTo(target, this.jobsMessage());
     this.postTo(target, { type: "promptHistory", items: this.promptHistory() });
     if (this.todoEnabled !== undefined) {
       this.postTo(target, { type: "features", todo: this.todoEnabled });
@@ -1199,9 +1214,15 @@ export class ChatController {
         .catch((err) => this.notifyError(err));
       return;
     }
-    if (ev.kind === "subagentJob") {
-      this.setSubagentStatus([[ev.childID, ev.status]]);
+    if (ev.kind === "jobUpdated") {
+      this.upsertJobs([ev.job]);
       return;
+    }
+    // Ergebnis eines Subagenten (auch nach „Weiter“ ein zweites): der
+    // neueste Zustand gilt für Karte und Hintergrund-Liste.
+    if (ev.kind === "synthetic") {
+      const result = subagentResultOf(ev.metadata, ev.description);
+      if (result) this.setSubagentStatus([[result.childID, toSubagentStatus(result.state)]]);
     }
     if (ev.kind === "compactionEnded") {
       void this.loadHistory(ev.sessionID)
@@ -1637,6 +1658,7 @@ export class ChatController {
       this.loading.delete(sessionID);
     }
     void this.refreshSubagentStatus(sessionID);
+    void this.refreshJobs(sessionID);
     const pending = this.pendingEvents.get(sessionID);
     if (pending) {
       this.pendingEvents.delete(sessionID);
@@ -2360,6 +2382,85 @@ export class ChatController {
     }
   }
 
+  /**
+   * Hintergrund-Aufgaben übernehmen (Event oder Jobs-API) und melden;
+   * Subagenten setzen zugleich den Karten-Status. Beendete Jobs bleiben
+   * (begrenzt) sichtbar, damit die Liste zeigt, was gerade fertig wurde.
+   */
+  private upsertJobs(jobs: JobView[]): void {
+    if (jobs.length === 0) return;
+    for (const job of jobs) this.jobs.set(job.id, { ...this.jobs.get(job.id), ...job });
+    const finished = [...this.jobs.values()].filter((j) => j.status !== "running");
+    for (const old of finished.slice(0, Math.max(0, finished.length - MAX_FINISHED_JOBS))) {
+      this.jobs.delete(old.id);
+    }
+    this.setSubagentStatus(
+      jobs.flatMap((j) =>
+        j.kind === "subagent"
+          ? [[j.childSessionID ?? j.id, j.status] as [string, SubagentJobStatus]]
+          : []
+      )
+    );
+    this.broadcast(this.jobsMessage());
+  }
+
+  private jobsMessage(): ExtensionToWebview {
+    return { type: "jobs", jobs: [...this.jobs.values()] };
+  }
+
+  /** Laufende Aufgaben einer Session samt Unter-Sessions nachladen (nach Reload). */
+  private async refreshJobs(sessionID: string): Promise<void> {
+    const s = this.sessions;
+    if (!s) return;
+    let running: JobView[];
+    try {
+      running = await s.listJobs(sessionID);
+    } catch {
+      return; // ältere Server ohne Jobs-Route
+    }
+    // Was wir als laufend kannten, aber nicht mehr läuft, ist beendet.
+    const ids = new Set(running.map((j) => j.id));
+    const stale = [...this.jobs.values()].filter(
+      (j) => j.status === "running" && !ids.has(j.id) && j.sessionID === sessionID
+    );
+    for (const j of stale) this.jobs.delete(j.id);
+    if (running.length > 0) this.upsertJobs(running);
+    else if (stale.length > 0) this.broadcast(this.jobsMessage());
+  }
+
+  /** Hintergrund-Aufgabe abbrechen. */
+  async cancelJob(id: string): Promise<void> {
+    const s = this.sessions;
+    if (!s) return;
+    try {
+      await s.cancelJob(id);
+      this.logLine(`Job ${id} abgebrochen`);
+    } catch (err) {
+      this.notifyError(err);
+    }
+  }
+
+  /**
+   * „Weiter“: Prompt an eine unterbrochene Session. Bei einer Kind-Session
+   * (Subagent) erhält die Eltern-Session danach automatisch ein neues
+   * Ergebnis und arbeitet weiter (live verifiziert 2.4.3).
+   */
+  async continueSession(sessionID: string, target?: WebviewLike): Promise<void> {
+    const s = this.sessions;
+    if (!s) return;
+    if (sessionID === this.sessionOf(target)) {
+      await this.send(CONTINUE_PROMPT, [], target);
+      return;
+    }
+    try {
+      await s.sendPrompt(sessionID, { text: CONTINUE_PROMPT });
+      this.setSubagentStatus([[sessionID, "running"]]);
+      this.logLine(`Session ${sessionID} fortgesetzt`);
+    } catch (err) {
+      this.notifyError(err);
+    }
+  }
+
   /** Übernimmt Subagent-Status und meldet die Änderungen allen Webviews. */
   private setSubagentStatus(entries: Iterable<[string, SubagentJobStatus]>): void {
     let changed = false;
@@ -2892,6 +2993,12 @@ export class ChatController {
         return;
       case "openChange":
         if (target) this.openChange(msg.file, target);
+        return;
+      case "cancelJob":
+        await this.cancelJob(msg.id);
+        return;
+      case "continueSession":
+        await this.continueSession(msg.sessionID, target);
         return;
       case "openToolDiff": {
         const id = this.sessionOf(target);

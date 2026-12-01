@@ -62,6 +62,11 @@ npm-Paket `opencode-ai` installieren noch 1.x.
 - **Änderungen** – alle Dateien, die ein Chat geändert hat, mit +/−; ein
   Klick öffnet den Diff-Editor von VS Code (vor diesem Chat ↔ jetzt). Jede
   Änderung im Chat zeigt zusätzlich ihren eigenen farbigen Diff.
+- **Hintergrund** – ein Symbol mit grünem Punkt zeigt, wenn Subagenten oder
+  Shell-Jobs noch laufen (auch verschachtelt, auch nach dem Ende der
+  Hauptantwort); eine schwebende Leiste über der Eingabe zeigt sie und den
+  Fortschritt der Aufgabenliste. Von dort stoppen oder unterbrochene Agenten
+  fortsetzen.
 - **Subagenten & Aufgaben** – Live-Karten für Subagenten mit echtem Status
   (läuft, fertig, fehlgeschlagen, abgebrochen – auch nach einem Reload);
   öffnen oder stoppen. Die Aufgabenliste des Agenten erscheint als

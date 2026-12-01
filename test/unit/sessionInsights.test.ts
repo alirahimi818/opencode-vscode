@@ -32,7 +32,7 @@ const SUBAGENT_JOB = {
   description: "count lines"
 };
 
-describe("experimental.job.updated → subagentJob", () => {
+describe("experimental.job.updated → jobUpdated", () => {
   it("bildet die Server-Status ab (error → failed)", () => {
     for (const [server, mapped] of [
       ["running", "running"],
@@ -41,20 +41,38 @@ describe("experimental.job.updated → subagentJob", () => {
       ["error", "failed"]
     ] as const) {
       expect(toChatEvent(jobEvent({ ...SUBAGENT_JOB, status: server }))).toEqual({
-        kind: "subagentJob",
-        sessionID: "ses_eltern",
-        childID: "ses_kind",
-        status: mapped
+        kind: "jobUpdated",
+        job: {
+          id: "ses_kind",
+          kind: "subagent",
+          sessionID: "ses_eltern",
+          status: mapped,
+          title: "count lines",
+          childSessionID: "ses_kind",
+          agent: "General",
+          description: "count lines",
+          started: 1
+        }
       });
     }
   });
 
-  it("ignoriert andere Job-Arten und unbekannte Status", () => {
+  it("Shell-Jobs werden ebenfalls geliefert, unbekannte Status nicht", () => {
     expect(
       toChatEvent(
-        jobEvent({ kind: "shell", id: "sh_1", sessionID: "ses_kind", status: "completed" })
+        jobEvent({
+          kind: "shell",
+          id: "sh_1",
+          sessionID: "ses_kind",
+          status: "completed",
+          command: "wc -l a.txt",
+          time: { started: 1, completed: 2 }
+        })
       )
-    ).toBeNull();
+    ).toMatchObject({
+      kind: "jobUpdated",
+      job: { id: "sh_1", kind: "shell", command: "wc -l a.txt", status: "completed", completed: 2 }
+    });
     expect(toChatEvent(jobEvent({ ...SUBAGENT_JOB, status: "paused" }))).toBeNull();
   });
 });
@@ -212,5 +230,17 @@ describe("Senden: Zustellart im Protokoll", () => {
     expect(isWebviewMessage({ type: "send", text: "x", attachments: [], delivery: "now" })).toBe(
       false
     );
+  });
+});
+
+describe("Subagent-Ergebnis: Hülle von Server 2.4.x", () => {
+  it("entfernt <background-result …> wie <subagent …>", async () => {
+    const { stripSubagentEnvelope } = await import("../../src/chat/agentParts");
+    expect(
+      stripSubagentEnvelope(
+        '<background-result kind="subagent" sessionID="ses_1" state="completed">\n\nFertig.\n</background-result>'
+      )
+    ).toBe("Fertig.");
+    expect(stripSubagentEnvelope('<subagent sessionID="ses_1">\nok\n</subagent>')).toBe("ok");
   });
 });
