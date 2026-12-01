@@ -1,7 +1,10 @@
-# OpenCode Local Chat
+# OpenCode Chat for VS Code
 
-Chat with your local [OpenCode](https://opencode.ai) agent right inside VS Code –
-streaming answers, sessions, skills, MCP tools, subagents and rewind.
+An AI coding agent in VS Code, powered by [OpenCode](https://opencode.ai):
+chat with streaming answers, let subagents work in the background, use MCP
+tools and skills, review every change as a diff and rewind when needed. Works
+with any model OpenCode supports (Claude, GPT, local LLMs via Ollama or
+LiteLLM, …) – on Windows, WSL, Linux and macOS.
 
 > **Deutsch:** [README.de.md](README.de.md)
 
@@ -9,7 +12,7 @@ streaming answers, sessions, skills, MCP tools, subagents and rewind.
 
 ## Install
 
-1. **Install the extension:** search for **OpenCode Local Chat** in the
+1. **Install the extension:** search for **OpenCode Chat for VS Code** in the
    Extensions view, or run `ext install twos.vscode-opencode-chat`.
 2. **Open the chat** with the icon in the editor title bar or `Ctrl+Alt+C`
    (`Cmd+Alt+C`).
@@ -51,8 +54,14 @@ package `opencode-ai` still install 1.x.
   context is, with one-click **compact session**.
 - **Sessions** – the same sessions as OpenCode itself: search, rename,
   delete; filtered to the current project or all projects.
-- **Permissions & questions** – approve tool use once / always / never,
-  or let _Auto_ approve file edits.
+- **Permissions & questions** – _Ask_ (file changes and shell commands need
+  your OK), _Auto_ (file changes allowed) or _Bypass_ – applied as OpenCode
+  server rules, also to subagents. Requests from background agents show up in
+  the main chat.
+- **Send while it works** – type while the agent is busy: _Send now_ steers
+  the running work, _Queue_ (`Alt+Enter`) waits until it is done, _Stop and
+  send_ interrupts first (right-click the Send button). The same button stops
+  the answer when the input is empty.
 - **Changes** – every file a chat has changed, with +/− counts; one click
   opens VS Code's diff editor (before this chat ↔ now). Each edit in the chat
   shows its own coloured diff too.
@@ -74,8 +83,9 @@ package `opencode-ai` still install 1.x.
   custom agents.
 - **MCP servers** – add Playwright, Context7 or any server, see its live
   status, connect, disable or remove it. Saved to `opencode.json`.
-- **Comfort** – English and German UI, first-class right-to-left layout,
-  full keyboard control, your VS Code theme.
+- **Comfort** – find in chat (`Ctrl+F`), unsent drafts kept per chat,
+  `↑`/`↓` prompt history, fast even with very long chats, English and German
+  UI, first-class right-to-left layout, your VS Code theme.
 
 | Subagents                                                       | Rewind                                        |
 | --------------------------------------------------------------- | --------------------------------------------- |
@@ -86,6 +96,8 @@ package `opencode-ai` still install 1.x.
 | ![Changes panel](media/screenshots/changes.png)                 | ![Edit diff](media/screenshots/tool-diff.png) |
 | **Find in chat** (`Ctrl+F`)                                     | **First-run setup**                           |
 | ![Search bar](media/screenshots/search.png)                     | ![Setup banner](media/screenshots/setup.png)  |
+| **Background tasks**                                            |                                               |
+| ![Background tasks](media/screenshots/background.png)           |                                               |
 
 ## Settings
 
@@ -112,8 +124,9 @@ and enter the same password via **OpenCode Chat: Set server password**.
 queue a message while the agent works (right-click Send for all options) ·
 `Esc` stop the answer. Unsent text is kept per chat, also across reloads.
 Everything else is in the Command Palette under **OpenCode Chat:** – open in
-editor, check setup, start / restart / stop server, set password, set server address,
-rebuild connection, print diagnostics, manage skills, manage MCP servers.
+editor, find in chat, background tasks, check setup, start / restart / stop
+server, set password, set server address, rebuild connection, print
+diagnostics, manage skills, manage MCP servers.
 
 ## Troubleshooting
 

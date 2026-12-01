@@ -1,1134 +1,1034 @@
 # Changelog
 
-Alle nennenswerten Änderungen an diesem Projekt werden in dieser Datei
-dokumentiert. Das Format folgt [Keep a Changelog](https://keepachangelog.com/de/1.1.0/),
-die Versionierung folgt [SemVer](https://semver.org/lang/de/).
+All notable changes to this project are documented in this file. The format
+follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
+project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [1.2.0] – 2026-12-01
 
-### Hinzugefügt
+### Added
 
-- **Berechtigungs-Anfragen von Subagenten im Haupt-Chat:** Anfragen aus
-  Kind-Sessions (z. B. `websearch`, `edit` eines Hintergrund-Agenten)
-  erscheinen jetzt als Karte im Haupt-Chat mit dem Hinweis, welcher Agent
-  fragt; die Antwort geht an die Kind-Session. Vorher warteten solche Agenten
-  unbemerkt, bis man ihren Chat öffnete. Der Permission-Modus des Haupt-Chats
-  (Auto/Bypass) gilt auch für seine Subagenten; offene Anfragen laufender
-  Subagenten werden nach einem Reload nachgeladen. In der Zeile über der
-  Eingabe zeigt ein Chip „N warten auf Freigabe“, in der Hintergrund-Liste
-  steht der Agent auf „wartet auf deine Freigabe“.
-- **Hintergrund-Aufgaben sichtbar:** Über dem Eingabefeld steht alles in
-  einer Zeile: „arbeitet…“ (auch wenn nur noch Subagenten laufen – der
-  Haupt-Agent ist dann schon fertig), „N laufen“, „N unterbrochen“ (Subagenten,
-  die abgebrochen oder fehlgeschlagen sind, ohne dass man sie selbst gestoppt
-  hat), „N warten auf Freigabe“ und der Fortschritt der Aufgabenliste (Klick
-  zeigt sie, Klick daneben schließt). Erfasst werden Subagenten (auch
-  verschachtelt) und Shell-Jobs (Jobs-API mit `descendants=true` und
-  `experimental.job.updated`). Ein Klick auf „laufen“/„unterbrochen“ öffnet
-  die Liste mit Laufzeit, Status und Öffnen/Stoppen/Weiter; sie gruppiert
-  Shell-Befehle unter ihrem Subagenten (beendete nur gezählt, aufklappbar)
-  und klappt Beendetes zu. Jederzeit auch per Befehl „OpenCode Chat:
-  Hintergrund-Aufgaben“.
-- **Weiter nach Unterbrechung:** Abgebrochene oder fehlgeschlagene
-  Subagenten lassen sich fortsetzen (Prompt an die Kind-Session; die
-  Eltern-Session erhält danach automatisch das neue Ergebnis und arbeitet
-  weiter – live verifiziert). Nicht wiederholbare Fehler im Chat (z. B. eine
-  Zeitüberschreitung beim Provider) bieten ebenfalls „Weiter“.
-- **Senden während der Agent arbeitet:** Ein Button für Senden und Stoppen –
-  arbeitet der Agent und ist das Eingabefeld leer, stoppt er; sobald Text da
-  ist, sendet er. Rechtsklick wählt die Zustellart: **Jetzt senden**
-  (`delivery: "steer"`, vor dem nächsten Schritt des Agenten – Standard,
-  `Enter`), **Einreihen** (`"queue"`, nach der laufenden Arbeit – auch
-  `Alt+Enter`) und **Stoppen und senden** (Abbruch, dann Senden). Beide
-  Zustellarten live gegen Server 2.4.3 verifiziert.
-- **Entwurf pro Chat:** Jeder Chat (und der neue, leere Chat) hat sein
-  eigenes Eingabefeld. Der Text wird fortlaufend im Projekt gespeichert
-  (`workspaceState`) und überlebt Reload, Schließen des Tabs und Neustart von
-  VS Code; beim Wechsel zwischen Chats wird gesichert und geladen, Senden
-  löscht den Entwurf.
-- **Prompt-Verlauf mit ↑/↓:** `↑` mit dem Cursor am Anfang des Eingabefelds
-  (oder bei leerem Feld) holt den vorigen Prompt, `↓` am Ende den nächsten;
-  hinter dem neuesten kommt der eigene Entwurf zurück. Erst die Prompts des
-  aktuellen Chats, dann die übrigen des Projekts (letzte 100). Im
-  mehrzeiligen Text bewegen die Pfeile weiter normal den Cursor.
-- **Suche im Chat:** Lupe in der Kopfzeile bzw. `Strg+F` (`Cmd+F`) öffnet
-  eine Suchleiste. Gesucht wird im ganzen Chat – Treffer in älteren, noch
-  nicht angezeigten Nachrichten werden nachgeladen –, Treffer werden
-  markiert, zugeklappte Tool-Zeilen öffnen sich. `Enter` = älterer,
-  `Umschalt+Enter` = neuerer Treffer, `Esc` schließt (stoppt dann nicht die
-  Antwort). Ein Umschalter in der Leiste bezieht Denken und Tool-Ausgaben ein
-  (Standard: aus, wird gemerkt). Neuer Befehl „OpenCode Chat: Im
-  Chat suchen“.
-- **Diff an jeder Datei-Änderung des Agenten:** Tool-Zeilen von `edit`/`patch`
-  zeigen `+/−` in der Kopfzeile; aufgeklappt folgt der farbige Diff
-  (aus `metadata.files`, in Historie und Live-Event), „Diff öffnen“ zeigt
-  die geänderten Bereiche im Diff-Editor von VS Code.
-- **Änderungen eines Chats:** Neuer Kopfzeilen-Button öffnet ein Panel mit
-  allen Dateien, die der Chat geändert hat (Status, Ordner, +/−; über
-  `GET /api/session/{id}/diff?from=<erste Nachricht>`). Ein Klick öffnet den
-  Diff-Editor von VS Code: links der Stand vor dem Chat (aus dem
-  Voll-Kontext-Patch rekonstruiert), rechts die echte, editierbare Datei.
-  Das Panel lädt beim Öffnen, beim Chat-Wechsel und nach jeder Runde neu.
-  Auch die Dateien des Zurückspulens öffnen jetzt im Diff-Editor statt als
-  Patch-Text.
-- **Subagent-Status über die Jobs-API:** Die Karten zeigen den echten
-  Zustand – läuft, fertig, fehlgeschlagen oder **abgebrochen** – live über
-  `experimental.job.updated` und nach einem Reload über die Job-Liste bzw.
-  `outcome` der Kind-Session. Vorher blieb eine Karte ohne
-  Ergebnis-Nachricht dauerhaft auf „läuft“. „Stoppen“ bricht den Job über
-  `POST /api/experimental/job/{id}/cancel` ab (Rückfall: Interrupt).
-- **Aufgabenliste schaltbar:** Das Tool `todowrite` ist serverseitig
-  standardmäßig aus. Einstellungen-Menü → „Aufgabenliste des Agenten“
-  setzt `experimental.todo` in `opencode.json` (Projekt-Datei, wenn sie den
-  Wert festlegt, sonst global); der Server übernimmt es in wenigen Sekunden.
-- **Ersteinrichtung ohne Handarbeit:** Ohne explizite Server-Adresse
-  startet die Extension den offiziellen OpenCode-Hintergrund-Dienst
-  (`opencode service start`) und verbindet sich über die Service-Discovery.
-  Die CLI wird auch außerhalb des PATH gefunden (`~/.opencode/bin`,
-  `~/.local/bin`, npm-/scoop-/choco-Shims, `%LOCALAPPDATA%\Programs\opencode-cli`,
-  Sidecar der Desktop-App); eine Linux-Pfad-Einstellung, die per
-  Settings-Sync unter Windows landet, wird übergangen. Fehlt etwas, zeigt
-  der Chat ein Banner mit Aktion: **OpenCode installieren** (offizieller
-  v2-Installer im Terminal – `curl -fsSL https://opencode.ai/v2/install | bash`
-  bzw. unter Windows dieselben Schritte als PowerShell-Skript ohne npm/Node
-  – `opencode.exe` nach `%USERPROFILE%\.opencode\bin`, Benutzer-PATH ergänzt;
-  danach verbindet sich
-  der Chat von selbst), **Programm wählen…**, Download-Seite,
-  **OpenCode aktualisieren** (1.x), **Provider verbinden**
-  (`opencode auth login`, wenn kein Modell verfügbar ist), **Log
-  anzeigen** bei Startfehlern. Statusleiste und der neue Befehl
-  „OpenCode Chat: Einrichtung prüfen“ führen zum selben Ablauf.
-- **Automatische Erkennung des OpenCode-Hintergrund-Dienstes:** Läuft die
-  OpenCode-Desktop-App (bzw. `opencode serve --service`), verbindet sich
-  die Extension jetzt direkt mit ihrem Server – ohne feste Adresse und
-  ohne einen eigenen Server zu starten. Der Dienst schreibt seine
-  Live-Daten (Port, Passwort, PID) in eine State-Datei
-  (Linux/WSL: `~/.local/state/opencode/service.json`, Windows:
-  `%USERPROFILE%\.local\state\opencode\service.json`); die Extension
-  liest sie und bestätigt den Dienst per Health-Check (401 = veralteter
-  Eintrag nach einem Crash → Fallback auf das bisherige Verhalten).
-- **Manuelle Server-Adresse:** Wenn die automatische Erkennung nicht
-  reicht (z. B. Server auf einem anderen Rechner), lässt sich die
-  Adresse jetzt direkt setzen – per Befehl „OpenCode Chat: Server-Adresse
-  setzen“, über den Menüpunkt „Server-Adresse“ im Webview-Einstellungsmenü
-  (Zahnrad) oder über den Button „Server-Adresse…“ im Offline-Banner.
-  Eingabe leer lassen = zurück zur automatischen Erkennung.
-  Eine explizit gesetzte `opencodeChat.serverUrl` hat gegenüber der
-  Erkennung immer Vorrang.
-- **Diagnose & Log:** Die Diagnose und die Verbindungszeilen melden jetzt,
-  ob das Ziel ein erkannter Service ist („Ziel: … (erkannter Service)“).
-- **Skills im Chat:** Das `/`-Menü listet neben den Befehlen alle Skills
-  des Servers (Projekt, persönlich – inkl. `~/.claude/skills` – und
-  eingebaut) mit „Skill“-Badge. Die Auswahl hängt einen Skill-Chip an,
-  der mit der nächsten Nachricht als `skills: [{ id }]` gesendet wird.
-  Die Liste aktualisiert sich über das Server-Event `skill.updated`.
-- **Verwaltungs-Modal im Chat** mit den Tabs „Skills“ und „MCP-Server“
-  (statt Dialogen in der VS-Code-Befehlsleiste); Öffnen über das
-  Einstellungen-Menü (Zahnrad oben: „Skills“, „MCP-Server“), das
-  `/`-Menü („Skills verwalten…“) oder die Befehle „OpenCode Chat: Skills verwalten“ / „MCP-Server
-  verwalten“ (öffnen das Modal in der Seitenleiste).
-- **Skill-Verwaltung:** Skills durchsuchen, im Chat verwenden,
-  `SKILL.md` öffnen und neue Skills anlegen – als Vorlage (Projekt
-  `.opencode/skills/` oder global `~/.config/opencode/skills/`) oder als
-  vorbereiteter Prompt, mit dem der Agent den Skill schreibt.
-- **MCP-Verwaltung:** Live-Status aller MCP-Server,
-  Hinzufügen per Vorlage (Playwright headless, Context7) oder eigenem
-  Befehl/URL, Verbinden/Trennen zur Laufzeit, dauerhaftes
-  (De)aktivieren und Entfernen in der `opencode.json` (Projekt oder
-  global; Kommentare bleiben dank `jsonc-parser` erhalten) sowie
-  Anmeldung über `opencode mcp auth` im Terminal. Entfernen verlangt
-  eine Bestätigung direkt in der Zeile; während des Wartens auf den
-  Server zeigt das Modal einen Fortschrittshinweis.
-- **Paket-Inhalt:** `.vscodeignore` schließt jetzt `AGENTS.md`, eine
-  Projekt-`opencode.json`, `.playwright-mcp/` und Screenshots im
-  Projektwurzelverzeichnis aus (lokale Builds enthielten `AGENTS.md`).
-- **Installations-Skript:** `npm run package` deinstalliert auch die
-  früheren Extension-IDs (`twos.opencode-chat`, `twos.opencode-vscode`),
-  die dieselbe View registrieren und sonst die neue Version verdecken.
-- **Subagent-Karten:** Startet der Agent einen Subagenten (Tool
-  `subagent`), zeigt der Chat eine Karte mit Agent, Aufgabe und Status
-  (läuft / fertig / fehlgeschlagen) sowie „Öffnen“ (Kind-Session als
-  Editor-Tab) und „Stoppen“. Das Ergebnis erscheint als einklappbare
-  Karte; Kind-Sessions tauchen nicht mehr in der Chat-Liste auf.
-- **Aufgabenliste:** Aufrufe von `todowrite` erscheinen als Checkliste
-  mit Fortschritt statt als Tool-Zeile.
-- **Agenten-Tab** im Verwaltungs-Modal (Einstellungen → „Agenten“):
-  primäre Agenten für den Chat wählen (im leeren Chat für die nächste
-  Session), Subagenten per `@`-Chip ansprechen (`agents: [{ name }]`),
-  Agenten-Datei öffnen und neue Agenten anlegen (`.opencode/agents/`
-  bzw. `~/.config/opencode/agents/`, als Datei oder vom Agenten
-  geschrieben). Die Modus-Pill zeigt einen eigenen Agenten mit Namen.
-- **Chats löschen und auf dem Server umbenennen:** Die Chat-Liste hat
-  einen Löschen-Button mit Bestätigung in der Zeile (`DELETE
-/api/session/{id}`, Subagenten-Sitzungen werden mitgelöscht);
-  Umbenennen schreibt den Titel per `PATCH` auf den Server und fällt nur
-  bei einem Fehler (ältere Server) auf den lokalen Anzeigetitel zurück.
-- **Zurückspulen (Rewind):** Jede Nutzernachricht hat „Bis hierher
-  zurückspulen“: die Dateien kehren sofort auf den Stand vor dieser
-  Nachricht zurück, der Text landet zum Bearbeiten im Eingabefeld, spätere
-  Nachrichten werden gedimmt. Eine Leiste über dem Eingabefeld zeigt die
-  wiederhergestellten Dateien (Klick zeigt den Patch als Diff) mit
-  „Rückgängig“ und „Bestätigen“; die nächste Nachricht bestätigt
-  automatisch (Revert-API des Servers, live verifiziert).
-- **Neues Logo:** das OpenCode-App-Icon mit einer Chat-Sprechblase als
-  Badge (statt des bisherigen, dem VS-Code-Logo ähnelnden Icons); Quelle
-  `media/icon.svg`, das einfarbige Seitenleisten-Icon passt dazu.
-- **README neu:** kürzer, mit Installation in zwei Schritten und neuen
-  Screenshots (Chat, Subagenten, Zurückspulen, Skills, Agenten, MCP).
-- **Windows nativ:** Der Server-Start findet `opencode` jetzt auch als
-  `.cmd`-/`.bat`-Shim (vorher ENOENT bzw. EINVAL), Stoppen beendet unter
-  Windows den ganzen Prozessbaum (`taskkill /T`; vorher lief der Server
-  verwaist weiter), der Workspace-Pfad wird wie bei OpenCode mit großem
-  Laufwerksbuchstaben übergeben (Projektfilter der Chat-Liste) und
-  Pfadvergleiche sind trenner-unabhängig. `opencodeChat.serverCommand`
-  darf eine Befehlszeile sein, z. B. `wsl.exe -e …` für einen
-  Windows-Ordner mit OpenCode in WSL (live verifiziert).
-- **Farbiges Logo** (`media/icon.png`) als Icon der Chat-Editor-Tabs, des
-  Titelleisten-Buttons und auf dem Startbildschirm des Chats. Das Icon der
-  Seitenleiste bleibt einfarbig (VS Code zeichnet es als Maske).
+- **Subagent permission requests in the main chat:** Requests from child
+  sessions (e.g. `websearch` or `edit` by a background agent) now appear as a
+  card in the main chat, noting which agent is asking; the reply goes to the
+  child session. Previously such agents waited unnoticed until you opened
+  their chat. The main chat's permission mode (Auto/Bypass) also applies to
+  its subagents; pending requests of running subagents are reloaded after a
+  reload. The row above the input shows an "N waiting for approval" chip, and
+  the background list shows the agent as "waiting for your approval".
+- **Background tasks visible:** Everything sits in one row above the input:
+  "is working…" (also while only subagents are still running – the main
+  agent is already done then), "N running", "N interrupted" (subagents that
+  were cancelled or failed without you stopping them), "N waiting for
+  approval" and the task list progress (click shows it, clicking elsewhere
+  closes it). Covers subagents (including nested ones) and shell jobs (jobs
+  API with `descendants=true` and `experimental.job.updated`). Clicking
+  "running"/"interrupted" opens the list with runtime, status and
+  Open/Stop/Continue; it groups shell commands under their subagent (finished
+  ones only counted, expandable) and collapses finished items. Also available
+  any time via the command "OpenCode Chat: Background Tasks".
+- **Continue after interruption:** Cancelled or failed subagents can be
+  resumed (prompt to the child session; the parent session then automatically
+  receives the new result and keeps working – verified live). Non-retryable
+  errors in the chat (e.g. a provider timeout) also offer "Continue".
+- **Send while the agent is working:** One button for send and stop – while
+  the agent is working and the input is empty, it stops; as soon as there is
+  text, it sends. Right-click picks the delivery mode: **Send now**
+  (`delivery: "steer"`, before the agent's next step – default, `Enter`),
+  **Queue** (`"queue"`, after the current work – also `Alt+Enter`) and **Stop
+  and send** (abort, then send). Both delivery modes verified live against
+  server 2.4.3.
+- **Draft per chat:** Every chat (and the new, empty chat) has its own input.
+  The text is saved continuously per project (`workspaceState`) and survives
+  reload, closing the tab and restarting VS Code; switching chats saves and
+  restores it, sending clears the draft.
+- **Prompt history with ↑/↓:** `↑` with the cursor at the start of the input
+  (or with an empty input) recalls the previous prompt, `↓` at the end the
+  next one; after the newest one your own draft comes back. First the current
+  chat's prompts, then the rest of the project (last 100). In multi-line text
+  the arrows still move the cursor as usual.
+- **Find in chat:** The magnifier in the header or `Ctrl+F` (`Cmd+F`) opens a
+  search bar. It searches the whole chat – matches in older, not yet rendered
+  messages are loaded –, highlights matches and expands collapsed tool rows.
+  `Enter` = older, `Shift+Enter` = newer match, `Esc` closes (and does not
+  stop the response then). A toggle in the bar includes thinking and tool
+  output (default: off, remembered). New command "OpenCode Chat: Find in
+  Chat".
+- **Diff on every file change by the agent:** Tool rows of `edit`/`patch` show
+  `+/−` in the header; expanded, the colored diff follows (from
+  `metadata.files`, in history and live events), and "Open diff" shows the
+  changed ranges in VS Code's diff editor.
+- **Changes in this chat:** A new header button opens a panel with all files
+  the chat has changed (status, folder, +/−; via
+  `GET /api/session/{id}/diff?from=<first message>`). A click opens VS Code's
+  diff editor: on the left the state before the chat (reconstructed from the
+  full-context patch), on the right the real, editable file. The panel
+  reloads when opened, when switching chats and after every turn. Files
+  restored by rewind now also open in the diff editor instead of as patch
+  text.
+- **Subagent status via the jobs API:** The cards show the real state –
+  running, finished, failed or **stopped** – live via
+  `experimental.job.updated` and after a reload via the job list or the child
+  session's `outcome`. Previously a card without a result message stayed on
+  "running" forever. "Stop" cancels the job via
+  `POST /api/experimental/job/{id}/cancel` (fallback: interrupt).
+- **Task list toggle:** The `todowrite` tool is off by default on the server.
+  Settings menu → "Agent task list" sets `experimental.todo` in
+  `opencode.json` (the project file if it sets the value, otherwise global);
+  the server picks it up within a few seconds.
+- **Zero-touch first-time setup:** Without an explicit server address the
+  extension starts the official OpenCode background service
+  (`opencode service start`) and connects via service discovery. The CLI is
+  also found outside the PATH (`~/.opencode/bin`, `~/.local/bin`,
+  npm/scoop/choco shims, `%LOCALAPPDATA%\Programs\opencode-cli`, the desktop
+  app's sidecar); a Linux path setting that lands on Windows via Settings Sync
+  is skipped. If something is missing, the chat shows a banner with an
+  action: **Install OpenCode** (official v2 installer in the terminal –
+  `curl -fsSL https://opencode.ai/v2/install | bash`, or on Windows the same
+  steps as a PowerShell script without npm/Node – `opencode.exe` into
+  `%USERPROFILE%\.opencode\bin`, user PATH extended; the chat then connects by
+  itself), **Choose program…**, download page, **Update OpenCode** (1.x),
+  **Connect provider** (`opencode auth login` when no model is available),
+  **Show log** on start errors. The status bar and the new command "OpenCode
+  Chat: Check Setup" lead to the same flow.
+- **Automatic detection of the OpenCode background service:** If the
+  OpenCode desktop app (or `opencode serve --service`) is running, the
+  extension now connects directly to its server – without a fixed address and
+  without starting its own server. The service writes its live data (port,
+  password, PID) to a state file (Linux/WSL:
+  `~/.local/state/opencode/service.json`, Windows:
+  `%USERPROFILE%\.local\state\opencode\service.json`); the extension reads it
+  and confirms the service with a health check (401 = stale entry after a
+  crash → fallback to the previous behavior).
+- **Manual server address:** If auto-detection is not enough (e.g. server on
+  another machine), the address can now be set directly – via the command
+  "OpenCode Chat: Set Server Address", the "Server address" item in the
+  webview settings menu (gear) or the "Server address…" button in the offline
+  banner. Leave the input empty to return to auto-detection. An explicitly
+  set `opencodeChat.serverUrl` always takes precedence over detection.
+- **Diagnostics & log:** Diagnostics and connection lines now report whether
+  the target is a detected service ("Ziel: … (erkannter Service)").
+- **Skills in the chat:** Besides commands, the `/` menu lists all skills of
+  the server (project, personal – including `~/.claude/skills` – and
+  built-in) with a "skill" badge. Selecting one attaches a skill chip that is
+  sent with the next message as `skills: [{ id }]`. The list updates via the
+  server event `skill.updated`.
+- **Management modal in the chat** with the tabs "Skills" and "MCP servers"
+  (instead of dialogs in the VS Code command palette); opened via the
+  settings menu (gear at the top: "Skills", "MCP servers"), the `/` menu
+  ("Manage skills…") or the commands "OpenCode Chat: Manage Skills" / "Manage
+  MCP Servers" (open the modal in the sidebar).
+- **Skill management:** Browse skills, use them in the chat, open `SKILL.md`
+  and create new skills – from a template (project `.opencode/skills/` or
+  global `~/.config/opencode/skills/`) or as a prepared prompt with which the
+  agent writes the skill.
+- **MCP management:** Live status of all MCP servers, adding via preset
+  (Playwright headless, Context7) or a custom command/URL, connect/disconnect
+  at runtime, persistent enable/disable and removal in `opencode.json`
+  (project or global; comments are preserved thanks to `jsonc-parser`), and
+  sign-in via `opencode mcp auth` in the terminal. Removal asks for
+  confirmation right in the row; while waiting for the server the modal shows
+  a progress hint.
+- **Package contents:** `.vscodeignore` now excludes `AGENTS.md`, a project
+  `opencode.json`, `.playwright-mcp/` and screenshots in the project root
+  (local builds contained `AGENTS.md`).
+- **Install script:** `npm run package` also uninstalls the former extension
+  IDs (`twos.opencode-chat`, `twos.opencode-vscode`), which register the same
+  view and would otherwise hide the new version.
+- **Subagent cards:** When the agent starts a subagent (tool `subagent`), the
+  chat shows a card with agent, task and status (running / finished / failed)
+  plus "Open" (child session as an editor tab) and "Stop". The result appears
+  as a collapsible card; child sessions no longer show up in the chat list.
+- **Task list:** `todowrite` calls appear as a checklist with progress instead
+  of a tool row.
+- **Agents tab** in the management modal (Settings → "Agents"): choose primary
+  agents for the chat (in an empty chat for the next session), mention
+  subagents via an `@` chip (`agents: [{ name }]`), open the agent file and
+  create new agents (`.opencode/agents/` or `~/.config/opencode/agents/`, as a
+  file or written by the agent). The mode pill shows a custom agent by name.
+- **Delete chats and rename them on the server:** The chat list has a delete
+  button with in-row confirmation (`DELETE /api/session/{id}`; subagent
+  sessions are deleted too); renaming writes the title to the server via
+  `PATCH` and only falls back to the local display title on an error (older
+  servers).
+- **Rewind:** Every user message has "Rewind to here": files immediately
+  return to their state before that message, the text lands in the input for
+  editing, and later messages are dimmed. A bar above the input shows the
+  restored files (click shows the patch as a diff) with "Undo" and "Confirm";
+  the next message confirms automatically (server revert API, verified live).
+- **New logo:** the OpenCode app icon with a chat bubble badge (instead of the
+  previous icon that resembled the VS Code logo); source `media/icon.svg`, the
+  monochrome sidebar icon matches it.
+- **New README:** shorter, with a two-step installation and new screenshots
+  (chat, subagents, rewind, skills, agents, MCP).
+- **Native Windows:** Server start now also finds `opencode` as a
+  `.cmd`/`.bat` shim (previously ENOENT or EINVAL), stopping kills the whole
+  process tree on Windows (`taskkill /T`; previously the server kept running
+  orphaned), the workspace path is passed with an upper-case drive letter
+  like OpenCode does (project filter of the chat list), and path comparisons
+  are separator-agnostic. `opencodeChat.serverCommand` may be a command line,
+  e.g. `wsl.exe -e …` for a Windows folder with OpenCode in WSL (verified
+  live).
+- **Colored logo** (`media/icon.png`) as the icon of chat editor tabs, the
+  title bar button and on the chat's start screen. The sidebar icon stays
+  monochrome (VS Code renders it as a mask).
 
-### Geändert
+### Changed
 
-- Die Modus-Auswahl (Fragen/Auto/Bypass/Plan) steht jetzt direkt neben dem
-  Senden-Button; das Menü öffnet rechtsbündig.
-- **Suche im Chat:** Standardmäßig wird nur das Gespräch durchsucht
-  (Nachrichten und Antworten); der Umschalter (Ebenen-Symbol) bezieht auch
-  Denken, Tool-Ausgaben (gelesene/geänderte Dateien, Shell), Diffs und
-  Aufgabenlisten ein.
-- `/`-Symbol im Eingabefeld so hoch wie die übrigen Symbole.
-- **Lange Chats schneller:** Die Ansicht rendert zunächst nur die letzten
-  80 Nachrichten („Frühere Nachrichten anzeigen“ lädt blockweise nach), und
-  Beginn/Ende einer Antwort bauen die Nachrichtenliste nicht mehr komplett
-  neu auf – nur noch die letzten Nachrichten und der Rahmen. Gemessen: der
-  längste Chat hatte 1079 Nachrichten (≈ 4 MB fürs Webview), die bisher bei
-  jedem Antwortbeginn und -ende vollständig neu gerendert wurden.
-- **Keine verwaisten Server-Prozesse mehr:** Im Automatik-Modus startet
-  die Extension keinen eigenen `opencode serve` pro Fenster mehr, sondern
-  nutzt den Hintergrund-Dienst (eine Instanz pro Benutzer und Umgebung,
-  von allen Fenstern geteilt, übersteht Reloads). „Server neu starten/
-  stoppen“ wirken dann als `opencode service restart/stop`. Ein fremder
-  Server mit falschem Passwort auf Port 4096 wird umgangen statt
-  angemeckert. Der eigene Server-Prozess bleibt für eine explizite
-  localhost-Adresse und für Befehlszeilen wie `wsl.exe -e …`.
-- **Passwort-Priorität:** Ein erkannter Dienst nutzt immer sein eigenes
-  Passwort aus `service.json` (mit dem die Erkennung ihn gerade bestätigt
-  hat); sonst explizite `opencodeChat.password`-Einstellung > SecretStorage.
-- **Auto-Start:** wird nicht für einen erkannten externen Service
-  ausgeführt (kein zweiter Server); stirbt der Dienst, greift der
-  bisherige Auto-Start auf `http://127.0.0.1:4096` als Fallback.
-- **Passwort-Neustart des eigenen Servers:** greift im
-  Config-Change-Handler nur noch, wenn das konfigurierte Ziel exakt der
-  Port des verwalteten Servers ist – ein Wechsel auf einen externen
-  Service löst keinen Server-Neustart mehr aus.
-- `opencodeChat.serverUrl`: nicht explizit gesetzt (oder leer) bedeutet
-  jetzt „automatische Erkennung“, nicht mehr „fix 4096“.
-- **Chat-Liste pro Projekt:** Die Liste zeigt standardmäßig nur die Chats
-  des geöffneten Projekts (erster Workspace-Ordner – derselbe Pfad, mit
-  dem neue Chats angelegt werden); bisher erschienen die Chats aller
-  Projekte in jedem Fenster. Ein Umschalter „Dieses Projekt / Alle
-  Projekte“ unter der Suche wechselt den Umfang (pro Workspace
-  gespeichert); bei „Alle Projekte“ trägt jede Zeile den Projektordner.
-  Gefiltert wird server-seitig über `GET /api/session?directory=…`
-  (exakter Pfad, live verifiziert). Ohne Workspace-Ordner bleibt es bei
-  allen Chats.
-- **Playwright-Vorlage:** Im Projekt-Scope landen alle Playwright-Dateien
-  (Screenshots, Snapshots – auch mit explizitem Namen) in
-  `.playwright-mcp/`: `cwd: ".playwright-mcp"` + `--ignore-roots` +
-  `--output-dir .`; die Extension legt den Ordner an. Live verifiziert:
-  OpenCode meldet per MCP-roots den Projektordner, daher landeten
-  benannte Screenshots bisher im Projekt. Global (ohne Ordner in jedem
-  Projekt) nur `--output-dir .playwright-mcp`.
-- **`opencode.json` ist nicht mehr Teil des Repos** (`.gitignore`) – die
-  MCP-Auswahl ist pro Entwickler.
-- Die einfarbigen `chat-icon-light/dark.svg` entfallen.
+- The mode picker (Ask/Auto/Bypass/Plan) now sits right next to the send
+  button; the menu opens right-aligned.
+- **Find in chat:** By default only the conversation is searched (messages and
+  answers); the toggle (layers icon) also includes thinking, tool output
+  (read/changed files, shell), diffs and task lists.
+- `/` icon in the input is now as tall as the other icons.
+- **Faster long chats:** The view initially renders only the last 80 messages
+  ("Show earlier messages" loads more in blocks), and the start/end of a
+  response no longer rebuilds the whole message list – only the last messages
+  and the frame. Measured: the longest chat had 1079 messages (≈ 4 MB for the
+  webview), which were previously fully re-rendered at every response start
+  and end.
+- **No more orphaned server processes:** In automatic mode the extension no
+  longer starts its own `opencode serve` per window but uses the background
+  service (one instance per user and environment, shared by all windows,
+  survives reloads). "Restart/stop server" then act as
+  `opencode service restart/stop`. A foreign server with a wrong password on
+  port 4096 is bypassed instead of complained about. The extension's own
+  server process remains for an explicit localhost address and for command
+  lines like `wsl.exe -e …`.
+- **Password priority:** A detected service always uses its own password from
+  `service.json` (the one detection just confirmed it with); otherwise an
+  explicit `opencodeChat.password` setting > SecretStorage.
+- **Auto-start:** is not performed for a detected external service (no second
+  server); if the service dies, the previous auto-start on
+  `http://127.0.0.1:4096` kicks in as a fallback.
+- **Password restart of the extension's own server:** the config change
+  handler only triggers it when the configured target is exactly the managed
+  server's port – switching to an external service no longer causes a server
+  restart.
+- `opencodeChat.serverUrl`: not explicitly set (or empty) now means
+  "auto-detection", no longer "fixed 4096".
+- **Chat list per project:** By default the list shows only the chats of the
+  open project (first workspace folder – the same path new chats are created
+  with); previously every window showed the chats of all projects. A "This
+  project / All projects" toggle below the search switches the scope (stored
+  per workspace); with "All projects" each row shows the project folder.
+  Filtering is server-side via `GET /api/session?directory=…` (exact path,
+  verified live). Without a workspace folder all chats are shown.
+- **Playwright preset:** In project scope all Playwright files (screenshots,
+  snapshots – even with an explicit name) land in `.playwright-mcp/`:
+  `cwd: ".playwright-mcp"` + `--ignore-roots` + `--output-dir .`; the
+  extension creates the folder. Verified live: OpenCode reports the project
+  folder via MCP roots, so named screenshots previously landed in the project.
+  Globally (without a folder in every project) only
+  `--output-dir .playwright-mcp`.
+- **`opencode.json` is no longer part of the repo** (`.gitignore`) – the MCP
+  selection is per developer.
+- The monochrome `chat-icon-light/dark.svg` were removed.
+- **New display name:** the extension is now listed as **OpenCode Chat for
+  VS Code** (previously "OpenCode Local Chat") so it is easier to find in
+  marketplace search.
+- **English documentation:** README and CHANGELOG are now in English (the
+  German README remains available as `README.de.md`).
 
-### Behoben
+### Fixed
 
-- **Permission-Modi wirken jetzt wirklich:** Server 2.4.x erlaubt
-  Dateiänderungen im Projekt, Shell und Web-Suche standardmäßig – im Modus
-  „Fragen“ kam deshalb nie eine Anfrage (live geprüft: Datei wurde ohne
-  Rückfrage geschrieben). Die Extension setzt pro Session die passenden
-  Server-Regeln (`PATCH /api/session/{id}` `{ permissions }`): Fragen =
-  Dateiänderungen und Shell fragen, Auto = Dateiänderungen erlaubt / Shell
-  fragt, Bypass = alles Übliche erlaubt. Gilt beim Anlegen, beim Moduswechsel,
-  vor dem ersten Prompt älterer Sessions und für Subagenten (Modus des
-  Haupt-Chats). Live verifiziert: „Fragen“ fragt vor dem Schreiben, „Auto“
-  schreibt direkt.
-- **Berechtigungen beantworten mit Server 2.4.x:** Jede Antwort (auch die
-  automatische Freigabe im Modus Auto/Bypass) scheiterte mit
-  `Missing key at ["decision"]` – der Server erwartet jetzt `{ decision }`
-  statt `{ reply }` (live verifiziert). Die Extension sendet `decision` und
-  fällt bei älteren Servern (2.3.x) auf `reply` zurück.
-- **Subagent-Ergebnisse von Server 2.4.x** zeigten die Hülle
-  `<background-result …>` als Text; sie wird jetzt wie `<subagent …>` entfernt.
-  Nach „Weiter“ gilt das neueste Ergebnis.
-- **Tool-, Shell- und Denk-Zeilen** sind nur noch offen, solange sie laufen
-  (fehlgeschlagene Tools bleiben offen); fertige Zeilen klappen zu. Live
-  blieben bisher alle Tool-Zeilen offen (die gestreamte Eingabe galt als
-  Detailtext), Shell-Zeilen öffneten sich sogar erst nach dem Ende. Selbst
-  auf- oder zugeklappte Zeilen behalten ihren Zustand beim Neuzeichnen.
-- **WSL und Windows nativ gleichzeitig:** Das Server-Passwort liegt im
-  SecretStorage jetzt pro Umgebung (`opencodeChat.serverPassword.<remote>-<plattform>`,
-  z. B. `wsl-linux` / `local-win32`). Vorher teilten sich die lokale
-  Windows-Instanz und die WSL-Instanz denselben Eintrag (VS Code speichert
-  Remote-Secrets auf dem Windows-Client) – das Passwort der einen Seite
-  überschrieb das der anderen, die Folge war „Authentication required“
-  (401) mal unter Windows, mal unter WSL. Der alte gemeinsame Eintrag
-  wird nicht mehr verwendet; ein bereits laufender Server mit altem
-  Passwort muss einmal neu gestartet werden.
-- **„Zum neuesten Beitrag“-Button** saß wegen `translateX(50%)` rechts
-  neben der Mitte; jetzt ein kleiner runder ↓-Button, zentriert, mit Punkt
-  für neue Inhalte, während man weiter oben liest.
-- **Platzhalter des Eingabefelds** brach in schmalen Seitenleisten um und
-  wurde abgeschnitten; jetzt kurz und einzeilig („OpenCode fragen…“), die
-  Tastenhinweise stehen im Tooltip.
-- **Lange Tool-Zusammenfassungen** (z. B. JSON-Ergebnisse von MCP-Tools)
-  füllten die Tool-Zeile; jetzt höchstens zwei Zeilen, der volle Text im
-  aufklappbaren Bereich.
-- **Menüs schließen bei Klick außerhalb:** Das `/`-Befehlsmenü und die
-  Chat-Liste (Verlauf) blieben offen, bis man sie erneut umschaltete.
-- **Leere Sessions im Verlauf:** Sessions ohne Titel, Kosten und Tokens
-  (nie beantwortet – entstanden, wenn nach dem Anlegen der erste Prompt
-  scheiterte, z. B. der 400er bei Auswahl-Anhängen vor 1.0.1) werden in
-  der Chat-Liste ausgeblendet, sofern sie nicht gerade geöffnet sind,
-  laufen oder lokal benannt wurden.
-- **Bundle:** esbuild bevorzugt für den Extension-Host jetzt ESM-Einstiege
-  (`mainFields: ["module", "main"]`); der UMD-Build von `jsonc-parser`
-  hätte im `.vsix` die Aktivierung mit „Cannot find module
-  './impl/format'“ scheitern lassen.
-- **Kontextfenster „unbekannt“:** Ohne explizite Modellwahl (Server-Standard)
-  fand die Kontextanzeige kein Modell und zeigte nur die belegten Tokens.
-  Jetzt dient das Modell der letzten Antwort der Session als Rückfall.
-- **Live-Tool-Events:** Server 2.3.2 nennt die Aufruf-ID `id` statt
-  `callID`; alle `session.tool.*`-Events wurden deshalb verworfen und
-  Tool-Zeilen erschienen erst nach dem Neuladen der Historie.
-- **System-/synthetische Nachrichten** zeigten nur „…“ statt ihres
-  Textes.
-- **Paket-Inhalt:** PNG-Dateien im Projektwurzelverzeichnis (z. B.
-  Screenshots aus Agenten-Sitzungen) landen nicht mehr im `.vsix`.
+- **Permission modes now actually take effect:** Server 2.4.x allows file
+  changes in the project, shell and web search by default – so "Ask" mode
+  never produced a request (checked live: a file was written without asking).
+  The extension now sets matching server rules per session
+  (`PATCH /api/session/{id}` `{ permissions }`): Ask = file changes and shell
+  ask, Auto = file changes allowed / shell asks, Bypass = everything common
+  allowed. Applied on creation, on mode change, before the first prompt of
+  older sessions and for subagents (main chat's mode). Verified live: "Ask"
+  asks before writing, "Auto" writes directly.
+- **Answering permissions with server 2.4.x:** Every reply (including the
+  automatic approval in Auto/Bypass mode) failed with
+  `Missing key at ["decision"]` – the server now expects `{ decision }`
+  instead of `{ reply }` (verified live). The extension sends `decision` and
+  falls back to `reply` for older servers (2.3.x).
+- **Subagent results from server 2.4.x** showed the `<background-result …>`
+  wrapper as text; it is now stripped like `<subagent …>`. After "Continue"
+  the newest result wins.
+- **Tool, shell and thinking rows** are only open while they run (failed tools
+  stay open); finished rows collapse. Previously all tool rows stayed open
+  live (the streamed input counted as detail text), and shell rows only
+  opened after finishing. Rows you expanded or collapsed yourself keep their
+  state on re-render.
+- **WSL and native Windows at the same time:** The server password in
+  SecretStorage is now stored per environment
+  (`opencodeChat.serverPassword.<remote>-<platform>`, e.g. `wsl-linux` /
+  `local-win32`). Previously the local Windows instance and the WSL instance
+  shared one entry (VS Code stores remote secrets on the Windows client) – one
+  side's password overwrote the other's, resulting in "Authentication
+  required" (401) sometimes on Windows, sometimes in WSL. The old shared entry
+  is no longer used; a server already running with the old password must be
+  restarted once.
+- **"Jump to latest message" button** sat right of center because of
+  `translateX(50%)`; it is now a small round ↓ button, centered, with a dot
+  for new content while you read further up.
+- **Input placeholder** wrapped and got cut off in narrow sidebars; it is now
+  short and single-line ("Ask OpenCode…"), the key hints are in the tooltip.
+- **Long tool summaries** (e.g. JSON results of MCP tools) filled the tool
+  row; now at most two lines, the full text is in the expandable area.
+- **Menus close on outside click:** The `/` command menu and the chat list
+  (history) stayed open until toggled again.
+- **Empty sessions in the history:** Sessions without title, cost and tokens
+  (never answered – created when the first prompt failed after creation, e.g.
+  the 400 for selection attachments before 1.0.1) are hidden in the chat list
+  unless they are currently open, running or named locally.
+- **Bundle:** esbuild now prefers ESM entry points for the extension host
+  (`mainFields: ["module", "main"]`); the UMD build of `jsonc-parser` would
+  have made activation fail in the `.vsix` with "Cannot find module
+  './impl/format'".
+- **Context window "unknown":** Without an explicit model choice (server
+  default) the context display found no model and only showed the used
+  tokens. The model of the session's last response now serves as a fallback.
+- **Live tool events:** Server 2.3.2 names the call ID `id` instead of
+  `callID`; all `session.tool.*` events were therefore dropped and tool rows
+  only appeared after reloading the history.
+- **System/synthetic messages** showed only "…" instead of their text.
+- **Package contents:** PNG files in the project root (e.g. screenshots from
+  agent sessions) no longer end up in the `.vsix`.
 
 ## [1.1.0] – 2026-11-30
 
-### Hinzugefügt
+### Added
 
-- **Bestätigung vor dem Bypass-Modus:** Der Wechsel in „Bypass“ (gibt
-  jede Berechtigungsanfrage frei, auch Shell-Befehle) zeigt jetzt einen
-  modalen Warnhinweis; „Aktivieren, nicht mehr fragen“ merkt sich die
-  Wahl global.
-- **Warnung bei unverschlüsselter Remote-Server-URL:** Zeigt
-  `opencodeChat.serverUrl` per `http://` auf einen nicht-lokalen Host und
-  ist ein Passwort gesetzt, warnt die Extension einmal pro URL, dass das
-  Passwort im Klartext übertragen wird.
-- **CI:** GitHub-Actions-Workflow (`lint`, `typecheck`, `test`, `build`)
-  für Pushes auf `main` und Pull Requests.
+- **Confirmation before bypass mode:** Switching to "Bypass" (approves every
+  permission request, including shell commands) now shows a modal warning;
+  "Enable, don't ask again" remembers the choice globally.
+- **Warning for an unencrypted remote server URL:** If `opencodeChat.serverUrl`
+  points via `http://` to a non-local host and a password is set, the
+  extension warns once per URL that the password is sent in clear text.
+- **CI:** GitHub Actions workflow (`lint`, `typecheck`, `test`, `build`) for
+  pushes to `main` and pull requests.
 
-### Geändert
+### Changed
 
-- **Private Ablage für Datei-Anhänge:** Statt des festen, geteilten
-  Verzeichnisses `/tmp/opencode-chat-attachments` legt jeder
-  Extension-Host per `mkdtemp` ein eigenes Verzeichnis (Modus 0700) an;
-  Dateien werden mit 0600 geschrieben und das Verzeichnis beim
-  Deaktivieren entfernt.
-- **README:** Hinweis, dass `opencodeChat.password` im Klartext in der
-  `settings.json` liegt – der Befehl „Server-Passwort setzen“
-  (SecretStorage) ist vorzuziehen.
+- **Private storage for file attachments:** Instead of the fixed, shared
+  directory `/tmp/opencode-chat-attachments`, each extension host creates its
+  own directory via `mkdtemp` (mode 0700); files are written with 0600 and the
+  directory is removed on deactivation.
+- **README:** note that `opencodeChat.password` is stored in clear text in
+  `settings.json` – the "Set Server Password" command (SecretStorage) is
+  preferable.
 
 ## [1.0.1] – 2026-11-30
 
-### Hinzugefügt
+### Added
 
-- **Marktplatz-Icon:** `media/icon.png` (128×128) als Extension-Icon für
-  den VS Code Marketplace (vorher nur SVG-Icons, die dort nicht gerendert
-  werden).
+- **Marketplace icon:** `media/icon.png` (128×128) as the extension icon for
+  the VS Code Marketplace (previously only SVG icons, which it does not
+  render).
 
-### Behoben
+### Fixed
 
-- **Auswahl-Anhänge beim Senden:** Der Auswahl-Ausschnitt ging als
-  `source: {start, end, text}` an den Server und wurde mit
-  `InvalidRequestError „Expected Prompt.FileSource“` abgewiesen. Das
-  korrekte Wire-Feld ist `mention` (Server 2.3.x, live verifiziert); die
-  Historie-Anzeige liest `mention` (bzw. `source.uri` der Speicher-Form)
-  und zeigt Auswahl-Ausschnitte dadurch korrekt als „selection“.
-- **Neue Chat-Session ohne Modell und ohne Workspace:** Das SDK
-  serialisiert einen leeren Body komplett leer, worauf der Server mit
-  400 `InvalidRequestError „Expected object“` antwortete – das Anlegen
-  einer neuen Session scheiterte. `createSession` nutzt jetzt einen
-  direkten POST, der immer ein JSON-Objekt schickt (live verifiziert).
+- **Selection attachments on send:** The selection excerpt was sent to the
+  server as `source: {start, end, text}` and rejected with
+  `InvalidRequestError "Expected Prompt.FileSource"`. The correct wire field
+  is `mention` (server 2.3.x, verified live); the history view reads `mention`
+  (or `source.uri` of the stored form) and thus correctly shows selection
+  excerpts as "selection".
+- **New chat session without model and without workspace:** The SDK
+  serializes an empty body as completely empty, to which the server replied
+  with 400 `InvalidRequestError "Expected object"` – creating a new session
+  failed. `createSession` now uses a direct POST that always sends a JSON
+  object (verified live).
 
 ## [1.0.0] – 2026-11-30
 
-### Geändert
+### Changed
 
-- **Erstveröffentlichung im VS Code Marketplace** (`twos.vscode-opencode-chat`):
-  Vollständige Chat-Extension für einen lokalen OpenCode-Server
-  (v2-API) mit Streaming, Sitzungen, Kontext-Anhängen, Modellwahl,
-  Kontext-Gauge, Permission-Freigaben und tabbiger Frage-Karte
-  (Gesamtsumme aller Änderungen seit 0.1.0).
+- **First release on the VS Code Marketplace** (`twos.vscode-opencode-chat`):
+  full chat extension for a local OpenCode server (v2 API) with streaming,
+  sessions, context attachments, model selection, context gauge, permission
+  approvals and a tabbed question card (sum of all changes since 0.1.0).
 
 ## [0.9.3] – 2026-11-27
 
-### Geändert
+### Changed
 
-- **Neue Frage-Karte (Tabs):** Jede Frage einer Server-Abfrage hat jetzt
-  einen eigenen Tab (Label = Frage-Header). Beantwortet der Nutzer eine
-  Frage, wechselt ihr Tab von der Nummer auf ein Häkchen und erhält eine
-  grüne Tönung; zwischen den Tabs lässt sich per Klick oder Pfeiltasten
-  umschalten (in RTL gespiegelt). Ein Fortschrittsbalken und eine
-  „x von y beantwortet"-Zeile zeigen den Stand. Der Sende-Button bleibt
-  gesperrt, bis alle Fragen beantwortet sind (Option oder eigene
-  Antwort). Die Antwort-Optionen werden von Pillen zu Vollbreiten-Rows
-  mit Radio-/Checkbox-Glyph und sichtbarer Beschreibung; bei nur einer
-  Frage entfällt die Tab-Leiste.
+- **New question card (tabs):** Each question of a server query now has its
+  own tab (label = question header). When the user answers a question, its tab
+  switches from the number to a check mark and gets a green tint; tabs can be
+  switched by click or arrow keys (mirrored in RTL). A progress bar and an
+  "Answered x of y" line show the state. The send button stays disabled until
+  all questions are answered (option or own answer). Answer options change
+  from pills to full-width rows with a radio/checkbox glyph and a visible
+  description; with only one question the tab bar is omitted.
 
 ## [0.9.2] – 2026-11-27
 
-### Behoben
+### Fixed
 
-- **Position des Modus-Menues:** Das Permission-Modus-Menue oeffnete
-  sich an der Endkante des Composers statt ueber der Modus-Pill
-  (in LTR also weit rechts neben ihr). Die horizontale Position wird
-  jetzt per JS direkt ueber die Pill gelegt (bündig an der
-  Inline-Startkante, in RTL an der Endkante) und bleibt beim Ziehen
-  der Sidebar (Resize) korrekt.
+- **Position of the mode menu:** The permission mode menu opened at the end
+  edge of the composer instead of above the mode pill (in LTR far to the right
+  of it). The horizontal position is now placed directly above the pill via JS
+  (aligned to the inline start edge, in RTL to the end edge) and stays correct
+  when resizing the sidebar.
 
 ## [0.9.1] – 2026-11-27
 
-### Geändert
+### Changed
 
-- **Buttons im Composer getauscht:** Der Anhängen-Button (Paperclip)
-  steht jetzt an erster Stelle in der Aktionszeile, der "/"-Button
-  (Befehlsmenü) direkt dahinter – vorher umgekehrt.
-- **Neues "/"-Icon:** Statt eines einzelnen Schrägstrichs zeigt das
-  Icon jetzt eine Box (Eingabefeld) mit einem Schrägstrich darin.
+- **Composer buttons swapped:** The attach button (paperclip) now comes first
+  in the action row, the "/" button (command menu) right after it – previously
+  the other way round.
+- **New "/" icon:** Instead of a single slash, the icon now shows a box (input
+  field) with a slash inside.
 
 ## [0.9.0] – 2026-11-27
 
-### Neu
+### Added
 
-- **Kontextanzeige im Composer:** Ein kleines Ring-Gauge in der
-  Groesse der Composer-Icons in der Aktionszeile des Eingabefelds
-  (neben der Modus-Auswahl) zeigt den belegten Kontext des gewählten
-  Modells auf einen Blick. Die Farbe wechselt je nach Auslastung
-  (grün bis 60 %, gelb bis 85 %, rot ab 85 %); bei Hover oder
-  Tastatur-Focus öffnet sich ein wiederverwendbarer Tooltip, in dem
-  jeder Wert eine eigene Zeile bekommt (belegt, gesamt, Auslastung,
-  verbleibend) – zusammen mit dem Kompaktieren-Button. Das Popup
-  richtet sich am Rand des Triggers aus, damit es nicht ausserhalb
-  des Webview abschneidet. Das Popup öffnet mit kurzer Verzögerung
-  (Hover-Intent), damit es nicht aufleuchtet, wenn der Zeiger nur
-  über die Aktionszeile zieht; ein Klick auf den Ring hinterlässt
-  keinen klebrigen Fokus mehr. Fehlt dem Modell-Katalog das
-  Kontextfenster, bleibt der Ring leer und es wird nur die belegte
-  Menge gezeigt.
-- **Session kompaktieren:** Der Kompaktieren-Button
-  (Zusammendrücken-Icon) erscheint nur im Kontext-Tooltip und fasst
-  die Session serverseitig zusammen
-  (`POST /api/session/{id}/compact`, leerer Body) und gibt so Kontext
-  frei. Während einer laufenden Antwort ist der Button deaktiviert;
-  die Extension lehnt es ebenfalls ab und meldet einen Fehler, wenn
-  die Session beschäftigt ist. Der Server schreibt die Historie dabei
-  asynchron um – die Extension lädt sie nach dem Aufruf nach, und das
-  Server-Event `session.next.compaction.ended` triggert einen erneuten
-  Reload, sodass Nachrichtenliste und Nutzungsanzeige die
-  Zusammenfassung live anzeigen.
-- **Session-Nutzung oben im Chat:** Über dem Nachrichtenbereich zeigt
-  eine Zeile die Gesamtbilanz des aktuellen Chats: alle verbrauchten
-  Tokens (Input + Output + Reasoning) und die Gesamtkosten in USD.
-  Die Werte werden lokal aus den Nachrichten berechnet – es gibt
-  dafür keinen separaten Server-Aufruf. Die Zeile hat unten etwas
-  Abstand zum Chat, und bei Hover öffnet ein Tooltip die Details
-  (Tokens, Kosten, Kontextauslastung).
+- **Context display in the composer:** A small ring gauge the size of the
+  composer icons in the input's action row (next to the mode picker) shows the
+  used context of the selected model at a glance. The color changes with load
+  (green up to 60 %, yellow up to 85 %, red above 85 %); on hover or keyboard
+  focus a reusable tooltip opens with one line per value (used, total, load,
+  remaining) – together with the compact button. The popup aligns to the
+  trigger's edge so it is not clipped outside the webview. It opens with a
+  short delay (hover intent) so it does not flash when the pointer merely
+  passes over the action row; clicking the ring no longer leaves a sticky
+  focus. If the model catalog lacks the context window, the ring stays empty
+  and only the used amount is shown.
+- **Compact session:** The compact button (compress icon) appears only in the
+  context tooltip and summarizes the session on the server
+  (`POST /api/session/{id}/compact`, empty body), freeing context. It is
+  disabled during a running response; the extension also refuses and reports
+  an error when the session is busy. The server rewrites the history
+  asynchronously – the extension reloads it after the call, and the server
+  event `session.next.compaction.ended` triggers another reload, so the
+  message list and usage display show the summary live.
+- **Session usage at the top of the chat:** Above the message area a line
+  shows the totals of the current chat: all tokens used (input + output +
+  reasoning) and the total cost in USD. The values are computed locally from
+  the messages – there is no separate server call for this. The line has some
+  spacing below it, and on hover a tooltip opens the details (tokens, cost,
+  context load).
 
-### Behoben
+### Fixed
 
-- **Kompaktieren schlug mit „Expected Object“ fehl:** Der
-  OpenCode-Server verlangt für `POST /api/session/{id}/compact` einen
-  (leeren) JSON-Body `{}`. Das gepinnte SDK 1.19.6 sendet bei
-  `compact` keinen Body, sodass der Server den Aufruf mit
-  `InvalidRequestError "Expected object"` ablehnte. Die Extension
-  sendet die Route jetzt per rohem `fetch` mit leerem Objekt –
-  gleiches Muster wie der Prompt-POST.
-- **Nutzungsanzeige war erst mit dem nächsten Prompt aktuell:** Das
-  Webview übernahm den Nutzungsstatus nur aus dem vollständigen
-  `chatState` – während und nach einer Antwort kamen jedoch nur die
-  inkrementellen `messageUpdated`-Events (die Token-/Kosten-Buchung
-  steckt am Schrittende darin), und die aktualisierten weder Ring
-  noch Usage-Zeile. Das Webview berechnet den Status jetzt selbst aus
-  den aktuellen Nachrichten – mit derselben Funktion wie die
-  Extension (`src/usage.ts`) – und rendert Ring und Zeile neu, sobald
-  sich Nachrichten (Schrittende-Buchung, Edit-Resend) oder das
-  gewählte Modell (Kontextfenster) ändern.
+- **Compacting failed with "Expected Object":** The OpenCode server requires
+  an (empty) JSON body `{}` for `POST /api/session/{id}/compact`. The pinned
+  SDK 1.19.6 sends no body for `compact`, so the server rejected the call with
+  `InvalidRequestError "Expected object"`. The extension now sends the route
+  via raw `fetch` with an empty object – the same pattern as the prompt POST.
+- **Usage display only updated with the next prompt:** The webview took the
+  usage state only from the full `chatState` – but during and after a response
+  only incremental `messageUpdated` events arrived (which carry the
+  token/cost booking at step end), and these updated neither the ring nor the
+  usage line. The webview now computes the state itself from the current
+  messages – with the same function as the extension (`src/usage.ts`) – and
+  re-renders ring and line as soon as messages (step-end booking, edit resend)
+  or the selected model (context window) change.
 
 ## [0.8.1] – 2026-11-27
 
-### Behoben
+### Fixed
 
-- **Plan-Modus wirkte nicht mehr, sobald man ihn wieder verließ:** Der
-  Agent-Wechsel wurde zwar serverseitig ausgeführt, aber die Pill
-  umschaltete erst mit dem Server-Echo
-  (`session.next.agent.switched`) – das ist ein
-  _message-scoped_-Event und kommt erst mit der nächsten
-  Assistenten-Nachricht. Agent-Wechsel (Plan betreten/verlassen) sind
-  jetzt **optimistisch**: Die UI wird sofort aktualisiert, bei einem
-  Server-Fehler wird der Zustand zurückgerollt und der Fehler
-  gemeldet.
-- **Moduswahl im leeren Chat wurde still verworfen:** Ask/Auto/Bypass
-  ohne aktive Session hatte keine Wirkung. Die Wahl gilt jetzt für die
-  nächste Session dieses Chats und wird von der Pill angezeigt.
+- **Plan mode stopped working once you left it:** The agent switch was
+  executed on the server, but the pill only switched on the server echo
+  (`session.next.agent.switched`) – a _message-scoped_ event that only arrives
+  with the next assistant message. Agent switches (enter/leave Plan) are now
+  **optimistic**: the UI updates immediately; on a server error the state is
+  rolled back and the error reported.
+- **Mode choice in an empty chat was silently discarded:** Ask/Auto/Bypass
+  without an active session had no effect. The choice now applies to the next
+  session of this chat and is shown by the pill.
 
-### Neu
+### Added
 
-- **Plan ist auch im leeren Chat wählbar:** Die Wahl wird gemerkt, und
-  die nächste erstellte Session startet direkt auf dem Plan-Agenten
-  (`session.create` mit `agent`). Ein Arbeitsmodus oder der Wechsel auf
-  eine bestehende Session hebt die gemerkte Wahl auf.
+- **Plan is selectable in an empty chat too:** The choice is remembered, and
+  the next created session starts directly on the plan agent
+  (`session.create` with `agent`). Choosing a working mode or switching to an
+  existing session clears the remembered choice.
 
 ## [0.8.0] – 2026-11-27
 
-### Neu
+### Added
 
-- **„/“-Button im Composer:** Ein neuer Schrägstrich-Button öffnet das
-  Befehlsmenü direkt – ohne tippen zu müssen; ein zweiter Klick schließt
-  es wieder. Das Menü filtert den Feldinhalt als Präfix (oder listet bei
-  leerem Feld/Kein-Treffer alle Befehle); das klassische `/`-Tippen
-  funktioniert unverändert weiter.
-- **Automatisch angehängte Datei-/Auswahl-Kontexte:** Die aktive Datei
-  und die aktuelle Textauswahl des Editors erscheinen fortlaufend als
-  Composer-Chips (mit Entprellung). Gesendet werden sie wie alle Chips
-  erst mit der nächsten Nachricht – danach tauchen sie sofort wieder
-  auf, weil die Erkennung weiterläuft. Da beides jetzt automatisch
-  passiert, sind die bisherigen Buttons „aktive Datei anhängen“ und
-  „Auswahl anhängen“ entfallen; beliebige Dateien werden über den
-  Paperclip-Button aus dem System-Dialog angehängt.
-- **× verwirft pro Session:** Ein angeklickter Chip bleibt für die
-  Session entfernt (auch bei erneuter Erkennung derselben Datei/
-  Auswahl); manuell angehängte Chips sind davon unberührt. Beim erneuten
-  Anzeigen des Chat-View/Chat-Tabs werden die Verwerfungen zurückgesetzt
-  und der Kontext wird neu angehängt (das Eingabefeld wird dabei
-  gefokusst wie bisher).
+- **"/" button in the composer:** A new slash button opens the command menu
+  directly – no typing needed; a second click closes it. The menu filters by
+  the field content as a prefix (or lists all commands for an empty field / no
+  match); typing `/` works as before.
+- **Automatically attached file/selection context:** The active file and the
+  current editor selection continuously appear as composer chips (debounced).
+  Like all chips they are only sent with the next message – afterwards they
+  reappear immediately because detection keeps running. Since both now happen
+  automatically, the former "attach active file" and "attach selection"
+  buttons were removed; arbitrary files are attached via the paperclip button
+  from the system dialog.
+- **× dismisses per session:** A dismissed chip stays removed for the session
+  (even when the same file/selection is detected again); manually attached
+  chips are unaffected. When the chat view/chat tab is shown again, dismissals
+  are reset and the context is reattached (the input is focused as before).
 
 ## [0.7.0] – 2026-11-27
 
-### Neu
+### Added
 
-- **Plan-Modus im Modus-Menü**: Die Composer-Pill bietet neben Ask/Auto/
-  Bypass nun einen vierten Eintrag **Plan** (Listen-Icon statt Schloss).
-  Plan ist kein Permission-Modus, sondern der read-only-`plan`-Agenten
-  des OpenCode-Servers: Der Agent analysiert und plant, ändert aber
-  nichts. Betreten/Verlassen läuft serverseitig über
-  `session.switchAgent` – die Extension merkt sich den vorherigen Agenten
-  pro Session und stellt ihn wieder her, sobald wieder ein Arbeitsmodus
-  (Ask/Auto/Bypass) gewählt wird. Ohne gemerkten Agenten (z. B. Plan per
-  TUI/CLI betreten) wird auf `build` zurückgesetzt. Der aktuelle Agent
-  ist Server-Wahrheit: Der `agentSwitched`-Event aktualisiert die
-  Session-Liste **und** schickt den gebundenen Webviews einen frischen
-  chatState, damit die Pill sofort „Plan“ zeigt – auch bei Agenten-
-  Wechseln aus TUI/CLI. Ohne aktive Session ist der Eintrag deaktiviert.
+- **Plan mode in the mode menu:** Besides Ask/Auto/Bypass the composer pill
+  now offers a fourth entry **Plan** (list icon instead of a lock). Plan is
+  not a permission mode but the OpenCode server's read-only `plan` agent: the
+  agent analyzes and plans but changes nothing. Entering/leaving happens on
+  the server via `session.switchAgent` – the extension remembers the previous
+  agent per session and restores it as soon as a working mode (Ask/Auto/Bypass)
+  is chosen again. Without a remembered agent (e.g. Plan entered via TUI/CLI)
+  it resets to `build`. The current agent is server truth: the
+  `agentSwitched` event updates the session list **and** sends the bound
+  webviews a fresh chatState so the pill shows "Plan" immediately – also for
+  agent switches from TUI/CLI. Without an active session the entry is
+  disabled.
 
 ## [0.6.0] – 2026-11-27
 
-### Neu
+### Added
 
-- **Permission-Modi statt Agenten-Menü**: Die Composer-Pill, die in
-  0.5.0/0.5.1 den Agenten (= Modus) der Session wählte, wählt jetzt den
-  **Permission-Verhaltensmodus** – pro Session, Extension-seitig. Die
-  v2-API kennt keinen Permission-Mode-Endpunkt (verifiziert am
-  Live-Server), deshalb bestimmt der Modus, wie die Extension auf
-  einlaufende Permission-Requests reagiert:
-  - **Ask** (Standard, bisheriges Verhalten): jede Anfrage erscheint als
-    Karte mit „Einmal erlauben“/„Immer erlauben“/„Ablehnen“.
-  - **Auto**: Dateiänderungen (Aktion `edit` – bündelt `write`/`patch` in
-    v2) werden mit „einmal“ automatisch beantwortet; alles andere
-    (Shell, Webfetch, …) fragt weiterhin.
-  - **Bypass**: jede einlaufende Anfrage wird automatisch beantwortet.
-    Automatisch freigegebene Requests erscheinen gedimmt mit Badge
-    „auto-approved“ und ohne Aktionsknöpfe, bis sie aufgelöst sind. Schlägt
-    die Auto-Freigabe fehl (z. B. der Request wurde woanders bereits
-    beantwortet), wird die Karte wieder bedienbar. Konfigurierte
-    `deny`-Regeln des Servers (opencode.json) greifen serverseitig weiter.
-    Der Modus überlebt Webview-Neuladungen (liegt im chatState) und gilt
-    nur, solange die Extension verbunden ist.
+- **Permission modes instead of the agent menu:** The composer pill, which in
+  0.5.0/0.5.1 chose the session's agent (= mode), now chooses the **permission
+  behavior mode** – per session, on the extension side. The v2 API has no
+  permission mode endpoint (verified on the live server), so the mode
+  determines how the extension reacts to incoming permission requests:
+  - **Ask** (default, previous behavior): every request appears as a card with
+    "Allow (once)"/"Always allow"/"Deny".
+  - **Auto**: file changes (action `edit` – bundles `write`/`patch` in v2) are
+    answered automatically with "once"; everything else (shell, webfetch, …)
+    still asks.
+  - **Bypass**: every incoming request is answered automatically.
+    Auto-approved requests appear dimmed with an "auto-approved" badge and
+    without action buttons until resolved. If auto-approval fails (e.g. the
+    request was already answered elsewhere), the card becomes usable again.
+    Configured server `deny` rules (opencode.json) still apply on the server.
+    The mode survives webview reloads (stored in chatState) and only applies
+    while the extension is connected.
 
-### Entfernt
+### Removed
 
-- **Agenten-Menü (0.5.0)**: Das Agenten-Menü und die dazugehörige
-  Protokollfläche (`selectAgent`, `agentChanged`, `chatState.agent(s)`)
-  wurden entfernt und durch die Permission-Modi ersetzt; der
-  Server-Event `agent.updated` wird nicht mehr verarbeitet. Die passive
-  Server-Datenhaltung (z. B. `agent` im Session-Liste-Eintrag) bleibt.
+- **Agent menu (0.5.0):** The agent menu and its protocol surface
+  (`selectAgent`, `agentChanged`, `chatState.agent(s)`) were removed and
+  replaced by the permission modes; the server event `agent.updated` is no
+  longer processed. Passive server data (e.g. `agent` in the session list
+  entry) remains.
 
 ## [0.5.1] – 2026-11-27
 
-### Behoben
+### Fixed
 
-- **Agenten-Menü dauerhaft leer („Keine Agenten verfügbar“)**: Der
-  Live-Server registriert die Agenten eines Workspace-Location _lazy_ –
-  kurz nach dem Connect liefert `GET /api/agent` (auch mit Location)
-  noch `data: []` (HTTP 200, also kein Fehler) und füllt sich erst
-  Sekunden später. Die Extension hatte die Agenten-Liste nur einmal beim
-  Connect geladen, und das vom Server genau zu diesem Zeitpunkt gesandte
-  Änderungs-Event `agent.updated` wurde als unbekannter Event-Typ
-  ignoriert. Jetzt lösen `agent.updated`, `model.updated` und
-  `command.updated` einen entprellten Neulade-Durchlauf des jeweiligen
-  Katalogs aus (Agenten, Modelle, Slash-Befehle). Zusätzlich landen
-  Fehlschläge der Katalog-Abfragen nicht mehr still im Leeren, sondern
-  im Diagnose-Kanal „OpenCode Chat“.
+- **Agent menu permanently empty ("No agents available"):** The live server
+  registers a workspace location's agents _lazily_ – shortly after connecting,
+  `GET /api/agent` (even with location) still returns `data: []` (HTTP 200, so
+  no error) and only fills up seconds later. The extension loaded the agent
+  list only once on connect, and the `agent.updated` change event the server
+  sent at exactly that moment was ignored as an unknown event type. Now
+  `agent.updated`, `model.updated` and `command.updated` trigger a debounced
+  reload of the respective catalog (agents, models, slash commands). In
+  addition, failures of the catalog queries no longer vanish silently but go
+  to the "OpenCode Chat" diagnostics channel.
 
 ## [0.5.0] – 2026-11-27
 
-### Neu
+### Added
 
-- **Agenten-Menü (= Modi), wie in Claude Code**: Neben der Modell-Pill in
-  der Composer-Zeile zeigt eine neue Pill den aktuellen Agenten der
-  Session (z. B. `build`, `plan` oder eigene Custom-Agenten). Ein Klick
-  öffnet das Agenten-Menü mit allen wählbaren Agenten des Servers
-  (`GET /api/agent`; Subagenten und versteckte Agenten bleiben
-  ausgeblendet) inklusive Beschreibung. Die Auswahl erfolgt per Klick
-  oder Tastatur (Pfeile/Enter/Escape). Der Wechsel gilt für die
-  folgenden Turns dieser Session (`POST /api/session/{id}/agent`); die
-  UI aktualisiert sich sofort und zusätzlich beim Server-Event
-  `session.agent.switched` – Agenten-Wechsel über TUI oder CLI werden
-  also live mitgespiegelt. In einem leeren Chat (noch keine Session)
-  zeigt die Pill „Auto“, und das Menü lässt keine Wahl zu.
+- **Agent menu (= modes), like in Claude Code:** Next to the model pill in the
+  composer row a new pill shows the session's current agent (e.g. `build`,
+  `plan` or custom agents). A click opens the agent menu with all selectable
+  agents of the server (`GET /api/agent`; subagents and hidden agents stay
+  hidden) including descriptions. Selection by click or keyboard
+  (arrows/Enter/Escape). The switch applies to the following turns of this
+  session (`POST /api/session/{id}/agent`); the UI updates immediately and
+  additionally on the server event `session.agent.switched` – agent switches
+  via TUI or CLI are mirrored live. In an empty chat (no session yet) the pill
+  shows "Auto" and the menu allows no choice.
 
 ## [0.4.2] – 2026-11-27
 
-### Behoben
+### Fixed
 
-- **Modell-Picker: Liste ließ sich bei Hover nicht scrollen**: Während
-  die Maus über einem Menü-Eintrag schwebte, blockierte das
-  Wheel-Scrollen – die Liste „hängte“ und sprang zurück. Ursache: Der
-  Maus-Hover hat das gesamte Menü neu gerendert
-  (`replaceChildren` + `scrollIntoView`); beim Scrollen unter dem
-  stillstehenden Cursor feuerte jeder neue Eintrag unter der Maus
-  wieder den Hover aus – ein Render-Loop, der jeden Scroll-Schub sofort
-  wieder zunichte machte. Jetzt wechselt der Hover nur noch die
-  Hervorhebungs-Klasse an den bestehenden Zeilen (kein Re-Render, kein
-  `scrollIntoView` – die überflogene Zeile liegt ohnehin unter dem
-  Cursor).
+- **Model picker: list could not be scrolled while hovering:** While the mouse
+  hovered over a menu entry, wheel scrolling was blocked – the list "stuck" and
+  jumped back. Cause: mouse hover re-rendered the whole menu
+  (`replaceChildren` + `scrollIntoView`); when scrolling under the stationary
+  cursor, each new entry under the mouse fired hover again – a render loop
+  that immediately undid every scroll step. Now hover only toggles the
+  highlight class on the existing rows (no re-render, no `scrollIntoView` –
+  the hovered row is under the cursor anyway).
 
 ## [0.4.1] – 2026-11-27
 
-### Behoben
+### Fixed
 
-- **Modell-Picker: Widersprüchliche Hervorhebung**: Im geöffneten
-  Modell-Menü konnte die hervorgehobene Zeile von dem tatsächlich
-  gewählten Modell (Häkchen) abweichen – der Maus-Hover und der
-  Tastatur-Cursor hatten dieselbe Optik, und der Cursor folgte der
-  Maus nicht. Jetzt:
-  - Der Highlight-Cursor **folgt der Maus** (QuickPick-Verhalten);
-    das Häkchen markiert weiterhin das gewählte Modell.
-  - Die hervorgehobene Zeile wird beim Öffnen und beim Navigieren
-    automatisch ins Sichtfeld geschoben.
+- **Model picker: contradictory highlighting:** In the open model menu the
+  highlighted row could differ from the actually selected model (check mark) –
+  mouse hover and keyboard cursor looked the same, and the cursor did not
+  follow the mouse. Now:
+  - The highlight cursor **follows the mouse** (QuickPick behavior); the check
+    mark still marks the selected model.
+  - The highlighted row is scrolled into view automatically on open and while
+    navigating.
 
 ## [0.4.0] – 2026-11-27
 
-### Neu
+### Added
 
-- **Modell-Picker wie in Claude Code**: Die zwei nativen
-  Auswahlfelder in der Composer-Zeile sind durch eine einzelne
-  Modell-Pill ersetzt. Ein Klick öffnet ein schwebendes Menü über
-  dem Composer:
-  - **„Default (recommended)“**-Eintrag (setzt das Server-Standardmodell),
-  - Modell-Liste mit **Beschreibungszweiteile** (Provider · Kontextgröße
-    · Vision · Release-Jahr, direkt aus den Server-Metadaten) und
-    **Häkchen** beim aktuell gewählten Modell,
-  - **Denk-Stufen-Regler** mit Punkten (wie „Effort (Medium)“):
-    Punkt 1 = Standard, danach je Punkt eine Variante des Modells
-    (z. B. low/high).
-  - Tastatur: Pfeiltasten wandern durch das Menü, Enter wählt,
-    Escape schließt; Klick ins Menü hält den Fokus auf der Pill.
-- **Protokoll**: `ModelChoice` trägt zusätzlich `context` (Kontextfenster
-  in Tokens), `vision` (Bild-Eingaben) und `released` (Unix-ms) –
-  defensivo validiert im `isModelChoice`-Decoder.
+- **Model picker like in Claude Code:** The two native select boxes in the
+  composer row are replaced by a single model pill. A click opens a floating
+  menu above the composer:
+  - **"Default (recommended)"** entry (sets the server default model),
+  - model list with a **two-part description** (provider · context size ·
+    vision · release year, straight from the server metadata) and a **check
+    mark** at the currently selected model,
+  - **thinking level slider** with dots (like "Effort (Medium)"): dot 1 =
+    default, then one model variant per dot (e.g. low/high).
+  - Keyboard: arrow keys move through the menu, Enter selects, Escape closes;
+    clicking into the menu keeps focus on the pill.
+- **Protocol:** `ModelChoice` additionally carries `context` (context window
+  in tokens), `vision` (image input) and `released` (Unix ms) – validated
+  defensively in the `isModelChoice` decoder.
 
-### Geändert
+### Changed
 
-- `toModelChoices()` füllt die neuen Metadaten aus `ModelV2Info`
-  (Kontext aus `limit.context`, Vision aus `capabilities.input`,
-  Release aus `time.released`).
-- Die Pill zeigt Modellname plus aktive Denk-Stufe
-  (z. B. „Qwen3.8 27B · high“), ohne Auswahl „Auto“.
+- `toModelChoices()` fills the new metadata from `ModelV2Info` (context from
+  `limit.context`, vision from `capabilities.input`, release from
+  `time.released`).
+- The pill shows the model name plus the active thinking level (e.g.
+  "Qwen3.8 27B · high"), "Auto" without a selection.
 
 ## [0.3.0] – 2026-11-27
 
-### Neu
+### Added
 
-- **Sprache der Oberfläche folgt der VS-Code-Anzeigesprache**: Alle
-  nutzer-sichtbaren Texte (Chat-Webview, Statusleiste,
-  Benachrichtigungen, Befehlsnamen und Setting-Beschreibungen) werden
-  jetzt in der Sprache der VS-Code-UI angezeigt. Bei der Basis-Sprache
-  `de` (z. B. `de`, `de-CH`) ist das Deutsch, in allen anderen Fällen
-  (Englisch, Persisch, …) Englisch als Default.
-  - Gemeinsamer String-Katalog in `src/i18n.ts` (vscode-frei, wird vom
-    Extension Host und vom Webview verwendet).
-  - Befehlsnamen und Setting-Beschreibungen per nls-Dateien
-    (`package.nls.json` als englischer Default +
-    `package.nls.de.json`).
-  - HTML-`lang`-Attribut des Webviews folgt dem Locale.
-  - Neue Eintrags-/Update-Tests für `resolveLocale()`, `t()` und
-    `intlTag()` (`test/unit/i18n.test.ts`).
+- **UI language follows the VS Code display language:** All user-visible texts
+  (chat webview, status bar, notifications, command names and setting
+  descriptions) are now shown in the VS Code UI language. For base language
+  `de` (e.g. `de`, `de-CH`) that is German, in all other cases (English,
+  Persian, …) English as the default.
+  - Shared string catalog in `src/i18n.ts` (vscode-free, used by the extension
+    host and the webview).
+  - Command names and setting descriptions via nls files (`package.nls.json`
+    as the English default + `package.nls.de.json`).
+  - The webview's HTML `lang` attribute follows the locale.
+  - New tests for `resolveLocale()`, `t()` and `intlTag()`
+    (`test/unit/i18n.test.ts`).
 
-### Geändert
+### Changed
 
-- **Formatierungen folgen dem Locale**: Zeitstempel, relative Zeiten
-  (Chat-Liste) und Zahlen formattiert das Webview jetzt mit dem
-  Locale-Tag (Deutsch `de-DE`, Englisch `en-GB` mit 24-Stunden-Uhr).
-- **Sprache und Textausrichtung sind unabhängig**: Die
-  UI-Sprache beeinflusst die Laufrichtung nicht – RTL/LTR wird weiterhin
-  ausschließlich über `opencodeChat.direction` gesteuert.
+- **Formatting follows the locale:** The webview now formats timestamps,
+  relative times (chat list) and numbers with the locale tag (German `de-DE`,
+  English `en-GB` with a 24-hour clock).
+- **Language and text direction are independent:** The UI language does not
+  affect the direction – RTL/LTR is still controlled exclusively via
+  `opencodeChat.direction`.
 
 ## [0.2.19] – 2026-11-26
 
-### Neu
+### Added
 
-- **Einstellungen-Menü in der Kopfzeile**: Der frühere isolierte
-  „Server neu starten“-Button ist jetzt ein Zahnrad-Button. Er öffnet
-  eine Liste mit Server- und Verbindungsaktionen:
-  - **„Lokalen Server neu starten“** (wie bisher: lädt neue
-    opencode-Konfiguration, z. B. nach API-Key-Wechsel),
-  - **„Neu verbinden“** (baut die Verbindung zum lokalen Server neu
-    auf),
-  - **„Server-Passwort ändern“** (öffnet den Passwort-Dialog).
-    Das Menü schließt sich nach der Auswahl, per Klick außerhalb oder
-    mit `Esc`.
+- **Settings menu in the header:** The former standalone "Restart server"
+  button is now a gear button. It opens a list of server and connection
+  actions:
+  - **"Restart local server"** (as before: loads a new opencode configuration,
+    e.g. after an API key change),
+  - **"Reconnect"** (rebuilds the connection to the local server),
+  - **"Change server password"** (opens the password dialog). The menu closes
+    after a selection, on an outside click or with `Esc`.
 
-### Geändert
+### Changed
 
-- **Zahnrad am rechten Rand der Kopfzeile**: Der Button steht jetzt
-  ganz rechts (in LTR wie in RTL); die übrigen Kopfzeilen-Buttons
-  („+“, „Im Editor öffnen“) bleiben an ihrem Platz.
+- **Gear at the right edge of the header:** The button now sits at the far
+  right (in LTR as in RTL); the other header buttons ("+", "Open in editor
+  tab") stay in place.
 
 ## [0.2.18] – 2026-11-26
 
-### Behoben
+### Fixed
 
-- **Chat-Liste schließt sich nach der Auswahl**: Wurde ein Chat aus der
-  Chat-Liste ausgewählt (oder per Tab-Button in einen Editor-Tab
-  geöffnet), blieb die Liste offen – man musste das Listen-Icon erneut
-  anklicken. Die Liste schließt sich jetzt automatisch.
+- **Chat list closes after a selection:** When a chat was selected from the
+  chat list (or opened in an editor tab via the tab button), the list stayed
+  open – you had to click the list icon again. The list now closes
+  automatically.
 
 ## [0.2.17] – 2026-11-26
 
-### Neu
+### Added
 
-- **Chat-Tabs im rechten Panel**: Mehrere Chats können jetzt parallel
-  in der Auxiliary Bar geöffnet werden. Der **„+“**-Button im
-  Panel-Kopf und **„OpenCode Chat: Neuer Chat“** (Strg+Alt+N) legen
-  einen neuen, leeren Tab an (der Befehl öffnet bei Bedarf auch das
-  Panel). Jeder Tab führt eine eigene Session; ein grüner Punkt zeigt
-  an, wenn die Session arbeitet. Tabs lassen sich anklicken
-  (umschalten) und mit „x“ schließen – beim Schließen des letzten Tabs
-  entsteht ein neuer, leerer Tab. Ist die Session in einem anderen Tab
-  bereits offen, wird dieser Tab stattdessen aktiviert.
-- **Tab-Zustand überlebt das Fenster-Neuladen**: Die Tabs des rechten
-  Panels inklusive aktivem Tab werden im Workspace-State gespeichert
-  und beim Start wiederhergestellt.
+- **Chat tabs in the right panel:** Several chats can now be open side by
+  side in the auxiliary bar. The **"+"** button in the panel header and
+  **"OpenCode Chat: New Chat"** (Ctrl+Alt+N) create a new, empty tab (the
+  command also opens the panel if needed). Each tab has its own session; a
+  green dot shows when the session is working. Tabs can be clicked (switch)
+  and closed with "x" – closing the last tab creates a new, empty one. If the
+  session is already open in another tab, that tab is activated instead.
+- **Tab state survives a window reload:** The right panel's tabs including
+  the active tab are stored in the workspace state and restored on startup.
 
-### Geändert
+### Changed
 
-- **Session-Löschung räumt die Tabs auf**: Wird eine Session
-  serverseitig gelöscht, schließt sich der dafür aktive Tab; andere
-  Tabs dieser Session werden zu leeren Tabs.
-- **„+“ in Editor-Chat-Tabs bleibt unverändert**: In Editor-Tabs legt
-  der +-Button weiterhin einen echten VS-Code-Editor-Tab an; die neue
-  Tab-Leiste erscheint nur im rechten Panel.
+- **Deleting a session cleans up the tabs:** When a session is deleted on the
+  server, the tab active for it closes; other tabs of this session become
+  empty tabs.
+- **"+" in editor chat tabs unchanged:** In editor tabs the + button still
+  creates a real VS Code editor tab; the new tab bar only appears in the right
+  panel.
 
 ## [0.2.16] – 2026-11-26
 
-### Geändert
+### Changed
 
-- **Chat-Icon wandert aus der Activity Bar in die
-  Editor-Titelzeile**: Das Icon sitzt jetzt rechts der Tabs – wie bei
-  Claude Code und Codex – und öffnet mit einem Klick den Chat im
-  **rechten Panel** (Auxiliary Bar). Ist das Panel fokussiert, legt der
-  Klick den Fokus in die aktive Editor-Gruppe zurück
-  (Standard-Toggle-Verhalten von VS Code). Der Befehl **„OpenCode
-  Chat: Chat öffnen“** (Strg+Alt+C) entspricht diesem Verhalten.
-- **Chat-Ansicht an die Auxiliary Bar gebunden**: Die Ansicht
-  `opencodeChat.chat` ist jetzt in einem `secondarySidebar`-Container;
-  beim Anzeigen fokussiert die Extension das Eingabefeld. Die
-  Chat-Tabs im Editor („Im Editor öffnen“, +-Button) und ihre
-  Reload-Dauerhaftigkeit bleiben unverändert.
+- **Chat icon moves from the activity bar to the editor title bar:** The icon
+  now sits to the right of the tabs – like Claude Code and Codex – and opens
+  the chat in the **right panel** (auxiliary bar) with one click. If the panel
+  is focused, the click returns focus to the active editor group (VS Code's
+  standard toggle behavior). The command **"OpenCode Chat: Open Chat"**
+  (Ctrl+Alt+C) behaves the same.
+- **Chat view bound to the auxiliary bar:** The `opencodeChat.chat` view now
+  lives in a `secondarySidebar` container; when shown, the extension focuses
+  the input. The editor chat tabs ("Open in editor tab", + button) and their
+  persistence across reloads are unchanged.
 
 ## [0.2.15] – 2026-11-26
 
-### Geändert
+### Changed
 
-- **„+“ (Neuer Chat) öffnet immer einen neuen Chat-Tab im Editor**:
-  Jeder Klick legt einen eigenen, leeren Editor-Tab an (eindeutige
-  Tab-URI pro Klick) und fokussiert dessen Eingabefeld – statt den
-  Chat in der Sidebar zu leeren. Der Befehl **„OpenCode Chat: Neuer
-  Chat“** (Strg+Alt+N) verhält sich entsprechend.
-- **Activity-Bar-Icon öffnet jetzt einen Chat-Tab, ohne die Sidebar zu
-  stören**: VS Code bindet Activity-Bar-Icons zwingend an einen
-  View-Container, ein Klick zeigt daher technisch immer (kurz) die
-  Ansicht in der Sidebar. Die Extension greift in den Sidebar-Zustand
-  nicht ein – andere Blöcke (Explorer, Git, …) bleiben geöffnet – und
-  öffnet zusätzlich die zuletzt aktive Session als Editor-Tab. Der
-  Befehl **„OpenCode Chat: Chat öffnen“** (Strg+Alt+C) entspricht
-  diesem Verhalten.
+- **"+" (New Chat) always opens a new chat tab in the editor:** Every click
+  creates its own, empty editor tab (unique tab URI per click) and focuses its
+  input – instead of clearing the chat in the sidebar. The command
+  **"OpenCode Chat: New Chat"** (Ctrl+Alt+N) behaves accordingly.
+- **Activity bar icon now opens a chat tab without disturbing the sidebar:**
+  VS Code always binds activity bar icons to a view container, so a click
+  technically always (briefly) shows the view in the sidebar. The extension
+  does not interfere with the sidebar state – other sections (Explorer,
+  Git, …) stay open – and additionally opens the last active session as an
+  editor tab. The command **"OpenCode Chat: Open Chat"** (Ctrl+Alt+C) behaves
+  the same.
 
 ## [0.2.14] – 2026-11-25
 
-### Neu
+### Added
 
-- **Chat-Tabs im Editor überleben jetzt einen Window-Reload**: Die
-  Chat-Tabs sind keine WebviewPanels mehr, sondern Custom Editors
-  (ViewType `opencodeChat.editor`), die zum Editor-Group-State von
-  VS Code gehören. Nach einem Reload werden der Tab und seine
-  gebundene Session wiederhergestellt – die Session steht als
-  Pfad-Segment in der Tab-URI (`opencodechat:chat/<Session-ID>`), die
-  Historie lädt die Extension mit der nächsten erfolgreichen
-  Verbindung nach.
+- **Editor chat tabs now survive a window reload:** Chat tabs are no longer
+  WebviewPanels but custom editors (view type `opencodeChat.editor`) that
+  belong to VS Code's editor group state. After a reload the tab and its bound
+  session are restored – the session is a path segment of the tab URI
+  (`opencodechat:chat/<session ID>`), and the extension loads the history with
+  the next successful connection.
 
-### Geändert
+### Changed
 
-- **„Chat im Editor öffnen"** (Befehl) und **„Im Editor öffnen"**
-  (Chat-Oberfläche) fokussieren jetzt den bereits offenen Tab derselben
-  Session (gleiche Tab-URI), statt immer ein neues Panel anzulegen. Der
-  Befehl öffnet damit den Chat der aktuell aktiven Session.
+- **"Open Chat in Editor"** (command) and **"Open in editor tab"** (chat UI)
+  now focus the already open tab of the same session (same tab URI) instead of
+  always creating a new panel. The command thus opens the chat of the
+  currently active session.
 
-### Behoben
+### Fixed
 
-- **Chat-Tab blieb nach dem Reload leer**: Wenn die Verbindung vor
-  dem Wiederherstellen des Tabs stand, wurde die Historie der
-  gebundenen Session nicht nachgeladen (Race). Beim Registrieren des
-  Tabs lädt die Controller die fehlende Historie jetzt nach.
-- **Defekte Chat-Tabs aus den ersten Builds der Custom-Editor-Funktion**:
-  In diesen Builds war der Editor noch nicht korrekt registriert,
-  sodass „Chat im Editor öffnen" den Chat als Text-Editor öffnete, der
-  die Ressource nicht auflösen kann und bei jedem Reload einen Fehler
-  wirft. Solche Tabs werden jetzt automatisch repariert: Es wird der
-  korrekte Chat-Tab mit derselben Session geöffnet und der defekte Tab
-  geschlossen.
+- **Chat tab stayed empty after reload:** If the connection was established
+  before the tab was restored, the bound session's history was not loaded
+  (race). When the tab registers, the controller now loads the missing
+  history.
+- **Broken chat tabs from the first builds of the custom editor feature:** In
+  those builds the editor was not yet registered correctly, so "Open Chat in
+  Editor" opened the chat as a text editor that cannot resolve the resource
+  and throws an error on every reload. Such tabs are now repaired
+  automatically: the correct chat tab with the same session is opened and the
+  broken tab is closed.
 
 ## [0.2.13] – 2026-11-25
 
-### Behoben
+### Fixed
 
-- **Fragen-Karten erschienen auf OpenCode-Server 2.3.2 nicht
-  (Session blieb stundenlang „arbeitet")**: Der Server sendet für
-  question-Tool-Calls kein `question.asked`-Event mehr, sondern erstellt
-  eine _Form_ (`form.created`-Event mit
-  `metadata.kind: "question"`). Die Extension wandelt solche
-  Frage-Forms jetzt in Fragen-Karten um und löst sie über
-  `form.replied`/`form.cancelled` auf. Die Antwort geht als Feld-Map an
-  `POST /api/session/{id}/form/{formID}/reply` (Einzelwahl: gewählter
-  Wert oder eigener Text; Mehrfachwahl: Wert-Array).
-- **Abruf ausstehender Fragen** (beim Session-Öffnen und im
-  Stuck-Check): Server 2.3.2 listet offene Fragen unter
-  `GET /api/session/{id}/form` – die alten Question-Endpoints antworten
-  dort mit 404. Dieser Endpunkt wird jetzt primär benutzt; für ältere
-  Server-Versionen greift der Legacy-Endpunkt
-  `GET /api/session/{id}/question` als Fallback.
-- **Webview antwortet mit dem Wire-Wert der Option** (Option-`value`,
-  falls vorhanden, sonst Label), damit die Form-Antwort den Wert
-  enthält, den der Server erwartet.
+- **Question cards did not appear on OpenCode server 2.3.2 (session stayed
+  "working" for hours):** For question tool calls the server no longer sends a
+  `question.asked` event but creates a _form_ (`form.created` event with
+  `metadata.kind: "question"`). The extension now turns such question forms
+  into question cards and resolves them via `form.replied`/`form.cancelled`.
+  The answer goes as a field map to
+  `POST /api/session/{id}/form/{formID}/reply` (single choice: selected value
+  or own text; multiple choice: value array).
+- **Fetching pending questions** (when opening a session and in the stuck
+  check): Server 2.3.2 lists open questions under
+  `GET /api/session/{id}/form` – the old question endpoints answer 404 there.
+  This endpoint is now used primarily; for older server versions the legacy
+  endpoint `GET /api/session/{id}/question` serves as a fallback.
+- **The webview answers with the option's wire value** (option `value` if
+  present, otherwise the label), so the form answer contains the value the
+  server expects.
 
 ## [0.2.12] – 2026-11-25
 
-### Behoben
+### Fixed
 
-- **Stundenlanges Hängen „arbeitet" ohne sichtbare Frage**: Der Server
-  sendet `question.asked`-/`permission.asked`-Events nach einem
-  (Neu-)Verbinden nicht erneut. Eine wartende Session blieb dadurch
-  endlos „busy", ohne dass eine Karte erschien – auch beim Öffnen der
-  Session wurden die ausstehenden Requests nicht vom Server nachgeladen.
-  Beim Öffnen/Laden einer Session holt die Extension jetzt ausstehende
-  Frage- und Permission-Requests per `GET /api/session/{id}/question`
-  bzw. `/permission`; der Server-Zustand gewinnt, bei Abruf-Fehler
-  bleiben die lokalen Karten erhalten.
-- **Automatischer Stuck-Check**: Bleibt eine Session ohne Karten busy,
-  fragt die Extension nach 15 Sekunden aktiv beim Server nach und
-  wiederholt das, bis Karten erscheinen oder die Session idle ist.
-  Damit stellt sie sich von verlorenen SSE-Events selbst wieder her.
-- **Ungültige Frage-Events wurden still verworfen**: Ein
-  `question.asked`-Event ohne gültige Fragen (leer oder ohne
-  Header/Frage-Text) produzierte keine Karte und damit den unsichtbaren
-  Hang. Jetzt erscheint eine beantwortbare Platzhalter-Frage (stets mit
-  Freitext); Fragen ohne Optionen erlauben jetzt immer die
-  Freitext-Antwort.
+- **Hanging "working" for hours without a visible question:** The server does
+  not resend `question.asked`/`permission.asked` events after a (re)connect. A
+  waiting session therefore stayed "busy" forever without a card appearing –
+  even opening the session did not load the pending requests from the server.
+  When opening/loading a session the extension now fetches pending question
+  and permission requests via `GET /api/session/{id}/question` and
+  `/permission`; the server state wins, and on a fetch error the local cards
+  are kept.
+- **Automatic stuck check:** If a session stays busy without cards, the
+  extension actively asks the server after 15 seconds and repeats until cards
+  appear or the session is idle. It thus recovers from lost SSE events by
+  itself.
+- **Invalid question events were silently dropped:** A `question.asked` event
+  without valid questions (empty or without header/question text) produced no
+  card and thus the invisible hang. Now an answerable placeholder question
+  appears (always with free text); questions without options now always allow
+  a free-text answer.
 
 ## [0.2.11] – 2026-11-25
 
-### Hinzugefügt
+### Added
 
-- **`opencodeChat.password` als Einstellung**: Das Server-Passwort kann jetzt
-  direkt in den Einstellungen gesetzt werden (typisiertes Passwort-Feld,
-  Standard leer). Ein nicht-leerer Wert hat Vorrang vor dem im
-  SecretStorage gespeicherten Passwort; leer = gespeichertes Passwort
-  nutzen. Der Server-Neustart nach einem Passwortwechsel greift nun über
-  beide Wege.
-- Button **„Passwort setzen"** im Fehler-Banner („Falsches
-  Server-Passwort") und im Kopfzeilen-Status: öffnet direkt das
-  Passwort-Dialog der Extension, statt nur mit demselben Passwort erneut
-  zu verbinden.
+- **`opencodeChat.password` as a setting:** The server password can now be set
+  directly in the settings (typed password field, empty by default). A
+  non-empty value takes precedence over the password stored in SecretStorage;
+  empty = use the stored password. The server restart after a password change
+  now works via both paths.
+- **"Set password"** button in the error banner ("Wrong server password") and
+  in the header status: opens the extension's password dialog directly instead
+  of only reconnecting with the same password.
 
-### Behoben
+### Fixed
 
-- **Kein Neustart nach Passwortwechsel**: Der automatische Server-Neustart
-  wurde übersprungen, wenn das Passwort des laufenden Servers der
-  Extension nicht bekannt war (z. B. weil das generierte Passwort aus der
-  Server-Ausgabe nicht lesbar war) – danach half nur ein manueller
-  Neustart. Der Vergleich funktioniert jetzt auch in diesem Fall.
-- `parseGeneratedPassword` toleriert jetzt ANSI-Farbcodes in der
-  Server-Zeile `server password <wert>`, damit das generierte Passwort
-  zuverlässig übernommen wird.
-- Der Befehl „Server-Passwort setzen" warnt jetzt (ohne ein Passwort zu
-  zeigen), wenn die nicht-leere Einstellung `opencodeChat.password` das
-  neu gespeicherte Secret überschattet.
+- **No restart after a password change:** The automatic server restart was
+  skipped when the extension did not know the running server's password (e.g.
+  because the generated password could not be read from the server output) –
+  afterwards only a manual restart helped. The comparison now works in this
+  case too.
+- `parseGeneratedPassword` now tolerates ANSI color codes in the server line
+  `server password <value>`, so the generated password is picked up reliably.
+- The "Set Server Password" command now warns (without showing a password)
+  when the non-empty `opencodeChat.password` setting shadows the newly stored
+  secret.
 
 ## [0.2.10] – 2026-11-24
 
-### Hinzugefügt
+### Added
 
-- **`OpenCode Chat: Lokalen Server neu starten`** – neuer Befehl und ein
-  Button in der Chat-Kopfzeile (Refresh-Icon). Der Server wird beendet und
-  sofort wieder gestartet, wodurch er die aktuelle
-  `opencode.json`-Konfiguration neu einliest (z. B. nach einem
-  API-Key-Wechsel). Ein von außerhalb gestarteter Server auf dem Port wird
-  nicht angefasst.
-- README: neue Fehlerbehebungseinträge für „API-Key geändert, Server nutzt
-  noch den alten“ und Aktualisierung des `includeWorkspace`-Standards.
+- **`OpenCode Chat: Restart Local Server`** – new command and a button in the
+  chat header (refresh icon). The server is stopped and immediately restarted,
+  which makes it re-read the current `opencode.json` configuration (e.g. after
+  an API key change). A server started outside the extension on the port is
+  left alone.
+- README: new troubleshooting entries for "API key changed, server still uses
+  the old one" and an update of the `includeWorkspace` default.
 
 ## [0.2.9] – 2026-11-24
 
-### Behoben
+### Fixed
 
-- **Eingefügte Bilder erschienen nicht in der eigenen Nachricht**: Die
-  laufende OpenCode-Server-Version speichert Inline-Dateien als
-  `{data, mime}` (ohne `uri`), während das Live-Echo die Input-Form mit
-  `uri` als data:-URL sendet. Beide Formen werden jetzt erkannt, und
-  Bilder werden in der Nutzernachricht groß angezeigt (Klick öffnet die
-  Vollbild-Ansicht) statt als winzige Datei-Chips.
-- **Leeres Enter versendete dieselben Anhänge erneut**: Nach erfolgreichem
-  Senden werden die Composer-Chips jetzt verbraucht (Extension und Webview
-  leeren sie), statt in der Eingabe kleben zu bleiben.
+- **Pasted images did not appear in your own message:** The running OpenCode
+  server version stores inline files as `{data, mime}` (without `uri`), while
+  the live echo sends the input form with `uri` as a data: URL. Both forms are
+  now recognized, and images are shown large in the user message (click opens
+  the full-screen view) instead of as tiny file chips.
+- **An empty Enter re-sent the same attachments:** After a successful send the
+  composer chips are now consumed (extension and webview clear them) instead
+  of sticking in the input.
 
-### Geändert
+### Changed
 
-- `opencodeChat.includeWorkspace` ist standardmäßig jetzt **deaktiviert**:
-  Der Server läuft ohnehin im Workspace, der „Workspace folders“-
-  Prämambel-Text war reines Rauschen in jedem Prompt. Über die
-  Einstellung bleibt es ansteuerbar.
+- `opencodeChat.includeWorkspace` is now **disabled** by default: the server
+  runs in the workspace anyway, and the "Workspace folders" preamble was pure
+  noise in every prompt. It remains available via the setting.
 
 ## [0.2.8] – 2026-11-18
 
-### Behoben
+### Fixed
 
-- **Webview stürzte beim Start ab – das Chat-UI blieb ewig bei
-  „Verbinde mit dem OpenCode-Server…“**: Die Webview-seitige
-  VS-Code-API (`window.acquireVsCodeApi()`) bietet nur
-  `postMessage`/`getState`/`setState`; eine Methode
-  `onDidReceiveMessage` existiert dort **nicht** (sie gehört zur
-  Extension-seitigen Webview-Klasse). Die App rief sie dennoch auf der
-  Webview-Seite auf und stürzte bei jedem Start, bevor der
-  Nachrichten-Listener installiert wurde – Nachrichten von der
-  Extension (Status, Chat-Updates, Antworten) kamen als DOM-
-  `message`-Events auf `window` an, wurden aber nie empfangen. Die
-  Webview nutzt jetzt einen Adapter, der eingehende Nachrichten über
-  `window.addEventListener("message", …)` empfängt. Dies war die
-  Ursache, dass der Chat seit 0.1.0 unreaktiv wirkte, obwohl die
-  Server-Verbindung dahinter bereits funktionierte (nachgewiesen über
-  den Diagnose-Kanal aus 0.2.7).
-- Die Webview-Fehlerbrücke meldete den „Uncaught“-Präfix bei
-  Skriptfehlern doppelt.
+- **Webview crashed on startup – the chat UI stayed forever at "Connecting to
+  the OpenCode server…":** The webview-side VS Code API
+  (`window.acquireVsCodeApi()`) only offers `postMessage`/`getState`/
+  `setState`; an `onDidReceiveMessage` method does **not** exist there (it
+  belongs to the extension-side webview class). The app still called it on
+  the webview side and crashed on every start before the message listener was
+  installed – messages from the extension (status, chat updates, responses)
+  arrived as DOM `message` events on `window` but were never received. The
+  webview now uses an adapter that receives incoming messages via
+  `window.addEventListener("message", …)`. This was why the chat seemed
+  unresponsive since 0.1.0 although the server connection behind it already
+  worked (proven via the diagnostics channel from 0.2.7).
+- The webview error bridge reported the "Uncaught" prefix twice for script
+  errors.
 
-### Neu
+### Added
 
-- **Webview-Smoke-Test (jsdom)**: führt den echten Webview-
-  Einstiegspunkt gegen die ECHTE Form der VS-Code-API aus und
-  belegt, dass die App startet, sich bereit meldet und
-  Extension-Nachrichten verarbeitet – dieser Fehler kann sich so
-  nicht mehr unbemerkt wieder einschleichen.
+- **Webview smoke test (jsdom):** runs the real webview entry point against
+  the REAL shape of the VS Code API and proves that the app starts, reports
+  ready and processes extension messages – so this bug cannot creep back in
+  unnoticed.
 
 ## [0.2.7] – 2026-11-18
 
-### Neu
+### Added
 
-- **Diagnose-Kanal „OpenCode Chat“** (Ansicht „Ausgabe“): protokolliert
-  jetzt jeden Statuswechsel (von/nach + Detail), jeden
-  Verbindungsversuch (Ziel-URL, Timeout, Passwort-Vorhandensein), den
-  Ping (Latenz bzw. Fehlercode, -meldung und Ursache), alle
-  SSE-Stream-Zustandswechsel, unbekannte Server-Event-Typen (einmalig je
-  Typ), den kompletten Senden-Ablauf (Session angelegt, Prompt gesendet,
-  Fehler + Ursache) sowie unbeherrschte Webview-Fehler. Damit sind
-  Verbindungsprobleme direkt aus den VS-Code-Logs nachvollziehbar.
-- **Befehl „OpenCode Chat: Diagnose ausgeben“** (`Strg+Shift+P`):
-  löst die Diagnose manuell aus – zeigt den Kanal, protokolliert
-  Umgebung (Node-Version, Fetch-Patch des Extension Hosts) und Ziel,
-  führt eine unabhängige HTTP-Selbstprobe mit Auth-Header durch
-  (Status/Latenz/Fehler + Ursache), prüft die Session-Liste über das SDK
-  und testet den Event-Strom auf das erste Event (5-s-Frist).
-- **Selbstproben bei Aktivierung und bei „unreachable“**: Beim Start
-  wird Node-Version, Extension-Version und ob VS Code `fetch`
-  patcht (Proxy-Agent) protokolliert; 7 s nach Aktivierung und bei
-  jedem Übergang in den Status „unreachable“ läuft zusätzlich die
-  HTTP-Selbstprobe.
-- **Ursachenketten in den Logs**: Transportfehler tragen ihren
-  ursprünglichen Fehler jetzt als `cause` (statt der Klassifikation zu
-  verlieren), und die Diagnose-Logs folgen der Kette bis zur tiefsten
-  Ursache – z. B. `fetch failed` → `ECONNREFUSED 127.0.0.1:4096`.
+- **Diagnostics channel "OpenCode Chat"** ("Output" view): now logs every
+  status change (from/to + detail), every connection attempt (target URL,
+  timeout, password presence), the ping (latency or error code, message and
+  cause), all SSE stream state changes, unknown server event types (once per
+  type), the complete send flow (session created, prompt sent, error + cause)
+  and unhandled webview errors. Connection problems can thus be traced
+  directly from the VS Code logs.
+- **Command "OpenCode Chat: Output Diagnostics"** (`Ctrl+Shift+P`): triggers
+  diagnostics manually – shows the channel, logs environment (Node version,
+  the extension host's fetch patch) and target, runs an independent HTTP
+  self-probe with an auth header (status/latency/error + cause), checks the
+  session list via the SDK and tests the event stream for the first event
+  (5 s deadline).
+- **Self-probes on activation and on "unreachable":** On startup the Node
+  version, extension version and whether VS Code patches `fetch` (proxy agent)
+  are logged; 7 s after activation and on every transition to the
+  "unreachable" status the HTTP self-probe runs as well.
+- **Cause chains in the logs:** Transport errors now carry their original
+  error as `cause` (instead of losing the classification), and the diagnostics
+  logs follow the chain to the deepest cause – e.g. `fetch failed` →
+  `ECONNREFUSED 127.0.0.1:4096`.
 
-### Behoben
+### Fixed
 
-- Server-Aufrufe (Ping, Session anlegen, Prompt …) werfen bei
-  Transportfehlern keinen kahlen klassifizierten Fehler mehr ohne
-  Kontext: Der Originalfehler (z. B. `ECONNREFUSED`, Proxy-Fehler) wird
-  als `cause` mitgeführt und in den Diagnose-Logs ausgewiesen.
+- Server calls (ping, create session, prompt …) no longer throw a bare
+  classified error without context on transport errors: the original error
+  (e.g. `ECONNREFUSED`, proxy errors) is carried as `cause` and shown in the
+  diagnostics logs.
 
 ## [0.2.6] – 2026-11-18
 
-### Behoben
+### Fixed
 
-- **Session-Liste reagierte nicht auf Anlegen/Löschen in Echtzeit**: Der
-  Server (2.3.0) sendet `session.created` und `session.deleted` im neuen
-  „durable“-Format (flache Felder ohne `info`-Wrapper, `deleted` sogar nur
-  als `{sessionID}`) statt im Legacy-Format `{sessionID, info}`. Die
-  Event-Mapping-Schicht erkannte beide Formate nicht und verwurf sie
-  stillschweigend. Beide Formate werden jetzt gemappt, sodass die
-  Session-Liste sofort auf neue und gelöschte Sessions reagiert.
+- **Session list did not react to creation/deletion in real time:** The server
+  (2.3.0) sends `session.created` and `session.deleted` in the new "durable"
+  format (flat fields without an `info` wrapper, `deleted` even only as
+  `{sessionID}`) instead of the legacy format `{sessionID, info}`. The event
+  mapping layer recognized neither and silently dropped them. Both formats are
+  now mapped, so the session list reacts immediately to new and deleted
+  sessions.
 
 ## [0.2.5] – 2026-11-18
 
-### Behoben
+### Fixed
 
-- **Verbindungsstatus blieb nach Auto-Start hängen**: Startete der
-  Server langsamer als die einmaligen Reconnect-Versuche (+3 s/+9 s,
-  z. B. bei ausgelastetem System nach einem Reload), blieb der Status
-  dauerhaft „unreachable“. Während ein von der Extension gestarteter
-  Server läuft, wird nun alle 5 s erneut verbunden, bis die Verbindung
-  steht oder der Server stoppt.
+- **Connection status stuck after auto-start:** If the server started more
+  slowly than the one-off reconnect attempts (+3 s/+9 s, e.g. on a busy system
+  after a reload), the status stayed "unreachable" permanently. While a server
+  started by the extension is running, it now reconnects every 5 s until the
+  connection is up or the server stops.
 
 ## [0.2.4] – 2026-11-18
 
-### Behoben
+### Fixed
 
-- **Gesendete Antworten und Streaming wurden nicht angezeigt**: opencode
-  2.3.0 emittiert Server-Events, deren Namen im SDK-Typ `V2Event` (1.19.6)
-  noch nicht existieren; alle Events liefen deshalb ins Leere. `toChatEvent`
-  liest die Event-Daten jetzt defensiv und mappt die echten Event-Namen,
-  wie sie der Server sendet (verifiziert per Live-Erfassung):
-  `session.inbox.enqueued` (Echo der Nutzernachricht),
-  `session.execution.started/succeeded/failed/interrupted` (Busy/Idle),
-  `session.step.started/ended/failed`, `session.text.*` und
-  `session.reasoning.*` (Parts sind jetzt per `ordinal` adressiert,
-  z. B. `text-0`), `session.renamed`, `session.retry.scheduled`,
-  `session.tool.*`, `session.shell.*` (verschachteltes `shell`-Objekt) und
-  strukturierte Fehler `{type, message, retryAfterMs}` neben dem Legacy-
-  Format `{name, data}`. Die alten `session.next.*`-Namen bleiben als
-  Fallback erhalten.
-- **Busy-Status blieb bei Fehlern hängen**: Terminalere Fehler
-  (`session.step.failed`, `session.error`, Abbruch) setzen die Session
-  jetzt auf idle, wenn der Server kein explizites Idle-Event liefert; ein
-  nachfolgendes `retried`-Event stellt den Busy-Status wieder her.
-- Tests: 348 (Event-Mapping-Tests auf die echten Wire-Formate umgestellt,
-  inkl. Top-Level-`created`-Zeitstempel, `execution.*`-Busy/Idle,
-  ordinalsprachlicher Part-Kennungen und Fehler-Finalisierung; der
-  Mock-Server emittiert jetzt `session.inbox.enqueued` wie der echte Server).
+- **Sent replies and streaming were not displayed:** opencode 2.3.0 emits
+  server events whose names do not yet exist in the SDK type `V2Event`
+  (1.19.6); all events were therefore lost. `toChatEvent` now reads event data
+  defensively and maps the real event names as the server sends them (verified
+  by live capture): `session.inbox.enqueued` (echo of the user message),
+  `session.execution.started/succeeded/failed/interrupted` (busy/idle),
+  `session.step.started/ended/failed`, `session.text.*` and
+  `session.reasoning.*` (parts are now addressed by `ordinal`, e.g. `text-0`),
+  `session.renamed`, `session.retry.scheduled`, `session.tool.*`,
+  `session.shell.*` (nested `shell` object) and structured errors
+  `{type, message, retryAfterMs}` alongside the legacy format `{name, data}`.
+  The old `session.next.*` names remain as a fallback.
+- **Busy status stuck on errors:** Terminal errors (`session.step.failed`,
+  `session.error`, abort) now set the session to idle when the server sends no
+  explicit idle event; a subsequent `retried` event restores the busy status.
+- Tests: 348 (event mapping tests switched to the real wire formats, including
+  the top-level `created` timestamp, `execution.*` busy/idle, ordinal-based
+  part IDs and error finalization; the mock server now emits
+  `session.inbox.enqueued` like the real server).
 
 ## [0.2.3] – 2026-11-18
 
-### Behoben
+### Fixed
 
-- **Gesendete Prompts wurden vom Server abgelehnt**
-  („`Missing key at ["text"]`“): Das SDK 1.19.6 verschachtelt den
-  PromptInput unter dem Body-Key `prompt`, der Server 2.3.0 erwartet den
-  PromptInput aber flach als Body (`{ text, files }`). `sendPrompt()`
-  sendet den Prompt deshalb jetzt per direktem POST im korrekten
-  Wire-Format (inkl. Basic-Auth); Fehlerantworten (Named Errors) werden
-  wie bisher klassifiziert.
-- Tests: 335 (Prompt-Unit-Test auf den echten Wire-Vergleich umgestellt
-  und um den 400-Fall „Missing key“ erweitert; der Mock-Server lehnt
-  verschachtelte Prompt-Bodies jetzt wie der echte Server ab).
+- **Sent prompts were rejected by the server** ("`Missing key at ["text"]`"):
+  SDK 1.19.6 nests the PromptInput under the body key `prompt`, but server
+  2.3.0 expects the PromptInput flat as the body (`{ text, files }`).
+  `sendPrompt()` therefore now sends the prompt via a direct POST in the
+  correct wire format (including Basic auth); error responses (named errors)
+  are classified as before.
+- Tests: 335 (prompt unit test switched to the real wire comparison and
+  extended with the 400 "Missing key" case; the mock server now rejects nested
+  prompt bodies like the real server).
 
 ## [0.2.2] – 2026-11-18
 
-### Hinzugefügt
+### Added
 
-- **Kein Passwort mehr von Hand nötig (lokale Nutzung)**: Startet die
-  Extension den Server ohne gespeichertes Passwort, generiert
-  `opencode serve` ein zufälliges Passwort und die Extension liest es aus
-  der Server-Ausgabe (`server password …`), speichert es im SecretStorage
-  und verbindet sich selbst. Auto-Start und „Lokalen Server starten“
-  fragen deshalb nicht mehr nach einem Passwort.
-- **Passwortwechsel startet den Server automatisch neu**: Weicht das mit
-  „Server-Passwort setzen“ geänderte Passwort vom laufenden
-  Erweiterungs-Server ab, wird dieser mit dem neuen Passwort neu gestartet
-  (OpenCode lässt sich nicht zur Laufzeit umauthentifizieren; behebt
-  401-Passwort-Mismatch).
-- Verzögerte Reconnect-Versuche (nach 3 s und 6 s) nach jedem
-  Server-Start, damit der Hochlauf zuverlässig abgefangen wird.
+- **No manual password needed anymore (local use):** If the extension starts
+  the server without a stored password, `opencode serve` generates a random
+  password; the extension reads it from the server output
+  (`server password …`), stores it in SecretStorage and connects by itself.
+  Auto-start and "Start Local Server" therefore no longer ask for a password.
+- **A password change restarts the server automatically:** If the password
+  changed via "Set Server Password" differs from the running extension server,
+  the server is restarted with the new password (OpenCode cannot be
+  re-authenticated at runtime; fixes 401 password mismatch).
+- Delayed reconnect attempts (after 3 s and 6 s) after every server start, so
+  the startup is reliably caught.
 
-### Geändert
+### Changed
 
-- Tests: 334 (3 neue Unit-Tests für den Passwort-Parser).
+- Tests: 334 (3 new unit tests for the password parser).
 
 ## [0.2.1] – 2026-11-18
 
-### Behoben
+### Fixed
 
-- **Server-Start schlug fehl, wenn `opencode` nur über die interaktive
-  Shell im PATH war** (z. B. `export PATH=…` in `.bashrc`): der
-  Extension Host erbt den PATH des VS-Code-Server-Prozesses, nicht den
-  der interaktiven Shell. Neu: Einstellung
-  `opencodeChat.serverCommand` (Name oder absoluter Pfad) und eine
-  konkrete Fehlermeldung mit Lösungshinweis bei
-  „Befehl nicht gefunden“ (ENOENT).
-- Start-Fehler (async `error`-Event des Prozesses) werden als eigener
-  Start-Fehler gemeldet, nicht mehr als „Server wurde beendet“.
+- **Server start failed when `opencode` was only on the PATH of the
+  interactive shell** (e.g. `export PATH=…` in `.bashrc`): the extension host
+  inherits the PATH of the VS Code server process, not that of the interactive
+  shell. New: setting `opencodeChat.serverCommand` (name or absolute path) and
+  a specific error message with a hint on "command not found" (ENOENT).
+- Start errors (async `error` event of the process) are reported as a
+  separate start error, no longer as "server exited".
 
 ## [0.2.0] – 2026-11-18
 
-### Hinzugefügt
+### Added
 
-- **Lokaler Server-Start aus der Extension**: Befehle „OpenCode Chat:
-  Lokalen Server starten“ / „… stoppen“. Die Extension startet
-  `opencode serve --port <Port> --hostname 127.0.0.1` als Kinderprozess
-  (nur Loopback, nie ins Netz) und übergibt das im SecretStorage
-  gespeicherte Passwort als `OPENCODE_SERVER_PASSWORD`.
-- **Auto-Start**: Ist der Server (auf localhost) nicht erreichbar und
-  `opencodeChat.autoStartServer` aktiv (Standard: an), startet die
-  Extension ihn automatisch – maximal einmal pro Verbindungsepisode,
-  nie nach manuellem Stopp. Nach manuellem Start ohne gespeichertes
-  Passwort wird zwingend eins abgefragt (OpenCode verlangt immer Auth).
-- Server-Ausgabe des gestarteten Prozesses im Ausgabe-Kanal
-  „OpenCode Server“; Statusleiste kennzeichnet „Läuft als
-  Erweiterungsprozess“. Beim Deactivate wird der gestartete Server
-  beendet (SIGTERM, SIGKILL nach 3 s).
-- Neue Einstellung `opencodeChat.autoStartServer` (Standard `true`).
+- **Local server start from the extension:** commands "OpenCode Chat: Start
+  Local Server" / "… Stop Local Server". The extension starts
+  `opencode serve --port <port> --hostname 127.0.0.1` as a child process
+  (loopback only, never exposed to the network) and passes the password stored
+  in SecretStorage as `OPENCODE_SERVER_PASSWORD`.
+- **Auto-start:** If the server (on localhost) is unreachable and
+  `opencodeChat.autoStartServer` is enabled (default: on), the extension starts
+  it automatically – at most once per connection episode, never after a manual
+  stop. After a manual start without a stored password, one is always
+  requested (OpenCode always requires auth).
+- Server output of the started process in the "OpenCode Server" output
+  channel; the status bar indicates "Running as an extension process". On
+  deactivate the started server is stopped (SIGTERM, SIGKILL after 3 s).
+- New setting `opencodeChat.autoStartServer` (default `true`).
 
-### Geändert
+### Changed
 
-- Tests: 330 (16 neue Unit-Tests für Prozess-Verwaltung und
-  URL-Auswertung).
+- Tests: 330 (16 new unit tests for process management and URL parsing).
 
 ## [0.1.0] – 2026-11-17
 
-### Hinzugefügt
+### Added
 
-- Erste Veröffentlichung.
-- Chat-Webview (Sidebar + Editor-Tab) mit Markdown, Code-Highlighting,
-  Copy/Insert/Open-Aktionen, Streaming mit Stop, Neugenerieren,
-  Edit & Resend, Copy-Meldung, Leerzustand, Ladeskelett, Fehlerbanner
-  mit Retry, Auto-Scroll-Pause mit „Zu neuesten“-Knopf.
-- Sitzungen: anlegen, umschalten, suchen, umbenennen (lokaler
-  Anzeigetitel), 1:1-Mapping auf OpenCode-Sitzungen; serverseitig
-  gelöschte Sitzungen werden ausgeblendet.
-- Kontext-Anhänge: aktive Datei, Auswahl, Dateipicker, `@`-Erwähnung,
-  entfernbare Chips; optionaler Workspace-Kontext
-  (`opencodeChat.includeWorkspace`).
-- Modellwahl vom Server (`/api/model`), pro Workspace gemerkt,
-  Fallback auf Server-Default.
-- Permission-Karten (Einmalig/Immer/Ablehnen), Frage-Karten
-  (einfach/mehrfach + Freitext), einklappbare Tool-Aktivität.
-- Verbindung: Statusleiste, Health-Check-Ping, Reconnect-Befehl,
-  SSE-Reconnect in zwei Stufen (SDK-intern mit `Last-Event-ID`,
-  außen mit Backoff 3 s–30 s).
-- Einstellungen `opencodeChat.*` (serverUrl, defaultModel,
-  requestTimeout, includeWorkspace); Passwort nur im SecretStorage.
-- Barrierefreiheit: ARIA, Tastatur, `prefers-reduced-motion`, RTL
-  (fa/ar/he), themenkonforme Farben über VS-Code-CSS-Variablen.
-- Tests: 314 (Unit + Integration gegen Mock-OpenCode-Server),
-  ESLint + Prettier, striktes TypeScript.
+- Initial release.
+- Chat webview (sidebar + editor tab) with Markdown, code highlighting,
+  copy/insert/open actions, streaming with stop, regenerate, edit & resend,
+  copy message, empty state, loading skeleton, error banner with retry,
+  auto-scroll pause with a "jump to latest" button.
+- Sessions: create, switch, search, rename (local display title), 1:1 mapping
+  to OpenCode sessions; sessions deleted on the server are hidden.
+- Context attachments: active file, selection, file picker, `@` mention,
+  removable chips; optional workspace context (`opencodeChat.includeWorkspace`).
+- Model selection from the server (`/api/model`), remembered per workspace,
+  fallback to the server default.
+- Permission cards (once/always/deny), question cards (single/multiple + free
+  text), collapsible tool activity.
+- Connection: status bar, health-check ping, reconnect command, two-stage SSE
+  reconnect (SDK-internal with `Last-Event-ID`, outer with 3 s–30 s backoff).
+- Settings `opencodeChat.*` (serverUrl, defaultModel, requestTimeout,
+  includeWorkspace); password only in SecretStorage.
+- Accessibility: ARIA, keyboard, `prefers-reduced-motion`, RTL (fa/ar/he),
+  theme-aware colors via VS Code CSS variables.
+- Tests: 314 (unit + integration against a mock OpenCode server), ESLint +
+  Prettier, strict TypeScript.

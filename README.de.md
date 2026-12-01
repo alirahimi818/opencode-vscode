@@ -1,8 +1,10 @@
-# OpenCode Local Chat
+# OpenCode Chat for VS Code
 
-Chatte mit deinem lokalen [OpenCode](https://opencode.ai)-Agenten direkt in
-VS Code – Streaming-Antworten, Sitzungen, Skills, MCP-Werkzeuge, Subagenten
-und Zurückspulen.
+Ein KI-Coding-Agent in VS Code auf Basis von [OpenCode](https://opencode.ai):
+Chat mit Streaming-Antworten, Subagenten, die im Hintergrund arbeiten,
+MCP-Werkzeuge und Skills, jede Änderung als Diff und Zurückspulen bei Bedarf.
+Funktioniert mit jedem Modell, das OpenCode unterstützt (Claude, GPT, lokale
+LLMs über Ollama oder LiteLLM, …) – unter Windows, WSL, Linux und macOS.
 
 > **English:** [README.md](README.md)
 
@@ -11,7 +13,7 @@ und Zurückspulen.
 ## Installation
 
 1. **Erweiterung installieren:** in der Erweiterungsansicht nach
-   **OpenCode Local Chat** suchen oder `ext install twos.vscode-opencode-chat`
+   **OpenCode Chat for VS Code** suchen oder `ext install twos.vscode-opencode-chat`
    ausführen.
 2. **Chat öffnen** über das Symbol in der Titelleiste des Editors oder mit
    `Strg+Alt+C` (`Cmd+Alt+C`).
@@ -54,8 +56,15 @@ npm-Paket `opencode-ai` installieren noch 1.x.
   Kontextfensters, mit **Sitzung kompaktieren** per Klick.
 - **Sitzungen** – dieselben Sitzungen wie in OpenCode selbst: suchen,
   umbenennen, löschen; gefiltert auf das aktuelle Projekt oder alle.
-- **Berechtigungen & Fragen** – Werkzeugnutzung einmal / immer / nie
-  erlauben oder Dateiänderungen per _Auto_ freigeben.
+- **Berechtigungen & Fragen** – _Fragen_ (Dateiänderungen und
+  Shell-Befehle brauchen dein OK), _Auto_ (Dateiänderungen erlaubt) oder
+  _Bypass_ – als Regeln des OpenCode-Servers gesetzt, auch für Subagenten.
+  Anfragen von Hintergrund-Agenten erscheinen im Haupt-Chat.
+- **Senden, während er arbeitet** – tippe, während der Agent beschäftigt ist:
+  _Jetzt senden_ steuert die laufende Arbeit, _Einreihen_ (`Alt+Enter`)
+  wartet, bis sie fertig ist, _Stoppen und senden_ bricht vorher ab
+  (Rechtsklick auf Senden). Derselbe Button stoppt die Antwort, wenn das
+  Eingabefeld leer ist.
 - **Zurückspulen** – Dateien auf den Stand einer früheren Nachricht
   zurücksetzen und von dort weitermachen; mit einem Klick rückgängig oder
   bestätigt.
@@ -80,8 +89,10 @@ npm-Paket `opencode-ai` installieren noch 1.x.
 - **MCP-Server** – Playwright, Context7 oder beliebige Server hinzufügen,
   Live-Status sehen, verbinden, deaktivieren oder entfernen. Gespeichert in
   `opencode.json`.
-- **Komfort** – Oberfläche auf Deutsch und Englisch, vollwertiges
-  Rechts-nach-links-Layout, komplette Tastaturbedienung, dein VS-Code-Theme.
+- **Komfort** – im Chat suchen (`Strg+F`), nicht gesendete Entwürfe pro Chat,
+  `↑`/`↓`-Prompt-Verlauf, schnell auch bei sehr langen Chats, Oberfläche auf
+  Deutsch und Englisch, vollwertiges Rechts-nach-links-Layout, dein
+  VS-Code-Theme.
 
 | Subagenten                                                  | Zurückspulen                                              |
 | ----------------------------------------------------------- | --------------------------------------------------------- |
@@ -92,6 +103,8 @@ npm-Paket `opencode-ai` installieren noch 1.x.
 | ![Änderungs-Panel](media/screenshots/changes.png)           | ![Diff einer Änderung](media/screenshots/tool-diff.png)   |
 | **Im Chat suchen** (`Strg+F`)                               | **Ersteinrichtung**                                       |
 | ![Suchleiste](media/screenshots/search.png)                 | ![Einrichtungs-Banner](media/screenshots/setup.png)       |
+| **Hintergrund-Aufgaben**                                    |                                                           |
+| ![Hintergrund-Aufgaben](media/screenshots/background.png)   |                                                           |
 
 ## Einstellungen
 
@@ -119,7 +132,8 @@ Nachricht einreihen, während der Agent arbeitet (Rechtsklick auf Senden für
 alle Optionen) · `Esc` Antwort stoppen. Nicht gesendeter Text bleibt pro Chat erhalten, auch über
 Reloads hinweg.
 Alles Weitere steht in der Befehlspalette unter **OpenCode Chat:** – im Editor
-öffnen, Einrichtung prüfen, Server starten / neu starten / stoppen, Passwort setzen,
+öffnen, im Chat suchen, Hintergrund-Aufgaben, Einrichtung prüfen, Server
+starten / neu starten / stoppen, Passwort setzen,
 Server-Adresse setzen, Verbindung neu aufbauen, Diagnose ausgeben, Skills
 verwalten, MCP-Server verwalten.
 
