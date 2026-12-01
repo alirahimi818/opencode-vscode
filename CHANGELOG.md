@@ -14,7 +14,7 @@ die Versionierung folgt [SemVer](https://semver.org/lang/de/).
   `descendants=true` und `experimental.job.updated`). Klick öffnet eine Liste
   mit Laufzeit, Status und den Aktionen Öffnen, Stoppen und Weiter. Über dem
   Eingabefeld schwebt eine Leiste „N laufen im Hintergrund“ und der
-  Fortschritt der Aufgabenliste (Klick zeigt sie, Klick daneben schließt) – auch wenn der
+  Fortschritt der Aufgabenliste (Klick zeigt sie, Klick daneben schließt). Die Liste gruppiert Shell-Befehle unter ihrem Subagenten (beendete nur gezählt, aufklappbar) und klappt Beendetes zu, damit sie nicht mit jedem Befehl wächst – auch wenn der
   Haupt-Agent schon fertig ist.
 - **Weiter nach Unterbrechung:** Abgebrochene oder fehlgeschlagene
   Subagenten lassen sich fortsetzen (Prompt an die Kind-Session; die

@@ -3374,3 +3374,61 @@ mark.search-hit.current {
     animation: none;
   }
 }
+
+.jobs-row.nested {
+  padding-block: 3px;
+  padding-inline-start: 26px;
+  font-size: 11.5px;
+  border-top: none;
+}
+
+.jobs-row.nested .jobs-status {
+  font-size: 10.5px;
+}
+
+.jobs-sub {
+  padding: 0 0 4px 26px;
+}
+
+.jobs-sub-toggle,
+.jobs-section {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px;
+  font: inherit;
+  font-size: 11px;
+  color: var(--vscode-textLink-foreground);
+  background: transparent;
+  border: none;
+  border-radius: var(--oc-radius-sm);
+  cursor: pointer;
+}
+
+.jobs-section {
+  margin-top: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--vscode-descriptionForeground);
+}
+
+.jobs-sub-toggle:hover,
+.jobs-section:hover {
+  text-decoration: underline;
+}
+
+/* Zugeklappt: Pfeil zeigt zur Seite (RTL gespiegelt). */
+.jobs-section svg,
+.jobs-sub-toggle svg {
+  transition: transform 0.12s ease;
+}
+
+.jobs-section[aria-expanded="false"] svg,
+.jobs-sub-toggle[aria-expanded="false"] svg {
+  transform: rotate(-90deg);
+}
+
+[dir="rtl"] .jobs-section[aria-expanded="false"] svg,
+[dir="rtl"] .jobs-sub-toggle[aria-expanded="false"] svg {
+  transform: rotate(90deg);
+}

@@ -192,6 +192,9 @@ export class ChatApp {
   private jobsDot!: HTMLElement;
   private jobsModal: HTMLElement | null = null;
   private jobsTimer: ReturnType<typeof setInterval> | null = null;
+  /** Abschnitt „Beendet“ aufgeklappt; Subagenten mit aufgeklappten Befehlen. */
+  private jobsShowFinished = false;
+  private readonly jobsExpanded = new Set<string>();
   /** Schwebende Leiste über dem Eingabefeld (Hintergrund + Aufgabenliste). */
   private floatBar!: HTMLElement;
   /** Aufgabenliste in der schwebenden Leiste per Klick aufgeklappt. */
@@ -2098,61 +2101,145 @@ export class ChatApp {
     head.appendChild(iconButton("x", t(L, "jobsClose"), () => this.closeJobsModal()));
     box.appendChild(head);
     const jobs = this.chatJobs();
-    if (jobs.length === 0) box.appendChild(el("div", "changes-empty", t(L, "jobsEmpty")));
+    const agents = jobs.filter((j) => j.kind === "subagent");
+    const agentSessions = new Set(
+      agents.flatMap((j) => (j.childSessionID ? [j.childSessionID] : []))
+    );
+    const commandsOf = (sessionID: string): JobView[] =>
+      jobs.filter((j) => j.kind !== "subagent" && j.sessionID === sessionID);
+    // Befehle, die keinem bekannten Subagenten gehören (Chat selbst).
+    const topLevel = [
+      ...agents,
+      ...jobs.filter((j) => j.kind !== "subagent" && !agentSessions.has(j.sessionID))
+    ];
+    const running = topLevel.filter((j) => j.status === "running");
+    const finished = topLevel.filter((j) => j.status !== "running");
+
     const list = el("ul", "jobs-list");
-    for (const j of jobs) {
-      const li = el("li", "jobs-row " + j.status);
-      li.appendChild(
-        j.status === "running"
-          ? el("span", "spin")
-          : icon(j.kind === "shell" ? "terminal" : "agents", 14)
+    for (const j of running) this.appendJobRow(list, j, commandsOf);
+    if (running.length === 0) {
+      box.appendChild(
+        el("div", "changes-empty", t(L, jobs.length === 0 ? "jobsEmpty" : "jobsNoneRunning"))
       );
-      const main = el("div", "jobs-main");
-      const name =
-        j.kind === "shell"
-          ? "$ " + (j.command ?? j.title ?? "")
-          : [j.agent, j.description ?? j.title].filter(Boolean).join(" · ");
-      main.appendChild(el("span", "jobs-name", name || j.id));
-      const status =
-        j.status === "running"
-          ? t(L, "jobsStatusRunning", {
-              time: formatElapsed(Date.now() - (j.started ?? Date.now()))
-            })
-          : t(
-              L,
-              j.status === "completed"
-                ? "jobsStatusCompleted"
-                : j.status === "cancelled"
-                  ? "jobsStatusCancelled"
-                  : "jobsStatusFailed"
-            );
-      main.appendChild(el("span", "jobs-status", status));
-      li.appendChild(main);
-      const actions = el("div", "jobs-actions");
-      const child = j.childSessionID;
-      const btn = (label: string, msg: WebviewToExtension, title?: string): void => {
-        const b = el("button", "cm-btn ghost", label);
-        b.type = "button";
-        if (title) b.title = title;
-        b.addEventListener("click", () => this.post(msg));
-        actions.appendChild(b);
-      };
-      if (child) btn(t(L, "jobsOpen"), { type: "openSubagent", sessionID: child });
-      if (j.status === "running") btn(t(L, "jobsStop"), { type: "cancelJob", id: j.id });
-      else if (child && (j.status === "cancelled" || j.status === "failed")) {
-        btn(
-          t(L, "jobsContinue"),
-          { type: "continueSession", sessionID: child },
-          t(L, "jobsContinueHint")
-        );
-      }
-      li.appendChild(actions);
-      list.appendChild(li);
+    } else {
+      box.appendChild(list);
     }
-    if (jobs.length > 0) box.appendChild(list);
+
+    if (finished.length > 0) {
+      const toggle = el("button", "jobs-section");
+      toggle.type = "button";
+      toggle.setAttribute("aria-expanded", String(this.jobsShowFinished));
+      toggle.append(
+        icon("chevron-down", 12),
+        el("span", "", t(L, "jobsFinishedSection", { count: finished.length }))
+      );
+      toggle.addEventListener("click", () => {
+        this.jobsShowFinished = !this.jobsShowFinished;
+        this.fillJobsModal();
+      });
+      box.appendChild(toggle);
+      if (this.jobsShowFinished) {
+        const done = el("ul", "jobs-list");
+        for (const j of finished.slice(0, MAX_FINISHED_ROWS))
+          this.appendJobRow(done, j, commandsOf);
+        box.appendChild(done);
+      }
+    }
     const focused = overlay.contains(document.activeElement);
     overlay.replaceChildren(box);
     if (focused) box.querySelector<HTMLElement>("button")?.focus();
+  }
+
+  /** Eine Zeile (+ ggf. die Befehle des Subagenten eingerückt darunter). */
+  private appendJobRow(
+    list: HTMLElement,
+    j: JobView,
+    commandsOf: (sessionID: string) => JobView[],
+    nested = false
+  ): void {
+    const L = this.locale;
+    const li = el("li", "jobs-row " + j.status + (nested ? " nested" : ""));
+    li.appendChild(
+      j.status === "running"
+        ? el("span", "spin")
+        : icon(j.kind === "shell" ? "terminal" : "agents", nested ? 12 : 14)
+    );
+    const main = el("div", "jobs-main");
+    const name =
+      j.kind === "shell"
+        ? "$ " + (j.command ?? j.title ?? "")
+        : [j.agent, j.description ?? j.title].filter(Boolean).join(" · ");
+    const nameEl = el("span", "jobs-name", name || j.id);
+    nameEl.title = name;
+    main.appendChild(nameEl);
+    const status =
+      j.status === "running"
+        ? t(L, "jobsStatusRunning", { time: formatElapsed(Date.now() - (j.started ?? Date.now())) })
+        : t(
+            L,
+            j.status === "completed"
+              ? "jobsStatusCompleted"
+              : j.status === "cancelled"
+                ? "jobsStatusCancelled"
+                : "jobsStatusFailed"
+          );
+    main.appendChild(el("span", "jobs-status", status));
+    li.appendChild(main);
+    const actions = el("div", "jobs-actions");
+    const child = j.childSessionID;
+    const btn = (label: string, msg: WebviewToExtension, title?: string): void => {
+      const b = el("button", "cm-btn ghost", label);
+      b.type = "button";
+      if (title) b.title = title;
+      b.addEventListener("click", () => this.post(msg));
+      actions.appendChild(b);
+    };
+    if (child) btn(t(L, "jobsOpen"), { type: "openSubagent", sessionID: child });
+    if (j.status === "running") btn(t(L, "jobsStop"), { type: "cancelJob", id: j.id });
+    else if (child && (j.status === "cancelled" || j.status === "failed")) {
+      btn(
+        t(L, "jobsContinue"),
+        { type: "continueSession", sessionID: child },
+        t(L, "jobsContinueHint")
+      );
+    }
+    li.appendChild(actions);
+    list.appendChild(li);
+
+    if (j.kind !== "subagent" || !child) return;
+    // Befehle des Subagenten: laufende sichtbar, beendete nur als Zahl.
+    const commands = commandsOf(child);
+    for (const c of commands.filter((x) => x.status === "running")) {
+      this.appendJobRow(list, c, commandsOf, true);
+    }
+    const done = commands.filter((x) => x.status !== "running");
+    if (done.length === 0) return;
+    const open = this.jobsExpanded.has(child);
+    const sub = el("li", "jobs-sub");
+    const toggle = el("button", "jobs-sub-toggle");
+    toggle.type = "button";
+    toggle.setAttribute("aria-expanded", String(open));
+    toggle.append(
+      icon("chevron-down", 11),
+      el(
+        "span",
+        "",
+        done.length === 1
+          ? t(L, "jobsCommandsOne")
+          : t(L, "jobsCommandsFinished", { count: done.length })
+      )
+    );
+    toggle.addEventListener("click", () => {
+      if (open) this.jobsExpanded.delete(child);
+      else this.jobsExpanded.add(child);
+      this.fillJobsModal();
+    });
+    sub.appendChild(toggle);
+    list.appendChild(sub);
+    if (open) {
+      for (const c of done.slice(0, MAX_FINISHED_ROWS))
+        this.appendJobRow(list, c, commandsOf, true);
+    }
   }
 
   private toggleChanges(): void {
@@ -4405,3 +4492,6 @@ function formatElapsed(ms: number): string {
   if (min < 60) return `${min} min ${String(sec % 60).padStart(2, "0")} s`;
   return `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, "0")} min`;
 }
+
+/** Höchstzahl beendeter Zeilen je Abschnitt in der Hintergrund-Liste. */
+const MAX_FINISHED_ROWS = 20;

@@ -2431,11 +2431,15 @@ it("Hintergrund: grüner Punkt, schwebende Leiste, Modal mit Stoppen/Weiter; Auf
 
   bar.querySelector<HTMLButtonElement>(".jobs-chip")!.click();
   const modal = document.querySelector<HTMLElement>(".jobs-modal")!;
+  const names = (): (string | null | undefined)[] =>
+    Array.from(modal.querySelectorAll(".jobs-row .jobs-name")).map((n) => n.textContent);
+  // Laufendes oben, Beendetes zugeklappt.
+  expect(names()).toEqual(["General · Tests"]);
+  const section = modal.querySelector<HTMLButtonElement>(".jobs-section")!;
+  expect(section.textContent).toBe("Finished (1)");
+  section.click();
+  expect(names()).toEqual(["General · Tests", "Explore · Suche"]);
   const rows = Array.from(modal.querySelectorAll(".jobs-row"));
-  expect(rows.map((r) => r.querySelector(".jobs-name")?.textContent)).toEqual([
-    "General · Tests",
-    "Explore · Suche"
-  ]);
   expect(rows[0]!.querySelector(".jobs-status")?.textContent).toMatch(/^running 1 min 0\d s$/);
   const buttons = (row: Element): string[] =>
     Array.from(row.querySelectorAll(".jobs-actions button")).map((b) => b.textContent ?? "");
@@ -2532,4 +2536,66 @@ it("Aufgaben-Chip: nur per Klick auf/zu, Klick außerhalb schließt, kein Neuzei
   chip.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
   chip.click();
   expect(wrap().classList.contains("open")).toBe(false);
+});
+
+it("Hintergrund-Liste wächst nicht mit jedem Befehl: Befehle unter ihrem Subagenten, beendete nur gezählt", async () => {
+  vi.resetModules();
+  installVsCodeApi();
+  document.body.innerHTML = '<div id="root"></div>';
+  document.documentElement.setAttribute("data-locale", "en");
+  await import("../../src/webview/webview");
+  const send = (data: unknown): void => {
+    window.dispatchEvent(new MessageEvent("message", { data }));
+  };
+  send({ type: "connection", status: "connected" });
+  send({
+    type: "chatState",
+    sessionID: "ses_p",
+    messages: [],
+    busy: false,
+    attachments: [],
+    permissions: [],
+    questions: [],
+    model: null,
+    models: [],
+    permissionMode: "ask"
+  });
+  const shells = Array.from({ length: 12 }, (_, i) => ({
+    id: `sh_${i}`,
+    kind: "shell",
+    sessionID: "ses_review",
+    status: i === 0 ? "running" : "completed",
+    command: `git diff ${i}`
+  }));
+  send({
+    type: "jobs",
+    jobs: [
+      {
+        id: "ses_review",
+        kind: "subagent",
+        sessionID: "ses_p",
+        childSessionID: "ses_review",
+        status: "running",
+        agent: "General",
+        description: "Review cleanup",
+        started: Date.now()
+      },
+      ...shells
+    ]
+  });
+  await new Promise((r) => setTimeout(r, 20));
+  document.querySelector<HTMLButtonElement>(".jobs-toggle")!.click();
+  const modal = document.querySelector<HTMLElement>(".jobs-modal")!;
+  const rowNames = (): string[] =>
+    Array.from(modal.querySelectorAll(".jobs-row .jobs-name")).map((n) => n.textContent ?? "");
+  // Agent + sein laufender Befehl (eingerückt); 11 beendete nur als Zahl.
+  expect(rowNames()).toEqual(["General · Review cleanup", "$ git diff 0"]);
+  expect(modal.querySelector(".jobs-row.nested")).not.toBeNull();
+  const sub = modal.querySelector<HTMLButtonElement>(".jobs-sub-toggle")!;
+  expect(sub.textContent).toBe("11 commands finished");
+  expect(modal.querySelector(".jobs-section")).toBeNull(); // nichts Beendetes auf oberster Ebene
+  sub.click();
+  expect(rowNames().length).toBe(2 + 11);
+  modal.querySelector<HTMLButtonElement>(".jobs-sub-toggle")!.click();
+  expect(rowNames().length).toBe(2);
 });
