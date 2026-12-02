@@ -30,4 +30,4 @@ async (page) => {
     done.push(errors.length ? `${name}: ${errors.join(" | ")}` : name);
   }
   return { out: OUT, done };
-};
+}

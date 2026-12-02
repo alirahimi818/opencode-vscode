@@ -8,11 +8,14 @@ import type {
   CatalogAction,
   CatalogData,
   CatalogTab,
+  LibraryAgentView,
+  LibrarySkillView,
+  McpPresetView,
   McpServerView,
   SkillItem,
   WebviewToExtension
 } from "../protocol";
-import { t, type Locale } from "../i18n";
+import { t, type CatalogKey, type Locale } from "../i18n";
 import { el, icon, iconButton } from "./render";
 
 type Tab = CatalogTab;
@@ -28,6 +31,23 @@ function button(label: string, onClick: () => void, cls = ""): HTMLButtonElement
   b.addEventListener("click", onClick);
   return b;
 }
+
+/** Descriptions of the recommended MCP servers (unknown id → no description). */
+const PRESET_DESC: Record<string, CatalogKey> = {
+  playwright: "mcpPresetPlaywright",
+  "chrome-devtools": "mcpPresetChromeDevtools",
+  context7: "mcpPresetContext7",
+  deepwiki: "mcpPresetDeepwiki",
+  grep: "mcpPresetGrep",
+  "sequential-thinking": "mcpPresetSequentialThinking",
+  sentry: "mcpPresetSentry",
+  linear: "mcpPresetLinear",
+  "microsoft-learn": "mcpPresetMicrosoftLearn",
+  atlassian: "mcpPresetAtlassian",
+  notion: "mcpPresetNotion",
+  stripe: "mcpPresetStripe",
+  vercel: "mcpPresetVercel"
+};
 
 function field(label: string, control: HTMLElement): HTMLElement {
   const wrap = el("label", "cm-field");
@@ -48,6 +68,8 @@ export class CatalogModal {
   private formOpen = false;
   /** MCP server whose removal is awaiting confirmation. */
   private confirmRemove: string | null = null;
+  /** Target of "Install"/"Add" in the recommended lists (null = default). */
+  private recommendScope: "project" | "global" | null = null;
   private returnFocus: HTMLElement | null = null;
 
   constructor(
@@ -222,7 +244,71 @@ export class CatalogModal {
     const list = el("div", "cm-list");
     this.renderSkillList(list, data?.skills ?? []);
     root.appendChild(list);
+    if (data) {
+      const installed = new Set((data.skills ?? []).map((s) => s.name));
+      const q = this.query.trim().toLowerCase();
+      const recommended = (data.skillLibrary ?? []).filter(
+        (s) =>
+          !installed.has(s.id) &&
+          (q.length === 0 || s.id.includes(q) || s.description.toLowerCase().includes(q))
+      );
+      if (recommended.length > 0) {
+        root.appendChild(
+          this.recommendedSection(
+            t(L, "skillsRecommended"),
+            data.hasWorkspace,
+            recommended.map((s) => this.librarySkillRow(s, data.hasWorkspace))
+          )
+        );
+      }
+    }
     return root;
+  }
+
+  /** Scope for the recommended lists: chosen one, otherwise project if possible. */
+  private targetScope(hasWorkspace: boolean): "project" | "global" {
+    if (this.recommendScope === "project" && hasWorkspace) return "project";
+    if (this.recommendScope === "global") return "global";
+    return hasWorkspace ? "project" : "global";
+  }
+
+  /** "Recommended" heading with the install target, followed by the rows. */
+  private recommendedSection(
+    label: string,
+    hasWorkspace: boolean,
+    rows: HTMLElement[]
+  ): HTMLElement {
+    const L = this.locale;
+    const section = el("div", "cm-list cm-recommended");
+    const head = el("div", "cm-group cm-group-row");
+    const scope = this.scopeSelect(hasWorkspace, "recommend-scope");
+    scope.value = this.targetScope(hasWorkspace);
+    scope.setAttribute("aria-label", t(L, "installTo"));
+    scope.addEventListener("change", () => {
+      this.recommendScope = scope.value === "global" ? "global" : "project";
+    });
+    const target = el("label", "cm-group-scope");
+    target.append(el("span", undefined, t(L, "installTo")), scope);
+    head.append(el("span", undefined, label), target);
+    section.append(head, ...rows);
+    return section;
+  }
+
+  private librarySkillRow(skill: LibrarySkillView, hasWorkspace: boolean): HTMLElement {
+    const L = this.locale;
+    const row = el("div", "cm-row");
+    const main = el("div", "cm-main");
+    const title = el("div", "cm-title");
+    title.append(icon("sparkle", 12), el("span", "cm-name", skill.id));
+    main.append(title, el("div", "cm-desc", skill.description));
+    const actions = el("div", "cm-actions");
+    actions.appendChild(
+      button(t(L, "skillInstall"), () =>
+        this.send({ kind: "installSkill", id: skill.id, scope: this.targetScope(hasWorkspace) })
+      )
+    );
+    row.append(main, actions);
+    return row;
   }
 
   private renderSkillList(list: HTMLElement, skills: SkillItem[]): void {
@@ -367,7 +453,45 @@ export class CatalogModal {
       for (const a of items) list.appendChild(this.agentRow(a, data?.currentAgent));
     }
     root.appendChild(list);
+    if (data) {
+      const installed = new Set(agents.map((a) => a.id));
+      const recommended = (data.agentLibrary ?? []).filter((a) => !installed.has(a.id));
+      if (recommended.length > 0) {
+        root.appendChild(
+          this.recommendedSection(
+            t(L, "agentsRecommended"),
+            data.hasWorkspace,
+            recommended.map((a) => this.libraryAgentRow(a, data.hasWorkspace))
+          )
+        );
+      }
+    }
     return root;
+  }
+
+  private libraryAgentRow(agent: LibraryAgentView, hasWorkspace: boolean): HTMLElement {
+    const L = this.locale;
+    const row = el("div", "cm-row");
+    const main = el("div", "cm-main");
+    const title = el("div", "cm-title");
+    title.append(
+      el("span", "cm-name", agent.id),
+      el(
+        "span",
+        "cm-badge",
+        t(L, agent.mode === "subagent" ? "agentBadgeSubagent" : "agentBadgePrimary")
+      )
+    );
+    if (agent.readOnly) title.appendChild(el("span", "cm-badge", t(L, "agentReadOnly")));
+    main.append(title, el("div", "cm-desc", agent.description));
+    const actions = el("div", "cm-actions");
+    actions.appendChild(
+      button(t(L, "agentInstall"), () =>
+        this.send({ kind: "installAgent", id: agent.id, scope: this.targetScope(hasWorkspace) })
+      )
+    );
+    row.append(main, actions);
+    return row;
   }
 
   private agentRow(a: AgentView, current: string | undefined): HTMLElement {
@@ -512,7 +636,48 @@ export class CatalogModal {
     if (data && servers.length === 0) list.appendChild(el("div", "cm-empty", t(L, "mcpNoneYet")));
     for (const s of servers) list.appendChild(this.mcpRow(s, Boolean(data?.busy)));
     root.appendChild(list);
+    if (data) {
+      const names = new Set(servers.map((s) => s.name));
+      const recommended = (data.presets ?? []).filter((p) => !names.has(p.id));
+      if (recommended.length > 0) {
+        root.appendChild(
+          this.recommendedSection(
+            t(L, "mcpRecommended"),
+            data.hasWorkspace,
+            recommended.map((p) => this.presetRow(p, data))
+          )
+        );
+      }
+    }
     return root;
+  }
+
+  private presetRow(p: McpPresetView, data: CatalogData): HTMLElement {
+    const L = this.locale;
+    const row = el("div", "cm-row");
+    const main = el("div", "cm-main");
+    const title = el("div", "cm-title");
+    title.append(icon("plug", 12), el("span", "cm-name", p.title));
+    title.appendChild(
+      el("span", "cm-badge", t(L, p.kind === "local" ? "mcpBadgeLocal" : "mcpBadgeRemote"))
+    );
+    if (p.signIn) title.appendChild(el("span", "cm-badge", t(L, "mcpBadgeSignIn")));
+    main.appendChild(title);
+    const desc = PRESET_DESC[p.id];
+    if (desc) main.appendChild(el("div", "cm-desc", t(L, desc)));
+    const actions = el("div", "cm-actions");
+    const add = button(t(L, "mcpAddPreset"), () =>
+      this.send({
+        kind: "addMcp",
+        name: p.id,
+        preset: p.id,
+        scope: this.targetScope(data.hasWorkspace)
+      })
+    );
+    add.disabled = Boolean(data.busy);
+    actions.appendChild(add);
+    row.append(main, actions);
+    return row;
   }
 
   private statusLabel(status: McpServerView["status"]): string {
@@ -580,6 +745,14 @@ export class CatalogModal {
       } else if (!s.disabled) {
         actions.appendChild(button(t(L, "mcpConnect"), () => op("connect")));
       }
+      if (s.browser && !s.disabled) {
+        const show = s.browser === "headless";
+        const b = button(t(L, show ? "mcpShowBrowser" : "mcpHideBrowser"), () =>
+          op(show ? "showBrowser" : "hideBrowser")
+        );
+        b.title = t(L, show ? "mcpShowBrowserTitle" : "mcpHideBrowserTitle");
+        actions.appendChild(b);
+      }
       if (s.scope) {
         actions.appendChild(
           s.disabled
@@ -605,15 +778,10 @@ export class CatalogModal {
     const form = el("div", "cm-form");
     const kind = el("select", "cm-input");
     kind.setAttribute("data-cm", "mcp-kind");
-    const presets = data.presets ?? [];
-    const presetLabel = (id: string): string =>
-      id === "playwright"
-        ? `Playwright – ${t(L, "mcpPresetPlaywright")}`
-        : id === "context7"
-          ? `Context7 – ${t(L, "mcpPresetContext7")}`
-          : id;
+    const presets = (data.presets ?? []).map((p) => p.id);
+    const presetLabel = (p: McpPresetView): string => p.title;
     for (const [value, label] of [
-      ...presets.map((p) => [p, presetLabel(p)] as const),
+      ...(data.presets ?? []).map((p) => [p.id, presetLabel(p)] as const),
       ["local", t(L, "mcpCustomLocal")] as const,
       ["remote", t(L, "mcpCustomRemote")] as const
     ]) {

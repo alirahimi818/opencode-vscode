@@ -55,6 +55,31 @@ export interface McpServerView {
   scope?: "project" | "global";
   /** Persistently disabled (per the config file). */
   disabled?: boolean;
+  /** Browser server (Playwright, Chrome DevTools): window hidden or shown. */
+  browser?: "headless" | "visible";
+}
+
+/** A recommended MCP server (MCP tab, "Recommended"). */
+export interface McpPresetView {
+  id: string;
+  title: string;
+  kind: "local" | "remote";
+  /** Needs a sign-in after adding. */
+  signIn?: boolean;
+}
+
+/** A skill that ships with the extension (skills tab, "Recommended"). */
+export interface LibrarySkillView {
+  id: string;
+  description: string;
+}
+
+/** An agent that ships with the extension (agents tab, "Recommended"). */
+export interface LibraryAgentView {
+  id: string;
+  description: string;
+  mode: "primary" | "subagent";
+  readOnly?: boolean;
 }
 
 /** An agent of the server (agents tab). */
@@ -77,8 +102,12 @@ export interface CatalogData {
   currentAgent?: string;
   skills?: SkillItem[];
   mcp?: McpServerView[];
-  /** IDs of the MCP presets (e.g. "playwright"). */
-  presets?: string[];
+  /** Recommended MCP servers (presets). */
+  presets?: McpPresetView[];
+  /** Skills that ship with the extension and can be installed. */
+  skillLibrary?: LibrarySkillView[];
+  /** Agents that ship with the extension and can be installed. */
+  agentLibrary?: LibraryAgentView[];
   /** A workspace is open (project scope selectable). */
   hasWorkspace: boolean;
   /** Running action (text) – the modal shows a progress hint. */
@@ -111,8 +140,21 @@ export type CatalogAction =
   | {
       kind: "mcp";
       name: string;
-      op: "connect" | "disconnect" | "enable" | "disable" | "remove" | "auth" | "openConfig";
+      op:
+        | "connect"
+        | "disconnect"
+        | "enable"
+        | "disable"
+        | "remove"
+        | "auth"
+        | "openConfig"
+        | "showBrowser"
+        | "hideBrowser";
     }
+  /** Install a skill from the extension's library. */
+  | { kind: "installSkill"; id: string; scope: "project" | "global" }
+  /** Install an agent from the extension's library. */
+  | { kind: "installAgent"; id: string; scope: "project" | "global" }
   | {
       kind: "addMcp";
       name: string;
@@ -851,7 +893,9 @@ const MCP_OPS: ReadonlySet<string> = new Set([
   "disable",
   "remove",
   "auth",
-  "openConfig"
+  "openConfig",
+  "showBrowser",
+  "hideBrowser"
 ]);
 
 const MCP_STATUS: ReadonlySet<string> = new Set([
@@ -893,6 +937,9 @@ function isCatalogAction(x: unknown): x is CatalogAction {
     case "useAgent":
     case "openAgentFile":
       return isNonEmptyString(x.id);
+    case "installSkill":
+    case "installAgent":
+      return isNonEmptyString(x.id) && isScope(x.scope);
     case "createAgent":
       return (
         isNonEmptyString(x.name) &&
@@ -933,7 +980,32 @@ function isMcpServerView(x: unknown): x is McpServerView {
     MCP_STATUS.has(x.status) &&
     isOptString(x.error) &&
     (x.scope === undefined || isScope(x.scope)) &&
-    (x.disabled === undefined || typeof x.disabled === "boolean")
+    (x.disabled === undefined || typeof x.disabled === "boolean") &&
+    (x.browser === undefined || x.browser === "headless" || x.browser === "visible")
+  );
+}
+
+function isMcpPresetView(x: unknown): x is McpPresetView {
+  return (
+    isRecord(x) &&
+    isNonEmptyString(x.id) &&
+    isNonEmptyString(x.title) &&
+    (x.kind === "local" || x.kind === "remote") &&
+    (x.signIn === undefined || typeof x.signIn === "boolean")
+  );
+}
+
+function isLibrarySkillView(x: unknown): x is LibrarySkillView {
+  return isRecord(x) && isNonEmptyString(x.id) && typeof x.description === "string";
+}
+
+function isLibraryAgentView(x: unknown): x is LibraryAgentView {
+  return (
+    isRecord(x) &&
+    isNonEmptyString(x.id) &&
+    typeof x.description === "string" &&
+    (x.mode === "primary" || x.mode === "subagent") &&
+    (x.readOnly === undefined || typeof x.readOnly === "boolean")
   );
 }
 
@@ -950,9 +1022,18 @@ function isCatalogData(x: unknown): x is CatalogData {
   if (x.mcp !== undefined && !(Array.isArray(x.mcp) && x.mcp.every(isMcpServerView))) {
     return false;
   }
+  if (x.presets !== undefined && !(Array.isArray(x.presets) && x.presets.every(isMcpPresetView))) {
+    return false;
+  }
   if (
-    x.presets !== undefined &&
-    !(Array.isArray(x.presets) && x.presets.every((p) => typeof p === "string"))
+    x.skillLibrary !== undefined &&
+    !(Array.isArray(x.skillLibrary) && x.skillLibrary.every(isLibrarySkillView))
+  ) {
+    return false;
+  }
+  if (
+    x.agentLibrary !== undefined &&
+    !(Array.isArray(x.agentLibrary) && x.agentLibrary.every(isLibraryAgentView))
   ) {
     return false;
   }

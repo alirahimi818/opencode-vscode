@@ -2625,6 +2625,33 @@ textarea.cm-input {
   color: var(--vscode-descriptionForeground);
 }
 
+/* "Recommended": heading with the install target on the right. */
+.cm-recommended {
+  margin-top: 14px;
+}
+
+.cm-group-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cm-group-scope {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.cm-group-scope .cm-input {
+  width: auto;
+  padding-block: 2px;
+  font-size: 11px;
+}
+
 .cm-row {
   display: flex;
   align-items: center;

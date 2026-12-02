@@ -143,6 +143,13 @@ describe("protocol: management modal", () => {
     expect(ok({ kind: "addMcp", name: "pw", scope: "project", preset: "playwright" })).toBe(true);
     expect(ok({ kind: "addMcp", name: "pw", scope: "project" })).toBe(false);
     expect(ok({ kind: "addMcp", name: "pw", scope: "x", url: "https://a" })).toBe(false);
+    expect(ok({ kind: "mcp", name: "pw", op: "showBrowser" })).toBe(true);
+    expect(ok({ kind: "mcp", name: "pw", op: "hideBrowser" })).toBe(true);
+    expect(ok({ kind: "installSkill", id: "code-review", scope: "project" })).toBe(true);
+    expect(ok({ kind: "installSkill", id: "code-review", scope: "x" })).toBe(false);
+    expect(ok({ kind: "installSkill", id: "", scope: "global" })).toBe(false);
+    expect(ok({ kind: "installAgent", id: "reviewer", scope: "global" })).toBe(true);
+    expect(ok({ kind: "installAgent", id: "reviewer" })).toBe(false);
     expect(ok({ kind: "unknown" })).toBe(false);
   });
 
@@ -158,6 +165,40 @@ describe("protocol: management modal", () => {
       false
     );
     expect(ok({ what: "skills" })).toBe(false);
+    expect(
+      ok({
+        what: "mcp",
+        hasWorkspace: true,
+        presets: [{ id: "sentry", title: "Sentry", kind: "remote", signIn: true }],
+        mcp: [{ name: "pw", status: "connected", browser: "headless" }]
+      })
+    ).toBe(true);
+    expect(ok({ what: "mcp", hasWorkspace: true, presets: ["playwright"] })).toBe(false);
+    expect(
+      ok({
+        what: "mcp",
+        hasWorkspace: true,
+        mcp: [{ name: "pw", status: "connected", browser: "x" }]
+      })
+    ).toBe(false);
+    expect(
+      ok({ what: "skills", hasWorkspace: true, skillLibrary: [{ id: "debug", description: "d" }] })
+    ).toBe(true);
+    expect(ok({ what: "skills", hasWorkspace: true, skillLibrary: [{ id: "" }] })).toBe(false);
+    expect(
+      ok({
+        what: "agents",
+        hasWorkspace: true,
+        agentLibrary: [{ id: "reviewer", description: "d", mode: "subagent", readOnly: true }]
+      })
+    ).toBe(true);
+    expect(
+      ok({
+        what: "agents",
+        hasWorkspace: true,
+        agentLibrary: [{ id: "x", description: "d", mode: "all" }]
+      })
+    ).toBe(false);
     expect(isExtensionMessage({ type: "showCatalog", what: "mcp" })).toBe(true);
   });
 });

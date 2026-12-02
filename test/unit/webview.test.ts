@@ -696,19 +696,63 @@ it("manage modal: MCP tab with status, actions and add", async () => {
   send({
     what: "mcp",
     hasWorkspace: true,
-    presets: ["playwright", "context7"],
+    presets: [
+      { id: "playwright", title: "Playwright", kind: "local" },
+      { id: "context7", title: "Context7", kind: "remote" },
+      { id: "sentry", title: "Sentry", kind: "remote", signIn: true }
+    ],
     mcp: [
-      { name: "playwright", status: "connected", scope: "project", disabled: false },
+      {
+        name: "playwright",
+        status: "connected",
+        scope: "project",
+        disabled: false,
+        browser: "headless"
+      },
       { name: "broken", status: "failed", error: "exit 1" }
     ]
   });
   await new Promise((r) => setTimeout(r, 0));
-  const rows = Array.from(overlay.querySelectorAll(".cm-row"));
+  // Recommended: only presets that are not installed yet, with badges.
+  const recommended = overlay.querySelector(".cm-recommended")!;
+  expect(Array.from(recommended.querySelectorAll(".cm-name")).map((n) => n.textContent)).toEqual([
+    "Context7",
+    "Sentry"
+  ]);
+  expect(recommended.textContent).toContain("Sign-in");
+  expect(recommended.textContent).toContain("Up-to-date documentation");
+  posts.length = 0;
+  click(byText(recommended.querySelectorAll(".cm-row")[1]!, "Add"));
+  expect(posts).toContainEqual({
+    type: "catalogAction",
+    action: { kind: "addMcp", name: "sentry", preset: "sentry", scope: "project" }
+  });
+  // Install target "Global" applies to the next add.
+  const target = recommended.querySelector<HTMLSelectElement>('[data-cm="recommend-scope"]')!;
+  target.value = "global";
+  target.dispatchEvent(new Event("change"));
+  posts.length = 0;
+  click(byText(recommended.querySelectorAll(".cm-row")[0]!, "Add"));
+  expect(posts).toContainEqual({
+    type: "catalogAction",
+    action: { kind: "addMcp", name: "context7", preset: "context7", scope: "global" }
+  });
+
+  const rows = Array.from(overlay.querySelectorAll(".cm-list:not(.cm-recommended) > .cm-row"));
   expect(rows.map((r) => r.querySelector(".cm-name")?.textContent)).toEqual([
     "playwright",
     "broken"
   ]);
   expect(rows[1]!.querySelector(".cm-err-text")?.textContent).toBe("exit 1");
+
+  // Headless browser server → "Show browser".
+  posts.length = 0;
+  click(byText(rows[0]!, "Show browser"));
+  expect(posts).toContainEqual({
+    type: "catalogAction",
+    action: { kind: "mcp", name: "playwright", op: "showBrowser" }
+  });
+  expect(byText(rows[1]!, "Show browser")).toBeUndefined();
 
   // Disconnect → catalogAction; remove only after confirmation.
   posts.length = 0;
@@ -802,14 +846,33 @@ it("manage modal: skills tab – search, use, create", async () => {
               scope: "builtin",
               path: "skill://opencode/SKILL.md"
             }
+          ],
+          skillLibrary: [
+            { id: "pdf", description: "already installed → not recommended" },
+            { id: "code-review", description: "Review code changes for bugs" }
           ]
         }
       }
     })
   );
   const names = (): string[] =>
-    Array.from(overlay.querySelectorAll(".cm-row .cm-name")).map((n) => n.textContent ?? "");
+    Array.from(overlay.querySelectorAll(".cm-list:not(.cm-recommended) .cm-row .cm-name")).map(
+      (n) => n.textContent ?? ""
+    );
   expect(names()).toEqual(["pdf", "OpenCode"]);
+  // Recommended: library skills that are not installed; no workspace → global.
+  const recommended = overlay.querySelector(".cm-recommended")!;
+  expect(Array.from(recommended.querySelectorAll(".cm-name")).map((n) => n.textContent)).toEqual([
+    "code-review"
+  ]);
+  posts.length = 0;
+  click(
+    Array.from(recommended.querySelectorAll("button")).find((b) => b.textContent === "Install")
+  );
+  expect(posts).toContainEqual({
+    type: "catalogAction",
+    action: { kind: "installSkill", id: "code-review", scope: "global" }
+  });
   // Built-in skills have no "open file" button.
   expect(overlay.querySelectorAll('.cm-row button[aria-label="Open SKILL.md"]').length).toBe(1);
 
@@ -974,13 +1037,32 @@ it("manage modal: agents tab – use, mention, create", async () => {
             { id: "build", name: "Build", mode: "primary", description: "Default" },
             { id: "reviewer", name: "reviewer", mode: "primary", scope: "project" },
             { id: "explore", name: "Explore", mode: "subagent", description: "Codebase" }
+          ],
+          agentLibrary: [
+            { id: "reviewer", description: "installed → hidden", mode: "subagent", readOnly: true },
+            { id: "debugger", description: "Finds root causes", mode: "subagent" },
+            { id: "security-auditor", description: "Audits", mode: "subagent", readOnly: true }
           ]
         }
       }
     })
   );
   await new Promise((r) => setTimeout(r, 0));
-  const rows = Array.from(overlay.querySelectorAll(".cm-row"));
+  // Recommended: library agents that are not installed, read-only badge.
+  const recommended = overlay.querySelector(".cm-recommended")!;
+  expect(Array.from(recommended.querySelectorAll(".cm-name")).map((n) => n.textContent)).toEqual([
+    "debugger",
+    "security-auditor"
+  ]);
+  expect(recommended.querySelectorAll(".cm-row")[1]!.textContent).toContain("Read-only");
+  posts.length = 0;
+  click(byText(recommended.querySelectorAll(".cm-row")[0]!, "Install"));
+  // The install target chosen in the MCP tab ("Global") is remembered.
+  expect(posts).toContainEqual({
+    type: "catalogAction",
+    action: { kind: "installAgent", id: "debugger", scope: "global" }
+  });
+  const rows = Array.from(overlay.querySelectorAll(".cm-list:not(.cm-recommended) > .cm-row"));
   expect(rows.map((r) => r.querySelector(".cm-name")?.textContent)).toEqual([
     "build",
     "reviewer",

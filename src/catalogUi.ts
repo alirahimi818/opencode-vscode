@@ -18,6 +18,7 @@ import {
   isValidMcpName,
   listConfigured,
   removeServer,
+  setBrowserVisible,
   setServerDisabled,
   setTodoFlag,
   todoFlag,
@@ -29,6 +30,8 @@ import {
   skillFilePath,
   skillTemplate
 } from "./chat/skillTemplate";
+import { SKILL_LIBRARY, librarySkillFile } from "./chat/skillLibrary";
+import { AGENT_LIBRARY, libraryAgentFile } from "./chat/agentLibrary";
 import { t, type Locale } from "./i18n";
 import type { AgentView, CatalogAction, CatalogData, CatalogTab, McpServerView } from "./protocol";
 import {
@@ -69,6 +72,7 @@ interface ConfigHit {
   scope: Scope;
   file: string;
   disabled: boolean;
+  browser?: "headless" | "visible";
 }
 
 /** Where each server is registered (project before global). */
@@ -83,7 +87,10 @@ async function configuredServers(deps: CatalogDeps): Promise<Map<string, ConfigH
         continue;
       }
       for (const c of listConfigured(text)) {
-        if (!out.has(c.name)) out.set(c.name, { scope, file, disabled: c.disabled });
+        if (out.has(c.name)) continue;
+        const hit: ConfigHit = { scope, file, disabled: c.disabled };
+        if (c.browser) hit.browser = c.browser;
+        out.set(c.name, hit);
       }
     }
   }
@@ -102,6 +109,7 @@ async function mcpViews(deps: CatalogDeps): Promise<McpServerView[]> {
     if (hit) {
       view.scope = hit.scope;
       view.disabled = hit.disabled;
+      if (hit.browser) view.browser = hit.browser;
     }
     return view;
   });
@@ -136,6 +144,7 @@ export async function sendCatalog(
   const data: CatalogData = { what, hasWorkspace: workspaceDir(deps) !== undefined, ...extra };
   if (what === "skills") {
     data.skills = await deps.controller.refreshSkills();
+    data.skillLibrary = SKILL_LIBRARY.map((s) => ({ id: s.id, description: s.description }));
   } else if (what === "agents") {
     try {
       data.agents = await agentViews(deps);
@@ -145,8 +154,19 @@ export async function sendCatalog(
     }
     const current = deps.controller.currentAgentOf(target);
     if (current) data.currentAgent = current;
+    data.agentLibrary = AGENT_LIBRARY.map((a) => ({
+      id: a.id,
+      description: a.description,
+      mode: a.mode,
+      ...(a.readOnly ? { readOnly: true } : {})
+    }));
   } else {
-    data.presets = MCP_PRESETS.map((p) => p.id);
+    data.presets = MCP_PRESETS.map((p) => ({
+      id: p.id,
+      title: p.title,
+      kind: p.entry.type,
+      ...(p.signIn ? { signIn: true } : {})
+    }));
     try {
       data.mcp = await mcpViews(deps);
     } catch (err) {
@@ -186,6 +206,12 @@ export async function runCatalogAction(
       case "createSkill":
         await createSkill(deps, action, target);
         return;
+      case "installSkill":
+        await installSkill(deps, action, target);
+        return;
+      case "installAgent":
+        await installAgent(deps, action, target);
+        return;
       case "mcp":
         await mcpOp(deps, action.name, action.op, target);
         return;
@@ -195,7 +221,9 @@ export async function runCatalogAction(
     }
   } catch (err) {
     const what: CatalogTab =
-      action.kind === "openSkillFile" || action.kind === "createSkill"
+      action.kind === "openSkillFile" ||
+      action.kind === "createSkill" ||
+      action.kind === "installSkill"
         ? "skills"
         : action.kind === "mcp" || action.kind === "addMcp"
           ? "mcp"
@@ -236,6 +264,58 @@ async function createSkill(
   await vscode.window.showTextDocument(vscode.Uri.file(file));
   await sendCatalog(deps, "skills", target, {
     notice: { kind: "info", text: t(locale, "skillCreated", { path: file }) }
+  });
+}
+
+/** Writes a library skill's SKILL.md (never overwrites an existing skill). */
+async function installSkill(
+  deps: CatalogDeps,
+  action: Extract<CatalogAction, { kind: "installSkill" }>,
+  target?: WebviewLike
+): Promise<void> {
+  const { locale } = deps;
+  const fail = (text: string): Promise<void> =>
+    sendCatalog(deps, "skills", target, { notice: { kind: "error", text } });
+  const skill = SKILL_LIBRARY.find((s) => s.id === action.id);
+  if (!skill) return fail(t(locale, "skillNameInvalid"));
+  const file = skillFilePath(action.scope, skill.id, workspaceDir(deps));
+  if (!file) return fail(t(locale, "noWorkspaceForProject"));
+  if (await exists(file)) return fail(t(locale, "skillExists", { path: file }));
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await fs.writeFile(file, librarySkillFile(skill), { flag: "wx" });
+  // The server picks up new skill folders after a short moment.
+  await sendCatalog(deps, "skills", target, {
+    busy: t(locale, "skillInstalling", { name: skill.id })
+  });
+  await new Promise((r) => setTimeout(r, 1500));
+  await sendCatalog(deps, "skills", target, {
+    notice: { kind: "info", text: t(locale, "skillInstalled", { name: skill.id, path: file }) }
+  });
+}
+
+/** Writes a library agent's file (never overwrites an existing agent). */
+async function installAgent(
+  deps: CatalogDeps,
+  action: Extract<CatalogAction, { kind: "installAgent" }>,
+  target?: WebviewLike
+): Promise<void> {
+  const { locale } = deps;
+  const fail = (text: string): Promise<void> =>
+    sendCatalog(deps, "agents", target, { notice: { kind: "error", text } });
+  const agent = AGENT_LIBRARY.find((a) => a.id === action.id);
+  if (!agent) return fail(t(locale, "skillNameInvalid"));
+  const file = agentFilePath(action.scope, agent.id, workspaceDir(deps));
+  if (!file) return fail(t(locale, "noWorkspaceForProject"));
+  if (await exists(file)) return fail(t(locale, "agentExists", { path: file }));
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await fs.writeFile(file, libraryAgentFile(agent), { flag: "wx" });
+  await sendCatalog(deps, "agents", target, {
+    busy: t(locale, "agentInstalling", { name: agent.id })
+  });
+  // The server registers new agents after a short time (lazy).
+  await new Promise((r) => setTimeout(r, 1500));
+  await sendCatalog(deps, "agents", target, {
+    notice: { kind: "info", text: t(locale, "agentInstalled", { name: agent.id, path: file }) }
   });
 }
 
@@ -360,6 +440,19 @@ async function mcpOp(
     case "openConfig":
       if (hit) await vscode.window.showTextDocument(vscode.Uri.file(hit.file));
       return;
+    case "showBrowser":
+    case "hideBrowser": {
+      if (!hit) return;
+      await updateConfig(hit.file, (text) => setBrowserVisible(text, name, op === "showBrowser"));
+      // The running server process keeps its arguments: let the server reload
+      // the file (~2 s), then restart the MCP server with the new command.
+      await sendCatalog(deps, "mcp", target, { busy: t(locale, "mcpWaiting", { name }) });
+      await new Promise((r) => setTimeout(r, 2500));
+      await controller.setMcpConnected(name, false);
+      await controller.setMcpConnected(name, true);
+      await waitForStatus(deps, name, target);
+      return;
+    }
     case "enable":
     case "disable":
     case "remove": {

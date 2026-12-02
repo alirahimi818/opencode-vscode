@@ -3,3 +3,5 @@ node_modules
 *.vsix
 *.map
 .playwright-mcp
+# Playwright snippet: a bare `async (page) => {}` expression, a trailing ";" breaks it
+scripts/screenshots/capture.js

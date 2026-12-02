@@ -82,13 +82,21 @@ npm-Paket `opencode-ai` installieren noch 1.x.
   Checkliste; im Einstellungen-Menü (⚙ → _Aufgabenliste des Agenten_) ein-
   und ausschaltbar.
 - **Skills** – alle Skills, die OpenCode kennt (auch `~/.claude/skills`),
-  im `/`-Menü; eigene aus einer Vorlage anlegen oder vom Agenten schreiben
-  lassen.
+  im `/`-Menü. Fertige Skills mit einem Klick installieren (Code-Review,
+  Tests, Debugging, Kommentar-Disziplin, Commit-Messages, PR-Beschreibungen,
+  Refactoring, Codebase-Tour, Security- und Barrierefreiheits-Review,
+  Performance, Doku, Dependency-Updates), eigene aus einer Vorlage anlegen oder vom
+  Agenten schreiben lassen.
 - **Agenten** – primären Agenten wechseln, Subagenten per `@` ansprechen,
-  eigene Agenten anlegen.
-- **MCP-Server** – Playwright, Context7 oder beliebige Server hinzufügen,
-  Live-Status sehen, verbinden, deaktivieren oder entfernen. Gespeichert in
-  `opencode.json`.
+  eigene Agenten anlegen oder fertige installieren (Reviewer, Security-Auditor
+  und Architekt – alle nur lesend –, Test-Writer, Debugger, Refactorer,
+  Doku-Writer).
+- **MCP-Server** – empfohlene Server mit einem Klick hinzufügen (Playwright,
+  Chrome DevTools, Context7, DeepWiki, GitHub-Code-Suche, Microsoft Learn,
+  Sequential Thinking; mit Anmeldung: Sentry, Linear, Atlassian, Notion,
+  Stripe, Vercel) oder beliebige andere, Live-Status sehen,
+  verbinden, deaktivieren oder entfernen. Browser-Server laufen ohne Fenster;
+  **Browser anzeigen** schaltet um. Gespeichert in `opencode.json`.
 - **Komfort** – der Prompt, an dem gerade gearbeitet wird, bleibt beim Scrollen
   oben angeheftet (Klick springt zurück), im Chat suchen (`Strg+F`), nicht gesendete Entwürfe pro Chat,
   `↑`/`↓`-Prompt-Verlauf, schnell auch bei sehr langen Chats, Oberfläche auf
@@ -98,14 +106,16 @@ npm-Paket `opencode-ai` installieren noch 1.x.
 | Subagenten                                                  | Zurückspulen                                              |
 | ----------------------------------------------------------- | --------------------------------------------------------- |
 | ![Subagenten-Karten](media/screenshots/subagents.png)       | ![Leiste beim Zurückspulen](media/screenshots/rewind.png) |
-| **Skills im `/`-Menü**                                      | **Agenten & MCP** (Einstellungen ⚙)                       |
-| ![Skills im Slash-Menü](media/screenshots/slash-skills.png) | ![Agenten-Tab](media/screenshots/agents.png)              |
+| **Skills im `/`-Menü**                                      | **Empfohlene Skills** (Einstellungen ⚙)                   |
+| ![Skills im Slash-Menü](media/screenshots/slash-skills.png) | ![Skills-Tab](media/screenshots/skills.png)               |
+| **Empfohlene MCP-Server**                                   | **Agenten**                                               |
+| ![MCP-Server](media/screenshots/mcp.png)                    | ![Agenten-Tab](media/screenshots/agents.png)              |
 | **Änderungen in diesem Chat**                               | **Diff jeder Änderung**                                   |
 | ![Änderungs-Panel](media/screenshots/changes.png)           | ![Diff einer Änderung](media/screenshots/tool-diff.png)   |
 | **Im Chat suchen** (`Strg+F`)                               | **Ersteinrichtung**                                       |
 | ![Suchleiste](media/screenshots/search.png)                 | ![Einrichtungs-Banner](media/screenshots/setup.png)       |
-| **Hintergrund-Aufgaben**                                    | **MCP-Server**                                            |
-| ![Hintergrund-Aufgaben](media/screenshots/background.png)   | ![MCP-Server](media/screenshots/mcp.png)                  |
+| **Hintergrund-Aufgaben**                                    |                                                           |
+| ![Hintergrund-Aufgaben](media/screenshots/background.png)   |                                                           |
 
 ## Einstellungen
 

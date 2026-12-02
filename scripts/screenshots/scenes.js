@@ -431,13 +431,6 @@
               mode: "primary"
             },
             {
-              id: "reviewer",
-              name: "reviewer",
-              description: "Reviews diffs for bugs and style",
-              mode: "primary",
-              scope: "project"
-            },
-            {
               id: "general",
               name: "general",
               description: "General-purpose subagent for multi-step tasks",
@@ -456,6 +449,48 @@
               mode: "subagent",
               scope: "global"
             }
+          ],
+          agentLibrary: [
+            {
+              id: "reviewer",
+              mode: "subagent",
+              readOnly: true,
+              description:
+                "Reviews code changes for bugs, security issues and maintainability without editing files."
+            },
+            {
+              id: "security-auditor",
+              mode: "subagent",
+              readOnly: true,
+              description: "Audits code for security vulnerabilities without editing files."
+            },
+            {
+              id: "architect",
+              mode: "subagent",
+              readOnly: true,
+              description: "Designs solutions and compares approaches before implementation."
+            },
+            {
+              id: "test-writer",
+              mode: "subagent",
+              description: "Writes and runs automated tests that follow the project's conventions."
+            },
+            {
+              id: "debugger",
+              mode: "subagent",
+              description:
+                "Finds the root cause of bugs, then makes a minimal fix with a regression test."
+            },
+            {
+              id: "refactorer",
+              mode: "subagent",
+              description: "Restructures code without changing behavior, in small tested steps."
+            },
+            {
+              id: "docs-writer",
+              mode: "subagent",
+              description: "Writes and updates documentation to match the code."
+            }
           ]
         }
       });
@@ -471,12 +506,88 @@
         data: {
           what: "mcp",
           hasWorkspace: true,
-          presets: ["playwright", "context7"],
+          presets: [
+            { id: "playwright", title: "Playwright", kind: "local" },
+            { id: "chrome-devtools", title: "Chrome DevTools", kind: "local" },
+            { id: "context7", title: "Context7", kind: "remote" },
+            { id: "deepwiki", title: "DeepWiki", kind: "remote" },
+            { id: "grep", title: "Grep (GitHub code search)", kind: "remote" },
+            { id: "sequential-thinking", title: "Sequential Thinking", kind: "local" },
+            { id: "sentry", title: "Sentry", kind: "remote", signIn: true },
+            { id: "linear", title: "Linear", kind: "remote", signIn: true },
+            { id: "microsoft-learn", title: "Microsoft Learn", kind: "remote" },
+            {
+              id: "atlassian",
+              title: "Atlassian (Jira, Confluence)",
+              kind: "remote",
+              signIn: true
+            },
+            { id: "notion", title: "Notion", kind: "remote", signIn: true }
+          ],
           mcp: [
-            { name: "playwright", status: "connected", scope: "project" },
+            { name: "playwright", status: "connected", scope: "project", browser: "headless" },
             { name: "context7", status: "connected", scope: "global" },
-            { name: "github", status: "needs_auth", scope: "global" },
-            { name: "postgres", status: "disabled", scope: "project", disabled: true }
+            { name: "sentry", status: "needs_auth", scope: "global" }
+          ]
+        }
+      });
+    },
+
+    /** Management modal, skills tab with the recommended skills. */
+    async skills() {
+      send({ type: "connection", status: "connected" });
+      emptyChat();
+      send({ type: "showCatalog", what: "skills" });
+      send({
+        type: "catalog",
+        data: {
+          what: "skills",
+          hasWorkspace: true,
+          skills: [
+            {
+              id: "review-pr",
+              name: "review-pr",
+              description: "Review a GitHub pull request",
+              scope: "project",
+              path: "/p/.opencode/skills/review-pr/SKILL.md"
+            },
+            {
+              id: "release-notes",
+              name: "release-notes",
+              description: "Draft release notes from merged PRs",
+              scope: "user",
+              path: "/h/.config/opencode/skills/release-notes/SKILL.md"
+            }
+          ],
+          skillLibrary: [
+            {
+              id: "code-review",
+              description:
+                "Review code changes (a diff, branch or pull request) for bugs, security issues and maintainability."
+            },
+            {
+              id: "comment-discipline",
+              description: "Write few, short, useful code comments: explain why, not what."
+            },
+            {
+              id: "write-tests",
+              description:
+                "Write or extend automated tests that follow the project's existing test conventions."
+            },
+            {
+              id: "debug",
+              description:
+                "Find the root cause of a bug, failing test or crash systematically before changing code."
+            },
+            {
+              id: "commit-message",
+              description: "Write a clear git commit message for the staged changes."
+            },
+            {
+              id: "security-review",
+              description:
+                "Check code for security vulnerabilities (injection, auth, secrets, unsafe input handling)."
+            }
           ]
         }
       });
@@ -590,8 +701,9 @@
     background: 640,
     rewind: 760,
     "slash-skills": 560,
-    agents: 600,
-    mcp: 520,
+    agents: 900,
+    mcp: 700,
+    skills: 760,
     changes: 640,
     "tool-diff": 720,
     search: 640,

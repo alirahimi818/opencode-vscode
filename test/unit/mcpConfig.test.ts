@@ -8,7 +8,9 @@ import {
   isValidMcpName,
   listConfigured,
   presetEntry,
+  MCP_PRESETS,
   removeServer,
+  setBrowserVisible,
   setServerDisabled
 } from "../../src/chat/mcpConfig";
 
@@ -56,9 +58,13 @@ describe("mcpConfig: enabling/disabling and removing", () => {
   it("v2: set disabled and remove it again", () => {
     const base = addServer("", "pw", PW);
     const off = setServerDisabled(base, "pw", true);
-    expect(listConfigured(off)).toEqual([{ name: "pw", disabled: true, format: "v2" }]);
+    expect(listConfigured(off)).toEqual([
+      { name: "pw", disabled: true, format: "v2", browser: "visible" }
+    ]);
     const on = setServerDisabled(off, "pw", false);
-    expect(listConfigured(on)).toEqual([{ name: "pw", disabled: false, format: "v2" }]);
+    expect(listConfigured(on)).toEqual([
+      { name: "pw", disabled: false, format: "v2", browser: "visible" }
+    ]);
     expect((parse(on) as { mcp: { servers: { pw: object } } }).mcp.servers.pw).not.toHaveProperty(
       "disabled"
     );
@@ -142,5 +148,53 @@ describe("mcpConfig: presets", () => {
       url: "https://mcp.context7.com/mcp"
     });
     expect(presetEntry("doesnotexist", "project")).toBeUndefined();
+  });
+});
+
+describe("mcpConfig: show/hide the browser window", () => {
+  it("Playwright: --headless is removed and added back right after the package", () => {
+    const base = addServer("", "playwright", presetEntry("playwright", "project")!);
+    expect(listConfigured(base)[0]?.browser).toBe("headless");
+    const visible = setBrowserVisible(base, "playwright", true);
+    expect(listConfigured(visible)[0]?.browser).toBe("visible");
+    const cmd = (v: string): string[] =>
+      (parse(v) as { mcp: { servers: { playwright: { command: string[] } } } }).mcp.servers
+        .playwright.command;
+    expect(cmd(visible)).toEqual([
+      "npx",
+      "-y",
+      "@playwright/mcp@latest",
+      "--ignore-roots",
+      "--output-dir",
+      "."
+    ]);
+    const hidden = setBrowserVisible(visible, "playwright", false);
+    expect(cmd(hidden)).toEqual(cmd(base));
+  });
+
+  it("Chrome DevTools (v1 form) is a browser server too; others are untouched", () => {
+    const v1 =
+      '{ "mcp": { "cdt": { "type": "local", "command": ["npx", "chrome-devtools-mcp@latest"] },' +
+      ' "ctx": { "type": "remote", "url": "https://mcp.context7.com/mcp" } } }';
+    expect(listConfigured(v1).map((c) => c.browser)).toEqual(["visible", undefined]);
+    const hidden = setBrowserVisible(v1, "cdt", false);
+    expect((parse(hidden) as { mcp: { cdt: { command: string[] } } }).mcp.cdt.command).toEqual([
+      "npx",
+      "chrome-devtools-mcp@latest",
+      "--headless"
+    ]);
+    expect(setBrowserVisible(v1, "ctx", true)).toBe(v1);
+    expect(setBrowserVisible(v1, "missing", true)).toBe(v1);
+  });
+
+  it("recommended presets: unique valid names, browser servers start headless", () => {
+    const ids = MCP_PRESETS.map((p) => p.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const p of MCP_PRESETS) {
+      expect(isValidMcpName(p.name)).toBe(true);
+      const configured = listConfigured(addServer("", p.name, presetEntry(p.id, "global")!))[0];
+      if (configured?.browser) expect(configured.browser).toBe("headless");
+    }
+    expect(ids).toEqual(expect.arrayContaining(["playwright", "chrome-devtools", "context7"]));
   });
 });

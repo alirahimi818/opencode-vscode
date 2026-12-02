@@ -4,6 +4,27 @@ All notable changes to this project are documented in this file. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.3.0] – 2026-12-02
+
+### Added
+
+- **Recommended MCP servers:** The MCP tab lists ready-to-add servers with a
+  description and one-click **Add** (project or global): Playwright, Chrome
+  DevTools, Context7, DeepWiki, Grep (GitHub code search), Microsoft Learn,
+  Sequential Thinking, and with sign-in Sentry, Linear, Atlassian, Notion,
+  Stripe and Vercel.
+- **Show browser:** Browser servers (Playwright, Chrome DevTools) start
+  without a window; **Show browser** / **Hide browser** in their row switches
+  `--headless` in `opencode.json` and restarts the server.
+- **Recommended skills:** The skills tab offers skills that ship with the
+  extension – code-review, write-tests, debug, comment-discipline,
+  commit-message, pr-description, refactor, explain-codebase,
+  security-review, accessibility-review, performance, write-docs and
+  dependency-update – installed with one click into the project or globally.
+- **Recommended agents:** The agents tab offers ready-made subagents –
+  reviewer, security-auditor and architect (read-only: `edit: deny`),
+  test-writer, debugger, refactorer and docs-writer.
+
 ## [1.2.3] – 2026-12-02
 
 ### Changed

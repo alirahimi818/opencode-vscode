@@ -77,12 +77,20 @@ package `opencode-ai` still install 1.x.
   them. The agent's to-do list shows as a checklist; turn it on or off in the
   settings menu (⚙ → _Agent task list_).
 - **Skills** – every skill OpenCode knows (including `~/.claude/skills`)
-  sits in the `/` menu; create your own from a template or let the agent
+  sits in the `/` menu. Install ready-made ones with one click (code review, tests, debugging,
+  comment discipline, commit messages, PR descriptions, refactoring, codebase
+  tour, security and accessibility review, performance, docs, dependency
+  updates), create your own from a template or let the agent
   write it.
 - **Agents** – switch the primary agent, `@`-mention subagents, create
-  custom agents.
-- **MCP servers** – add Playwright, Context7 or any server, see its live
-  status, connect, disable or remove it. Saved to `opencode.json`.
+  custom agents or install ready-made ones (reviewer, security auditor and
+  architect – all read-only –, test writer, debugger, refactorer, docs writer).
+- **MCP servers** – add recommended servers with one click (Playwright,
+  Chrome DevTools, Context7, DeepWiki, GitHub code search, Microsoft Learn,
+  Sequential Thinking; with sign-in: Sentry, Linear, Atlassian, Notion,
+  Stripe, Vercel) or any other, see their live status, connect,
+  disable or remove them. Browser servers run without a window; **Show
+  browser** switches. Saved to `opencode.json`.
 - **Comfort** – the prompt being worked on stays pinned at the top while you
   scroll (click it to jump back), find in chat (`Ctrl+F`), unsent drafts kept per chat,
   `↑`/`↓` prompt history, fast even with very long chats, English and German
@@ -91,14 +99,16 @@ package `opencode-ai` still install 1.x.
 | Subagents                                                       | Rewind                                        |
 | --------------------------------------------------------------- | --------------------------------------------- |
 | ![Subagent cards](media/screenshots/subagents.png)              | ![Rewind bar](media/screenshots/rewind.png)   |
-| **Skills in the `/` menu**                                      | **Agents & MCP** (settings menu ⚙)            |
-| ![Skills in the slash menu](media/screenshots/slash-skills.png) | ![Agents tab](media/screenshots/agents.png)   |
+| **Skills in the `/` menu**                                      | **Recommended skills** (settings menu ⚙)      |
+| ![Skills in the slash menu](media/screenshots/slash-skills.png) | ![Skills tab](media/screenshots/skills.png)   |
+| **Recommended MCP servers**                                     | **Agents**                                    |
+| ![MCP servers](media/screenshots/mcp.png)                       | ![Agents tab](media/screenshots/agents.png)   |
 | **Changes in this chat**                                        | **Diff of each edit**                         |
 | ![Changes panel](media/screenshots/changes.png)                 | ![Edit diff](media/screenshots/tool-diff.png) |
 | **Find in chat** (`Ctrl+F`)                                     | **First-run setup**                           |
 | ![Search bar](media/screenshots/search.png)                     | ![Setup banner](media/screenshots/setup.png)  |
-| **Background tasks**                                            | **MCP servers**                               |
-| ![Background tasks](media/screenshots/background.png)           | ![MCP servers](media/screenshots/mcp.png)     |
+| **Background tasks**                                            |                                               |
+| ![Background tasks](media/screenshots/background.png)           |                                               |
 
 ## Settings
 
