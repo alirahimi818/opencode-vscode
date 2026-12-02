@@ -16,6 +16,8 @@ import {
   parseCliVersion,
   parseServiceUrl,
   serviceCommand,
+  serviceSetPort,
+  parsePortInUse,
   terminalCommand
 } from "../../src/opencodeCli";
 
@@ -246,15 +248,84 @@ describe("service", () => {
     expect(parseServiceUrl("stopped")).toBeNull();
   });
 
-  it("serviceCommand reports success with URL, or the first error line", async () => {
+  it("parsePortInUse recognizes the taken service port", () => {
+    expect(
+      parsePortInUse(
+        "Error: Managed service port 49374 on 127.0.0.1 is already in use by another process."
+      )
+    ).toBe(49374);
+    expect(parsePortInUse("Error: Failed to start server. Is port 50001 in use?")).toBe(50001);
+    expect(parsePortInUse("Error: Server process exited with code 1")).toBeNull();
+  });
+
+  it("serviceSetPort runs `service set port` and reports errors", async () => {
+    const calls: string[] = [];
+    const ok = await serviceSetPort("oc", 50123, async (file, args) => {
+      calls.push([file, ...args].join(" "));
+      return { code: 0, stdout: "", stderr: "" };
+    });
+    expect(ok).toEqual({ ok: true });
+    expect(calls).toEqual(["oc service set port 50123"]);
+    const bad = await serviceSetPort(
+      "oc",
+      1,
+      runner({ "oc service set port 1": { code: 1, stderr: "Error: invalid port" } })
+    );
+    expect(bad).toEqual({ ok: false, message: "Error: invalid port" });
+  });
+
+  it("serviceCommand reports success with URL, or the error with the server's stderr", async () => {
     const run = runner({
       "oc service start": { stdout: "http://127.0.0.1:49374\n" },
-      "oc service stop": { code: 1, stderr: "\nno service\nstack" }
+      "oc service stop": { code: 1, stderr: "\nno service\n" },
+      "oc service restart": {
+        code: 1,
+        stderr:
+          "Error: Server process exited with code 1\nloading config\nError: Configuration is invalid at /home/u/.config/opencode/opencode.json\n    at load (x.js:1)"
+      }
     });
     expect(await serviceCommand("oc", "start", run)).toEqual({
       ok: true,
       url: "http://127.0.0.1:49374"
     });
-    expect(await serviceCommand("oc", "stop", run)).toEqual({ ok: false, message: "no service" });
+    expect(await serviceCommand("oc", "stop", run)).toEqual({
+      ok: false,
+      message: "no service",
+      detail: "no service"
+    });
+    const r = await serviceCommand("oc", "restart", run);
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    // Banner: first line + the actual cause (stack frames skipped).
+    expect(r.message).toBe(
+      "Error: Server process exited with code 1 – Error: Configuration is invalid at /home/u/.config/opencode/opencode.json"
+    );
+    // Real output (port taken): the cause sits right below, stack and braces after it.
+    const busy = await serviceCommand(
+      "oc",
+      "start",
+      runner({
+        "oc service start": {
+          code: 1,
+          stderr: [
+            "Error: Server process exited with code 1",
+            "Error: Managed service port 49374 on 127.0.0.1 is already in use by another process.",
+            "    at <anonymous> (/$bunfs/root/chunk-54m27tdd.js:3:7669) {",
+            "  [cause]: ServeError: ",
+            "      at j (/$bunfs/root/chunk-bs1v75rv.js:52:10242)",
+            "  }",
+            "}",
+            "    at map (native:1:11)"
+          ].join("\n")
+        }
+      })
+    );
+    expect(busy.ok ? undefined : busy.portInUse).toBe(49374);
+    expect(busy.ok ? "" : busy.message).toBe(
+      "Error: Server process exited with code 1 – Error: Managed service port 49374 on 127.0.0.1 is already in use by another process."
+    );
+    // Log: everything.
+    expect(r.detail).toContain("loading config");
+    expect(r.detail).toContain("at load (x.js:1)");
   });
 });

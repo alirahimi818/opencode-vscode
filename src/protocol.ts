@@ -166,8 +166,8 @@ export type SetupIssue =
   | { kind: "installing" }
   /** Background service is starting. */
   | { kind: "starting" }
-  /** Start failed (CLI message). */
-  | { kind: "start-failed"; message: string }
+  /** Start failed (CLI message); portInUse = the service port is taken by another program. */
+  | { kind: "start-failed"; message: string; portInUse?: number }
   /** Connected, but no model available (no provider signed in). */
   | { kind: "no-models" };
 
@@ -218,7 +218,7 @@ const SUBAGENT_STATUSES: ReadonlySet<string> = new Set<SubagentStatus>([
 
 /** Actions from the setup banner. */
 export type SetupAction =
-  "install" | "upgrade" | "locateCli" | "download" | "login" | "retry" | "showLog";
+  "install" | "upgrade" | "locateCli" | "download" | "login" | "retry" | "showLog" | "changePort";
 
 const SETUP_ACTIONS: ReadonlySet<string> = new Set<SetupAction>([
   "install",
@@ -227,7 +227,8 @@ const SETUP_ACTIONS: ReadonlySet<string> = new Set<SetupAction>([
   "download",
   "login",
   "retry",
-  "showLog"
+  "showLog",
+  "changePort"
 ]);
 
 function isRevertFile(x: unknown): x is RevertFile {
@@ -251,7 +252,10 @@ function isSetupIssue(x: unknown): x is SetupIssue {
     case "cli-outdated":
       return typeof x.version === "string";
     case "start-failed":
-      return typeof x.message === "string";
+      return (
+        typeof x.message === "string" &&
+        (x.portInUse === undefined || typeof x.portInUse === "number")
+      );
     case "installing":
     case "starting":
     case "no-models":

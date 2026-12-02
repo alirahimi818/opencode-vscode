@@ -4,6 +4,21 @@ All notable changes to this project are documented in this file. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.2.2] – 2026-12-02
+
+### Added
+
+- "Use another port" in the banner when the background service's port is
+  taken by another program (e.g. under WSL by a Windows process): picks a
+  free port, stores it with `opencode service set port` and starts the
+  service again.
+
+### Fixed
+
+- When the background service fails to start, the error now shows the
+  actual cause from the server's output instead of only "Server process
+  exited with code 1" (full output in the "OpenCode Chat" log).
+
 ## [1.2.1] – 2026-12-02
 
 ### Fixed

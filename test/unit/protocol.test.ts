@@ -109,6 +109,7 @@ const validMessages: WebviewToExtension[] = [
   { type: "setupAction", action: "install" },
   { type: "setupAction", action: "locateCli" },
   { type: "setupAction", action: "login" },
+  { type: "setupAction", action: "changePort" },
   { type: "copyText", text: "some text" },
   { type: "insertAtCursor", text: "code", language: "typescript" },
   { type: "insertAtCursor", text: "code" },
@@ -238,6 +239,7 @@ const validExtensionMessages: ExtensionToWebview[] = [
   },
   { type: "setupIssue", issue: { kind: "cli-outdated", version: "1.19.6" } },
   { type: "setupIssue", issue: { kind: "start-failed", message: "boom" } },
+  { type: "setupIssue", issue: { kind: "start-failed", message: "busy", portInUse: 49374 } },
   { type: "setupIssue", issue: { kind: "no-models" } },
   { type: "sessionList", sessions: [], activeID: null, scope: "all", projectAvailable: false },
   {

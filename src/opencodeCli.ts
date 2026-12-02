@@ -361,7 +361,17 @@ export function parseServiceUrl(output: string): string | null {
   return last ? last.replace(/\/+$/, "") : null;
 }
 
-export type ServiceResult = { ok: true; url: string | null } | { ok: false; message: string };
+export type ServiceResult =
+  | { ok: true; url: string | null }
+  | {
+      ok: false;
+      /** Short form for banner/notification: first line + last meaningful line. */
+      message: string;
+      /** Full output (capped) for the log – holds the server's stderr. */
+      detail: string;
+      /** The service port is taken by another program (`opencode service set port` helps). */
+      portInUse?: number;
+    };
 
 /** `opencode service start|restart|stop`. */
 export async function serviceCommand(
@@ -371,8 +381,60 @@ export async function serviceCommand(
 ): Promise<ServiceResult> {
   const r = await run(cli, ["service", verb], 60000);
   if (r.code === 0) return { ok: true, url: parseServiceUrl(r.stdout) };
-  const message = (r.stderr || r.stdout).trim() || `exit ${r.code ?? "?"}`;
-  return { ok: false, message: firstLine(message) };
+  const output = [r.stderr, r.stdout].map((x) => x.trim()).filter((x) => x !== "");
+  const full = output.join("\n") || `exit ${r.code ?? "?"}`;
+  const portInUse = parsePortInUse(full);
+  return {
+    ok: false,
+    message: summarizeError(full),
+    detail: full.length > 4000 ? full.slice(0, 4000) + "…" : full,
+    ...(portInUse !== null ? { portInUse } : {})
+  };
+}
+
+/**
+ * "Managed service port 49374 on 127.0.0.1 is already in use by another
+ * process" (server 2.4.x) → 49374; null = a different error.
+ */
+export function parsePortInUse(text: string): number | null {
+  const m =
+    text.match(/service port (\d+)\b[^\n]*already in use/i) ??
+    text.match(/Is port (\d+) in use\?/i);
+  if (!m) return null;
+  const port = Number(m[1]);
+  return Number.isInteger(port) && port > 0 && port < 65536 ? port : null;
+}
+
+/** `opencode service set port <port>` – the port takes effect on the next start. */
+export async function serviceSetPort(
+  cli: string,
+  port: number,
+  run: CliRunner = runCli
+): Promise<{ ok: true } | { ok: false; message: string }> {
+  const r = await run(cli, ["service", "set", "port", String(port)], 30000);
+  if (r.code === 0) return { ok: true };
+  const full = [r.stderr, r.stdout]
+    .map((x) => x.trim())
+    .filter((x) => x !== "")
+    .join("\n");
+  return { ok: false, message: summarizeError(full || `exit ${r.code ?? "?"}`) };
+}
+
+/**
+ * "Server process exited with code 1" alone says nothing – the service
+ * appends the server's stderr below it. Shows the first line plus the
+ * actual cause: the next `…Error: …` line, otherwise the last line that is
+ * neither a stack frame nor just brackets.
+ */
+function summarizeError(text: string): string {
+  const head = firstLine(text);
+  const rest = text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l !== "" && l !== head && !/^at\s/.test(l) && /[A-Za-z0-9]/.test(l));
+  const cause = rest.find((l) => /^\w*Error:\s*\S/.test(l)) ?? rest[rest.length - 1];
+  if (!cause) return head;
+  return `${head} – ${cause.length > 300 ? cause.slice(0, 300) + "…" : cause}`;
 }
 
 function firstLine(text: string): string {

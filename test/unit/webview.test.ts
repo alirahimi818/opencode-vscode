@@ -1619,6 +1619,20 @@ it("setup banner: missing CLI with actions, click posts setupAction", async () =
   expect(b2?.textContent).toContain("No AI model available");
   (b2?.querySelector("button") as HTMLButtonElement).click();
   expect(posts).toContainEqual({ type: "setupAction", action: "login" });
+
+  // Service port taken by another program → "Use another port" first.
+  send({ type: "connection", status: "unreachable", detail: "ECONNREFUSED" });
+  send({
+    type: "setupIssue",
+    issue: { kind: "start-failed", message: "Server process exited", portInUse: 49374 }
+  });
+  await new Promise((r) => setTimeout(r, 10));
+  const b3 = document.querySelector(".banner:not([hidden])");
+  expect(b3?.textContent).toContain("port 49374 is already used by another program");
+  const b3Buttons = [...(b3?.querySelectorAll("button") ?? [])].map((b) => b.textContent);
+  expect(b3Buttons).toEqual(["Use another port", "Show log", "Server address…"]);
+  (b3?.querySelector("button") as HTMLButtonElement).click();
+  expect(posts).toContainEqual({ type: "setupAction", action: "changePort" });
 });
 
 it("changes panel: loads on open, lists files, click opens the diff; subagent aborted", async () => {

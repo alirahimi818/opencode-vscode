@@ -417,6 +417,9 @@ const EN = {
   setupStartFailed: "The OpenCode background service could not be started: {message}",
   setupRetryAction: "Try again",
   setupShowLogAction: "Show log",
+  setupPortInUse:
+    "The OpenCode background service could not start: port {port} is already used by another program.",
+  setupChangePortAction: "Use another port",
   setupNoModels: "No AI model available – connect a provider (sign in or add an API key).",
   setupLoginAction: "Connect provider",
   setupLocateTitle: "Select the opencode program",
@@ -839,6 +842,9 @@ const DE: Record<keyof typeof EN, string> = {
   setupStartFailed: "Der OpenCode-Hintergrund-Dienst konnte nicht starten: {message}",
   setupRetryAction: "Erneut versuchen",
   setupShowLogAction: "Log anzeigen",
+  setupPortInUse:
+    "Der OpenCode-Hintergrund-Dienst konnte nicht starten: Port {port} wird bereits von einem anderen Programm verwendet.",
+  setupChangePortAction: "Anderen Port verwenden",
   setupNoModels:
     "Kein KI-Modell verfügbar – verbinde einen Provider (Anmelden oder API-Key hinterlegen).",
   setupLoginAction: "Provider verbinden",

@@ -15,6 +15,7 @@
  */
 import * as vscode from "vscode";
 import * as fs from "node:fs/promises";
+import * as net from "node:net";
 import {
   type CliEnv,
   type CliRunner,
@@ -25,6 +26,7 @@ import {
   locateCli,
   runCli,
   serviceCommand,
+  serviceSetPort,
   terminalCommand
 } from "./opencodeCli";
 import { t, type Locale } from "./i18n";
@@ -139,8 +141,12 @@ export class SetupFlow implements vscode.Disposable {
     this.deps.setIssue({ kind: "starting" });
     const res = await serviceCommand(check.command, "start", this.run);
     if (!res.ok) {
-      this.deps.log(`[Dienst] Start fehlgeschlagen: ${res.message}`);
-      this.deps.setIssue({ kind: "start-failed", message: res.message });
+      this.deps.log(`[Dienst] Start fehlgeschlagen:\n${indent(res.detail)}`);
+      this.deps.setIssue({
+        kind: "start-failed",
+        message: res.message,
+        ...(res.portInUse !== undefined ? { portInUse: res.portInUse } : {})
+      });
       return;
     }
     this.deps.log(`[Dienst] läuft${res.url ? `: ${res.url}` : ""}.`);
@@ -169,7 +175,7 @@ export class SetupFlow implements vscode.Disposable {
     this.deps.log(`[Dienst] service ${verb} …`);
     const res = await serviceCommand(cli, verb, this.run);
     if (!res.ok) {
-      this.deps.log(`[Dienst] service ${verb} fehlgeschlagen: ${res.message}`);
+      this.deps.log(`[Dienst] service ${verb} fehlgeschlagen:\n${indent(res.detail)}`);
       void vscode.window.showErrorMessage(
         t(this.deps.locale, "setupServiceFailed", { message: res.message })
       );
@@ -222,6 +228,9 @@ export class SetupFlow implements vscode.Disposable {
         return;
       case "showLog":
         this.deps.showLog();
+        return;
+      case "changePort":
+        await this.changePort();
         return;
       case "retry":
         if (this.deps.getIssue()?.kind === "no-models") {
@@ -330,8 +339,56 @@ export class SetupFlow implements vscode.Disposable {
       });
   }
 
+  /**
+   * The service port is taken by another program (e.g. under WSL with
+   * mirrored networking by a Windows process): pick a free port, store it
+   * via `opencode service set port` and start the service again.
+   */
+  private async changePort(): Promise<void> {
+    const cli = await this.cliCommand();
+    if (!cli) return this.ensureService("manual");
+    const port = await findFreePort();
+    if (port === null) {
+      this.deps.log("[Dienst] Kein freier Port gefunden.");
+      return this.ensureService("manual");
+    }
+    this.deps.log(`[Dienst] service set port ${port} …`);
+    this.deps.setIssue({ kind: "starting" });
+    const res = await serviceSetPort(cli, port, this.run);
+    if (!res.ok) {
+      this.deps.log(`[Dienst] service set port fehlgeschlagen: ${res.message}`);
+      this.deps.setIssue({ kind: "start-failed", message: res.message });
+      return;
+    }
+    await this.ensureService("manual");
+  }
+
   dispose(): void {
     this.stopWatching();
     for (const d of this.disposables) d.dispose();
   }
+}
+
+/** Indents multi-line CLI output for the log. */
+function indent(text: string): string {
+  return text
+    .split(/\r?\n/)
+    .map((l) => "    " + l)
+    .join("\n");
+}
+
+/**
+ * A port that is free on 127.0.0.1 right now (asked from the OS), outside
+ * the default service port; null if none could be bound.
+ */
+function findFreePort(): Promise<number | null> {
+  return new Promise((resolve) => {
+    const srv = net.createServer();
+    srv.once("error", () => resolve(null));
+    srv.listen(0, "127.0.0.1", () => {
+      const addr = srv.address();
+      const port = typeof addr === "object" && addr ? addr.port : null;
+      srv.close(() => resolve(port));
+    });
+  });
 }

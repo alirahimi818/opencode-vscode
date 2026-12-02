@@ -3941,6 +3941,17 @@ export class ChatApp {
           show(true, t(this.locale, "setupStarting"));
           return;
         case "start-failed":
+          // Port taken by another program: switching the port is the fix.
+          if (issue.portInUse !== undefined) {
+            show(
+              false,
+              t(this.locale, "setupPortInUse", { port: issue.portInUse }),
+              setup("setupChangePortAction", "changePort"),
+              setup("setupShowLogAction", "showLog"),
+              serverUrlBtn
+            );
+            return;
+          }
           show(
             false,
             t(this.locale, "setupStartFailed", { message: issue.message }),
