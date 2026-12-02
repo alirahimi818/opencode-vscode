@@ -398,6 +398,41 @@ export function reduceChatEvent(
       return { state, emitted };
     }
 
+    case "compactionStarted": {
+      // Live divider "Compacting…"; the history reload after ended/failed
+      // replaces it with the server's compaction entry.
+      const id = ev.messageID ?? `compaction_live_${ev.timestamp}`;
+      if (prev.messages.has(id)) return { state: prev, emitted };
+      const msg: ChatMessageView = {
+        id,
+        sessionID: prev.sessionID,
+        role: "system",
+        timestamp: ev.timestamp,
+        text: "",
+        compaction: { status: "running", reason: ev.reason, summary: "" }
+      };
+      const state = addMessage(prev, msg);
+      emitted.push({ type: "messageAdded", sessionID: prev.sessionID, message: msg });
+      return { state, emitted };
+    }
+
+    case "compactionDelta": {
+      // Append to the newest running compaction (there is at most one).
+      for (let i = prev.messageOrder.length - 1; i >= 0; i--) {
+        const m = prev.messages.get(prev.messageOrder[i] ?? "");
+        if (m?.compaction?.status !== "running") continue;
+        const summary = m.compaction.summary + ev.text;
+        const updated: ChatMessageView = {
+          ...m,
+          text: summary,
+          compaction: { ...m.compaction, summary }
+        };
+        emitted.push({ type: "messageUpdated", sessionID: prev.sessionID, message: updated });
+        return { state: updateMessage(prev, updated), emitted };
+      }
+      return { state: prev, emitted };
+    }
+
     case "prompted": {
       if (prev.messages.has(ev.messageID)) return { state: prev, emitted };
       const msg: ChatMessageView = {

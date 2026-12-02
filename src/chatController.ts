@@ -958,7 +958,7 @@ export class ChatController {
       type: "sessionList",
       sessions: this.sessionList,
       activeID,
-      scope: projectAvailable ? this.sessionScope : "all",
+      scope: projectAvailable || this.sessionScope === "archived" ? this.sessionScope : "all",
       projectAvailable
     };
   }
@@ -1225,6 +1225,29 @@ export class ChatController {
       void this.loadHistory(ev.sessionID)
         .then(() => this.notifyWebviewsOf(ev.sessionID))
         .catch((err) => this.notifyError(err));
+      return;
+    }
+    if (ev.kind === "compactionFailed") {
+      this.logLine(`Compaction failed (${ev.sessionID}): ${ev.message}`);
+      // The server keeps a failed compaction entry – reload so the live
+      // "Compacting…" divider turns into it.
+      void this.loadHistory(ev.sessionID)
+        .then(() => this.notifyWebviewsOf(ev.sessionID))
+        .catch((err) => this.notifyError(err));
+      // Only for a chat on screen – an auto compaction of a background chat
+      // must not pop up unrelated errors.
+      if ([...this.webviews].some((wv) => this.sessionOf(wv) === ev.sessionID)) {
+        this.notify(
+          t(this.locale, "notifyCompactFailed", {
+            reason: ev.message.length > 0 ? ev.message : t(this.locale, "errUnknownServer")
+          }),
+          "error"
+        );
+      }
+      return;
+    }
+    if (ev.kind === "sessionListChanged") {
+      this.scheduleSessionListRefresh();
       return;
     }
     // A session error without sessionID hits every currently busy session.
@@ -1584,7 +1607,8 @@ export class ChatController {
     try {
       const infos = await s.listSessions(
         this.searchQuery.length > 0 ? this.searchQuery : undefined,
-        this.sessionListDirectory()
+        this.sessionListDirectory(),
+        this.sessionScope === "archived"
       );
       let active: Set<string>;
       try {
@@ -1693,7 +1717,9 @@ export class ChatController {
       if (old) {
         for (const id of old.messageOrder) {
           const m = old.messages.get(id);
-          if (m && !known.has(m.id)) {
+          // Compaction dividers: the server history is the truth (a live
+          // placeholder without server ID must not survive the reload).
+          if (m && !known.has(m.id) && !m.compaction) {
             all.push(m);
             known.add(m.id);
           }
@@ -1790,6 +1816,43 @@ export class ChatController {
     await s.deleteSession(sessionID);
     this.logLine(`Session deleted: ${sessionID}`);
     if (this.titles.titleOf(sessionID) !== undefined) await this.titles.clear(sessionID);
+    void this.refreshSessions();
+  }
+
+  /**
+   * Archives or restores a chat on the server. An archived chat leaves the
+   * normal list (scope "archived" shows it); open tabs keep working.
+   */
+  async archiveSession(sessionID: string, archived: boolean): Promise<void> {
+    const s = this.sessions;
+    if (!s) return;
+    await s.setArchived(sessionID, archived);
+    this.logLine(`Session ${archived ? "archived" : "restored"}: ${sessionID}`);
+    // Immediately out of the current list; the refresh confirms.
+    this.sessionList = this.sessionList.filter((x) => x.id !== sessionID);
+    this.broadcastSessionLists();
+    void this.refreshSessions();
+  }
+
+  /**
+   * Forks the webview's chat (whole history, or everything before
+   * `beforeMessageID`) and opens the fork in the same webview; `prefill`
+   * goes into its composer (fork "from here" = edit that message there).
+   */
+  async forkSession(
+    beforeMessageID: string | undefined,
+    prefill: string | undefined,
+    target?: WebviewLike
+  ): Promise<void> {
+    const s = this.sessions;
+    const id = this.sessionOf(target);
+    if (!s || !id) return;
+    const fork = await s.forkSession(id, beforeMessageID);
+    this.logLine(
+      `Session forked: ${id} → ${fork.id}` + (beforeMessageID ? ` (before ${beforeMessageID})` : "")
+    );
+    await this.openSession(fork.id, target);
+    if (prefill && prefill.trim().length > 0) this.setComposerText(prefill, target);
     void this.refreshSessions();
   }
 
@@ -3068,6 +3131,20 @@ export class ChatController {
       case "renameSession":
         try {
           await this.renameSession(msg.sessionID, msg.title);
+        } catch (err) {
+          this.notifyError(err);
+        }
+        return;
+      case "archiveSession":
+        try {
+          await this.archiveSession(msg.sessionID, msg.archived);
+        } catch (err) {
+          this.notifyError(err);
+        }
+        return;
+      case "forkSession":
+        try {
+          await this.forkSession(msg.beforeMessageID, msg.prefill, target);
         } catch (err) {
           this.notifyError(err);
         }

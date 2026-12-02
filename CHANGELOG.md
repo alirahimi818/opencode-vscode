@@ -8,6 +8,12 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Fork a chat:** On your message, **Fork from here** opens a new chat with
+  the history before it and puts the message into the input – try a
+  different wording without losing the original. On an answer, **Fork after
+  this answer** continues in a new chat from that point.
+- **Archive:** Chats can be archived from the chat list; the new
+  **Archived** filter shows them and restores them.
 - **Copy as plain text:** Every message – yours and the agent's – has two
   copy buttons: **Copy as Markdown** (the source, as before) and **Copy as
   plain text** (Markdown syntax removed; lists keep their bullets, tables
@@ -19,6 +25,19 @@ project adheres to [Semantic Versioning](https://semver.org/).
   the end of each message.
 - Copy buttons (messages and code blocks) briefly show a check mark after a
   click.
+
+### Fixed
+
+- With OpenCode 2.4.x, the chat did not reload after compacting (the server
+  renamed the event), and agent switches from other clients were not
+  confirmed. Both event spellings are understood now; a failed compaction
+  shows a hint.
+- The chat list also showed chats archived elsewhere (e.g. in the desktop
+  app).
+- **Compacting is visible in the chat:** a "Compacting context…" divider with
+  the summary streaming in, afterwards "Context compacted" with the
+  collapsible summary – or the reason it failed (e.g. "Nothing to compact
+  yet"). Before, the chat only showed "working" and nothing changed.
 
 ## [1.3.0] – 2026-12-02
 

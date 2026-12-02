@@ -309,9 +309,10 @@ function isSetupIssue(x: unknown): x is SetupIssue {
 
 /**
  * Scope of the chat list: only chats of the open project (first
- * workspace folder) or all chats of the server.
+ * workspace folder), all chats of the server, or the archived chats
+ * (all projects).
  */
-export type SessionScope = "project" | "all";
+export type SessionScope = "project" | "all" | "archived";
 
 export interface SessionSummary {
   id: string;
@@ -430,6 +431,21 @@ export interface ChatMessageView {
   streaming?: boolean;
   /** role "system": result of a subagent (own card). */
   subagentResult?: SubagentResult;
+  /**
+   * role "system": context compaction (server 2.4.3 message type
+   * `compaction`, live events `session.compaction.*`). `text` holds the
+   * summary as well (copy).
+   */
+  compaction?: CompactionView;
+}
+
+export interface CompactionView {
+  status: "running" | "completed" | "failed";
+  reason: "auto" | "manual";
+  /** Summary written by the model (streams in while running). */
+  summary: string;
+  /** Error message when status is "failed". */
+  error?: string;
 }
 
 export interface PermissionCard {
@@ -510,6 +526,14 @@ export type WebviewToExtension =
   | { type: "switchSession"; sessionID: string }
   | { type: "renameSession"; sessionID: string; title: string }
   | { type: "deleteSession"; sessionID: string }
+  /** Archive (true) or restore (false) a chat. */
+  | { type: "archiveSession"; sessionID: string; archived: boolean }
+  /**
+   * Forks the webview's chat into a new one and opens it there:
+   * without `beforeMessageID` the whole history, otherwise everything
+   * before that message. `prefill` goes into the composer of the fork.
+   */
+  | { type: "forkSession"; beforeMessageID?: string; prefill?: string }
   | { type: "rewind"; messageID: string }
   | { type: "rewindUndo" }
   | { type: "rewindConfirm" }
@@ -703,7 +727,7 @@ function isRecord(x: unknown): x is Record<string, unknown> {
 }
 
 function isSessionScope(x: unknown): x is SessionScope {
-  return x === "project" || x === "all";
+  return x === "project" || x === "all" || x === "archived";
 }
 
 function isNonEmptyString(x: unknown): x is string {
@@ -788,6 +812,18 @@ export function isWebviewMessage(x: unknown): x is WebviewToExtension {
       );
     case "deleteSession":
       return isNonEmptyString(x.sessionID) && x.sessionID.startsWith("ses");
+    case "archiveSession":
+      return (
+        isNonEmptyString(x.sessionID) &&
+        x.sessionID.startsWith("ses") &&
+        typeof x.archived === "boolean"
+      );
+    case "forkSession":
+      return (
+        (x.beforeMessageID === undefined ||
+          (isNonEmptyString(x.beforeMessageID) && x.beforeMessageID.startsWith("msg_"))) &&
+        (x.prefill === undefined || typeof x.prefill === "string")
+      );
     case "rewind":
       return isNonEmptyString(x.messageID) && x.messageID.startsWith("msg_");
     case "rewindUndo":

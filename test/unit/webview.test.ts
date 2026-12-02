@@ -1172,10 +1172,10 @@ it("chat list: delete with inline confirmation", async () => {
   expect(posts).toEqual([{ type: "deleteSession", sessionID: "ses_x" }]);
 });
 
-it("chat list: project/all toggle and folder marker", async () => {
+it("chat list: project/all/archived toggle and folder marker", async () => {
   const app = document.querySelector(".chat-app")!;
   const bar = app.querySelector<HTMLElement>(".session-scope")!;
-  const list = (scope: "project" | "all", projectAvailable: boolean): void => {
+  const list = (scope: "project" | "all" | "archived", projectAvailable: boolean): void => {
     window.dispatchEvent(
       new MessageEvent("message", {
         data: {
@@ -1191,10 +1191,10 @@ it("chat list: project/all toggle and folder marker", async () => {
   list("project", true);
   await new Promise((r) => setTimeout(r, 10));
   expect(bar.hidden).toBe(false);
-  const [projBtn, allBtn] = Array.from(bar.querySelectorAll<HTMLButtonElement>("button")) as [
-    HTMLButtonElement,
-    HTMLButtonElement
-  ];
+  const [projBtn, allBtn, archBtn] = Array.from(
+    bar.querySelectorAll<HTMLButtonElement>("button")
+  ) as [HTMLButtonElement, HTMLButtonElement, HTMLButtonElement];
+  expect(archBtn.textContent).toBe("Archived");
   expect(projBtn.textContent).toBe("This project");
   expect(projBtn.getAttribute("aria-pressed")).toBe("true");
   expect(app.querySelector(".session-folder")).toBeNull();
@@ -1209,10 +1209,135 @@ it("chat list: project/all toggle and folder marker", async () => {
   expect(tag?.textContent).toBe("alpha");
   expect(tag?.title).toBe("/home/u/dev/alpha");
 
-  // No toggle without a workspace folder.
+  // Rows offer "Archive" outside the archived scope.
+  posts.length = 0;
+  app.querySelector<HTMLButtonElement>('.session-row button[aria-label="Archive chat"]')!.click();
+  expect(posts).toEqual([{ type: "archiveSession", sessionID: "ses_1", archived: true }]);
+
+  // Archived scope: rows offer "Restore", folder marker stays.
+  list("archived", true);
+  await new Promise((r) => setTimeout(r, 10));
+  expect(archBtn.getAttribute("aria-pressed")).toBe("true");
+  expect(app.querySelector(".session-folder")?.textContent).toBe("alpha");
+  posts.length = 0;
+  app
+    .querySelector<HTMLButtonElement>(
+      '.session-row button[aria-label="Restore chat from archive"]'
+    )!
+    .click();
+  expect(posts).toEqual([{ type: "archiveSession", sessionID: "ses_1", archived: false }]);
+
+  // Without a workspace folder: no "This project" button, the rest stays.
   list("all", false);
   await new Promise((r) => setTimeout(r, 10));
-  expect(bar.hidden).toBe(true);
+  expect(bar.hidden).toBe(false);
+  expect(projBtn.hidden).toBe(true);
+  expect(allBtn.hidden).toBe(false);
+  expect(archBtn.hidden).toBe(false);
+});
+
+it("fork: from a user message (with prefill) and after an answer", async () => {
+  const app = document.querySelector(".chat-app")!;
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: {
+        type: "chatState",
+        sessionID: "ses_f",
+        busy: false,
+        attachments: [],
+        permissions: [],
+        questions: [],
+        model: null,
+        models: [],
+        permissionMode: "ask",
+        messages: [
+          { id: "msg_u1", sessionID: "ses_f", role: "user", timestamp: 1, text: "Erste" },
+          { id: "msg_a1", sessionID: "ses_f", role: "assistant", timestamp: 2, parts: [] },
+          { id: "msg_u2", sessionID: "ses_f", role: "user", timestamp: 3, text: "Zweite" },
+          { id: "msg_a2", sessionID: "ses_f", role: "assistant", timestamp: 4, parts: [] }
+        ]
+      }
+    })
+  );
+  await new Promise((r) => setTimeout(r, 10));
+  const forkBtn = (id: string): HTMLButtonElement | null =>
+    app.querySelector<HTMLButtonElement>(`[data-id="${id}"] button[aria-label^="Fork "]`);
+  posts.length = 0;
+  forkBtn("msg_u2")!.click();
+  expect(posts).toEqual([{ type: "forkSession", beforeMessageID: "msg_u2", prefill: "Zweite" }]);
+  // After the first answer: everything before the next user message.
+  posts.length = 0;
+  forkBtn("msg_a1")!.click();
+  expect(posts).toEqual([{ type: "forkSession", beforeMessageID: "msg_u2" }]);
+  // After the last answer: the whole chat.
+  posts.length = 0;
+  forkBtn("msg_a2")!.click();
+  expect(posts).toEqual([{ type: "forkSession" }]);
+});
+
+it("compaction: divider with collapsible summary, failure reason, running state", async () => {
+  const app = document.querySelector(".chat-app")!;
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: {
+        type: "chatState",
+        sessionID: "ses_c",
+        busy: false,
+        attachments: [],
+        permissions: [],
+        questions: [],
+        model: null,
+        models: [],
+        permissionMode: "ask",
+        messages: [
+          {
+            id: "msg_c1",
+            sessionID: "ses_c",
+            role: "system",
+            timestamp: 1,
+            text: "## Objective",
+            compaction: { status: "completed", reason: "manual", summary: "## Objective" }
+          },
+          {
+            id: "msg_c2",
+            sessionID: "ses_c",
+            role: "system",
+            timestamp: 2,
+            text: "",
+            compaction: {
+              status: "failed",
+              reason: "auto",
+              summary: "",
+              error: "Nothing to compact yet"
+            }
+          },
+          {
+            id: "msg_c3",
+            sessionID: "ses_c",
+            role: "system",
+            timestamp: 3,
+            text: "",
+            compaction: { status: "running", reason: "manual", summary: "" }
+          }
+        ]
+      }
+    })
+  );
+  await new Promise((r) => setTimeout(r, 10));
+  const card = (id: string): HTMLDetailsElement =>
+    app.querySelector<HTMLDetailsElement>(`[data-id="${id}"] .compaction-card`)!;
+  expect(card("msg_c1").querySelector(".compaction-label")?.textContent).toContain(
+    "Context compacted"
+  );
+  expect(card("msg_c1").open).toBe(false);
+  expect(card("msg_c1").querySelector(".compaction-md h2")?.textContent).toBe("Objective");
+  expect(card("msg_c2").classList.contains("failed")).toBe(true);
+  expect(card("msg_c2").textContent).toContain("Nothing to compact yet");
+  expect(card("msg_c2").textContent).toContain("automatic");
+  expect(card("msg_c3").querySelector(".compaction-label")?.textContent).toBe(
+    "Compacting context…"
+  );
+  expect(card("msg_c3").querySelector(".caret")).not.toBeNull();
 });
 
 it("rewind: button on user messages, bar, dimmed messages", async () => {

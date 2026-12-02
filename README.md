@@ -1,10 +1,13 @@
 # OpenCode Agent Chat
 
-An AI coding agent in VS Code, powered by [OpenCode](https://opencode.ai):
-chat with streaming answers, let subagents work in the background, use MCP
-tools and skills, review every change as a diff and rewind when needed. Works
-with any model OpenCode supports (Claude, GPT, local LLMs via Ollama or
-LiteLLM, …) – on Windows, WSL, Linux and macOS.
+A VS Code chat for [OpenCode](https://opencode.ai): chat with streaming
+answers, let subagents work in the background, use MCP tools and skills, review
+every change as a diff and rewind when needed. Works with any model OpenCode
+supports (Claude, GPT, local LLMs via Ollama or LiteLLM, …) – on Windows, WSL,
+Linux and macOS.
+
+This is an independent project, not made by the OpenCode team. I build it
+because I use OpenCode every day and wanted a proper chat for it in VS Code.
 
 > **Deutsch:** [README.de.md](README.de.md)
 
@@ -54,7 +57,8 @@ package `opencode-ai` still install 1.x.
   add any file with the paperclip. A ring shows how full the model's
   context is, with one-click **compact session**.
 - **Sessions** – the same sessions as OpenCode itself: search, rename,
-  delete; filtered to the current project or all projects.
+  archive, delete; filtered to the current project, all projects or the
+  archive. **Fork** a chat from any message to try another direction.
 - **Permissions & questions** – _Ask_ (file changes and shell commands need
   your OK), _Auto_ (file changes allowed) or _Bypass_ – applied as OpenCode
   server rules, also to subagents. Requests from background agents show up in

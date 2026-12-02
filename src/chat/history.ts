@@ -2,7 +2,8 @@
 import type {
   SessionMessage,
   SessionMessageAssistant,
-  SessionMessageAssistantTool
+  SessionMessageAssistantTool,
+  SessionMessageCompaction
 } from "@opencode-ai/sdk/v2/types";
 import type { ChatMessageView, ChatPart } from "../protocol";
 import { formatModelRef } from "../modelref";
@@ -79,8 +80,12 @@ export function messagesToViews(
         });
         break;
       }
+      case "compaction": {
+        out.push(compactionToView(sessionID, m));
+        break;
+      }
       default:
-        // agent-switched / model-switched / compaction: not shown
+        // agent-switched / model-switched: not shown
         break;
     }
   }
@@ -167,4 +172,33 @@ function toolToView(part: SessionMessageAssistantTool, locale: Locale = "de"): C
         toolSummary: contentText(part.state.content, 2000, locale)
       };
   }
+}
+
+/**
+ * Compaction entry (server 2.4.3: `status` running|completed|failed,
+ * `summary`, `error` – the SDK 1.19.6 type knows neither status nor error).
+ */
+function compactionToView(sessionID: string, m: SessionMessageCompaction): ChatMessageView {
+  const raw = m as unknown as Record<string, unknown>;
+  const status =
+    raw.status === "running" || raw.status === "failed" ? raw.status : ("completed" as const);
+  const summary = typeof raw.summary === "string" ? raw.summary.trim() : "";
+  const err = typeof raw.error === "object" && raw.error !== null ? raw.error : undefined;
+  const errMsg =
+    err && typeof (err as { message?: unknown }).message === "string"
+      ? (err as { message: string }).message
+      : undefined;
+  return {
+    id: m.id,
+    sessionID,
+    role: "system",
+    timestamp: m.time.created,
+    text: summary,
+    compaction: {
+      status,
+      reason: m.reason === "auto" ? "auto" : "manual",
+      summary,
+      ...(status === "failed" && errMsg ? { error: errMsg } : {})
+    }
+  };
 }

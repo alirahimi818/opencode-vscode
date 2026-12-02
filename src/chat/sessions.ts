@@ -105,6 +105,9 @@ function isRecord(x: unknown): x is Record<string, unknown> {
  */
 export function isEmptySession(info: SessionV2Info): boolean {
   if (typeof info.title === "string" && info.title.trim().length > 0) return false;
+  // A fork (server 2.4.3: `fork: { sessionID, boundary }`) starts with
+  // copied history but zero usage – it is not empty.
+  if (isRecord((info as { fork?: unknown }).fork)) return false;
   if (typeof info.cost === "number" && info.cost > 0) return false;
   const tk: Record<string, unknown> = isRecord(info.tokens) ? info.tokens : {};
   const cache: Record<string, unknown> = isRecord(tk.cache) ? tk.cache : {};
@@ -454,17 +457,30 @@ export class SessionService {
    * (both server-side). `directory` filters exactly on `location.directory` –
    * sub- and parent folders don't count (live verified, server 2.3.2).
    */
-  async listSessions(search?: string, directory?: string): Promise<SessionV2Info[]> {
-    const params: { order: "desc"; limit: number; search?: string; directory?: string } = {
+  /**
+   * Lists sessions. `archived`: true = only archived, false = without archived
+   * ones. Server 2.4.3 returns BOTH when the parameter is omitted, and SDK
+   * 1.19.6 silently DROPS `archived` from the query (live verified: the
+   * request goes out as `?order=desc&limit=200`) – hence a direct GET that
+   * always sends it.
+   */
+  async listSessions(
+    search?: string,
+    directory?: string,
+    archived = false
+  ): Promise<SessionV2Info[]> {
+    const q = new URLSearchParams({
       order: "desc",
-      limit: 200
-    };
-    if (search && search.length > 0) params.search = search;
-    if (directory && directory.length > 0) params.directory = directory;
-    const res = await this.call((signal) => this.api.session.list(params, { signal }));
+      limit: "200",
+      archived: archived ? "true" : "false"
+    });
+    if (search && search.length > 0) q.set("search", search);
+    if (directory && directory.length > 0) q.set("directory", directory);
+    const res = await this.call((signal) => this.getJson(`/api/session?${q.toString()}`, signal));
     this.assertOk(res);
-    const list = res.data.data;
-    return Array.isArray(list) ? list : [];
+    const body = res.data as { data?: unknown } | null;
+    const list = body && typeof body === "object" ? body.data : undefined;
+    return Array.isArray(list) ? (list as SessionV2Info[]) : [];
   }
 
   /**
@@ -862,6 +878,37 @@ export class SessionService {
     const path = `/api/session/${encodeURIComponent(sessionID)}`;
     const res = await this.call((signal) => this.request("PATCH", path, { title }, signal));
     this.ensureNoError(res);
+  }
+
+  /**
+   * Archives or restores a session (`PATCH /api/session/{id}` `{ archived }`
+   * → 204, `time.archived` set; events `session.archived` /
+   * `session.unarchived` – live verified, server 2.4.3).
+   */
+  async setArchived(sessionID: string, archived: boolean): Promise<void> {
+    const path = `/api/session/${encodeURIComponent(sessionID)}`;
+    const res = await this.call((signal) => this.request("PATCH", path, { archived }, signal));
+    this.ensureNoError(res);
+  }
+
+  /**
+   * Forks a session into a new one (`POST /api/session/{id}/fork`, live
+   * verified, server 2.4.3 – missing in SDK 1.19.6). `{}` copies the whole
+   * history, `{ before: messageID }` everything before that message. The new
+   * session has `fork: { sessionID, boundary }`, title "<title> (fork #n)";
+   * the server emits `session.forked`, no `session.created`. An empty
+   * session answers 400 `InvalidRequestError` (`kind: "empty_session"`).
+   */
+  async forkSession(sessionID: string, beforeMessageID?: string): Promise<SessionV2Info> {
+    const path = `/api/session/${encodeURIComponent(sessionID)}/fork`;
+    const body = beforeMessageID ? { before: beforeMessageID } : {};
+    const res = await this.call((signal) => this.postJson(path, body, signal));
+    this.assertOk(res);
+    const parsed = res.data as { data?: SessionV2Info } | null;
+    if (!parsed || typeof parsed !== "object" || !parsed.data || !parsed.data.id) {
+      throw new ChatServerError("unknown", t(this.locale, "errUnknownServer"));
+    }
+    return parsed.data;
   }
 
   /**

@@ -101,7 +101,10 @@ export type IconName =
   | "layers"
   | "agents"
   | "chevron-up"
-  | "chevron-down";
+  | "chevron-down"
+  | "archive"
+  | "unarchive"
+  | "fork";
 
 const ICON_PATHS: Record<IconName, string[]> = {
   chat: [
@@ -186,7 +189,20 @@ const ICON_PATHS: Record<IconName, string[]> = {
   ],
   // Layers (search also in thinking/tools/diffs)
   layers: ["M12 2l10 5-10 5L2 7z", "M2 17l10 5 10-5", "M2 12l10 5 10-5"],
-  "chevron-down": ["M6 9l6 6 6-6"]
+  "chevron-down": ["M6 9l6 6 6-6"],
+  archive: ["M3 4h18v4H3z", "M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8", "M10 12h4"],
+  unarchive: [
+    "M3 4h18v4H3z",
+    "M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8",
+    "M12 17v-6",
+    "M9.5 13.5 12 11l2.5 2.5"
+  ],
+  fork: [
+    "M6 3v12",
+    "M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
+    "M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
+    "M18 9a9 9 0 0 1-9 9"
+  ]
 };
 
 const SVG_NS = "http://www.w3.org/2000/svg";

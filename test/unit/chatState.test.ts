@@ -734,3 +734,45 @@ describe("summarizeToolInput", () => {
     expect(summarizeToolInput({ path: "x".repeat(500) }).length).toBe(200);
   });
 });
+
+describe("reduceChatEvent: compaction divider", () => {
+  it("started adds a running divider, deltas stream into its summary", () => {
+    const { state, emitted } = apply(
+      newSession(),
+      {
+        kind: "compactionStarted",
+        sessionID: "s",
+        messageID: "msg_c",
+        reason: "manual",
+        timestamp: 5
+      },
+      { kind: "compactionDelta", sessionID: "s", text: "## Obj" },
+      { kind: "compactionDelta", sessionID: "s", text: "ective" }
+    );
+    const msgs = messagesOf(state);
+    expect(msgs).toHaveLength(1);
+    expect(msgs[0]).toMatchObject({
+      id: "msg_c",
+      role: "system",
+      text: "## Objective",
+      compaction: { status: "running", reason: "manual", summary: "## Objective" }
+    });
+    expect(emitted.map((e) => e.type)).toEqual([
+      "messageAdded",
+      "messageUpdated",
+      "messageUpdated"
+    ]);
+  });
+
+  it("without inputID a local ID is used; a delta without a divider is ignored", () => {
+    const r1 = apply(newSession(), { kind: "compactionDelta", sessionID: "s", text: "x" });
+    expect(messagesOf(r1.state)).toEqual([]);
+    const r2 = apply(newSession(), {
+      kind: "compactionStarted",
+      sessionID: "s",
+      reason: "auto",
+      timestamp: 9
+    });
+    expect(messagesOf(r2.state)[0]?.id).toBe("compaction_live_9");
+  });
+});

@@ -227,4 +227,12 @@ describe("isEmptySession", () => {
       })
     ).toBe(false);
   });
+
+  it("a fork (copied history, zero usage) → not empty", () => {
+    const fork = {
+      ...base,
+      fork: { sessionID: "ses_p", boundary: { type: "through", messageID: "msg_1" } }
+    } as unknown as SessionV2Info;
+    expect(isEmptySession(fork)).toBe(false);
+  });
 });

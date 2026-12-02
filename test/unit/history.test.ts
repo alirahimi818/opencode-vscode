@@ -207,7 +207,7 @@ describe("messagesToViews", () => {
     expect(part?.output?.length).toBe(10000);
   });
 
-  it("skips agent-switched, model-switched and compaction", () => {
+  it("skips agent-switched and model-switched", () => {
     const views = messagesToViews("s", [
       { id: "as", time: { created: 1 }, type: "agent-switched", agent: "plan" },
       {
@@ -215,17 +215,69 @@ describe("messagesToViews", () => {
         time: { created: 2 },
         type: "model-switched",
         model: { id: "m", providerID: "p" }
-      },
-      {
-        id: "cp",
-        time: { created: 3 },
-        type: "compaction",
-        reason: "auto",
-        summary: "s",
-        recent: "r"
       }
     ]);
     expect(views).toEqual([]);
+  });
+
+  it("maps compaction entries (server 2.4.3: completed / failed / running)", () => {
+    const views = messagesToViews("s", [
+      {
+        id: "cp1",
+        time: { created: 3 },
+        type: "compaction",
+        status: "completed",
+        reason: "manual",
+        summary: "\n\n## Objective\n- x"
+      },
+      {
+        id: "cp2",
+        time: { created: 4 },
+        type: "compaction",
+        status: "failed",
+        reason: "auto",
+        error: { type: "compaction.unavailable", message: "Nothing to compact yet" }
+      },
+      {
+        id: "cp3",
+        time: { created: 5 },
+        type: "compaction",
+        status: "running",
+        reason: "auto",
+        summary: ""
+      }
+    ] as unknown as Parameters<typeof messagesToViews>[1]);
+    expect(views).toEqual([
+      {
+        id: "cp1",
+        sessionID: "s",
+        role: "system",
+        timestamp: 3,
+        text: "## Objective\n- x",
+        compaction: { status: "completed", reason: "manual", summary: "## Objective\n- x" }
+      },
+      {
+        id: "cp2",
+        sessionID: "s",
+        role: "system",
+        timestamp: 4,
+        text: "",
+        compaction: {
+          status: "failed",
+          reason: "auto",
+          summary: "",
+          error: "Nothing to compact yet"
+        }
+      },
+      {
+        id: "cp3",
+        sessionID: "s",
+        role: "system",
+        timestamp: 5,
+        text: "",
+        compaction: { status: "running", reason: "auto", summary: "" }
+      }
+    ]);
   });
 
   it("maps assistant errors with retryable=false", () => {

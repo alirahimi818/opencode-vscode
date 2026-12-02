@@ -165,6 +165,13 @@ describe("toChatEvent: agent switch", () => {
     expect(r).toEqual({ kind: "agentSwitched", sessionID: "ses_1", agent: "build" });
   });
 
+  it("maps the 2.4.3 name session.agent.selected", () => {
+    const r = toChatEvent(
+      ev("session.agent.selected", { sessionID: "ses_1", agent: "plan", previous: "build" })
+    );
+    expect(r).toEqual({ kind: "agentSwitched", sessionID: "ses_1", agent: "plan" });
+  });
+
   it("returns null for missing required fields", () => {
     expect(toChatEvent(ev("session.agent.switched", { agent: "plan" }))).toBeNull();
     expect(toChatEvent(ev("session.agent.switched", { sessionID: "ses_1" }))).toBeNull();
@@ -1224,5 +1231,72 @@ describe("truncateText", () => {
     expect(truncateText("short", 10)).toBe("short");
     expect(truncateText("123456", 4)).toBe("123…");
     expect(truncateText("123456", 6)).toBe("123456");
+  });
+});
+
+describe("toChatEvent: compaction and list events (server 2.4.3 names)", () => {
+  it("maps session.compaction.started and .delta", () => {
+    expect(
+      toChatEvent(
+        evAt(
+          "session.compaction.started",
+          { sessionID: "ses_1", reason: "manual", inputID: "msg_c" },
+          50
+        )
+      )
+    ).toEqual({
+      kind: "compactionStarted",
+      sessionID: "ses_1",
+      messageID: "msg_c",
+      reason: "manual",
+      timestamp: 50
+    });
+    expect(
+      toChatEvent(evAt("session.compaction.started", { sessionID: "ses_1", reason: "auto" }, 51))
+    ).toEqual({ kind: "compactionStarted", sessionID: "ses_1", reason: "auto", timestamp: 51 });
+    expect(
+      toChatEvent(ev("session.compaction.delta", { sessionID: "ses_1", text: "## O" }))
+    ).toEqual({ kind: "compactionDelta", sessionID: "ses_1", text: "## O" });
+    expect(toChatEvent(ev("session.compaction.delta", { sessionID: "ses_1" }))).toBeNull();
+  });
+
+  it("maps session.compaction.ended (without next.)", () => {
+    expect(
+      toChatEvent(evAt("session.compaction.ended", { sessionID: "ses_1", reason: "auto" }, 77))
+    ).toEqual({ kind: "compactionEnded", sessionID: "ses_1", timestamp: 77 });
+  });
+
+  it("maps session.compaction.failed with the error message", () => {
+    expect(
+      toChatEvent(
+        ev("session.compaction.failed", {
+          sessionID: "ses_1",
+          reason: "manual",
+          error: { type: "provider", message: "Context too large" }
+        })
+      )
+    ).toEqual({ kind: "compactionFailed", sessionID: "ses_1", message: "Context too large" });
+    expect(toChatEvent(ev("session.compaction.failed", { sessionID: "ses_1" }))).toEqual({
+      kind: "compactionFailed",
+      sessionID: "ses_1",
+      message: ""
+    });
+    expect(toChatEvent(ev("session.compaction.failed", {}))).toBeNull();
+  });
+
+  it("maps forked/archived/unarchived/moved/model.selected to a list refresh", () => {
+    for (const type of [
+      "session.forked",
+      "session.archived",
+      "session.unarchived",
+      "session.moved",
+      "session.model.selected"
+    ]) {
+      expect(toChatEvent(ev(type, { sessionID: "ses_9" }))).toEqual({
+        kind: "sessionListChanged",
+        sessionID: "ses_9"
+      });
+      expect(toChatEvent(ev(type, {}))).toBeNull();
+    }
   });
 });

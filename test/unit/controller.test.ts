@@ -208,6 +208,8 @@ interface Harness {
   formFetch: ReturnType<typeof vi.fn>;
   catalog: ReturnType<typeof vi.fn>;
   sessionMutate: ReturnType<typeof vi.fn>;
+  /** Fork (`POST /api/session/{id}/fork`, server 2.4.3). */
+  forkFetch: ReturnType<typeof vi.fn>;
   /** Jobs API (`/api/experimental/job…`, server 2.4.3): list + cancel. */
   jobFetch: ReturnType<typeof vi.fn>;
   revertFetch: ReturnType<typeof vi.fn>;
@@ -310,6 +312,16 @@ function makeHarness(options: { includeWorkspace?: boolean } = {}): Harness {
   const sessionMutate = vi.fn(
     async (_url: string, _init?: RequestInit) => new Response(null, { status: 204 })
   );
+  const forkFetch = vi.fn(
+    async (_url: string, _init?: RequestInit) =>
+      new Response(
+        JSON.stringify({ data: sessionInfo({ id: "ses_fork", title: "x (fork #1)" }) }),
+        {
+          status: 200,
+          headers: { "Content-Type": "application/json" }
+        }
+      )
+  );
   const jobFetch = vi.fn(async (url: string, _init?: RequestInit) =>
     /\/cancel$/.test(url)
       ? new Response(null, { status: 204 })
@@ -322,6 +334,23 @@ function makeHarness(options: { includeWorkspace?: boolean } = {}): Harness {
     const url = String(input);
     const method = String(init?.method ?? "GET").toUpperCase();
     if (/\/api\/experimental\/job/.test(url)) return jobFetch(url, init);
+    // Session list goes via direct GET (SDK 1.19.6 drops `archived`) –
+    // route through the `list` spy so its assertions keep their meaning.
+    if (method === "GET" && /\/api\/session\?/.test(url)) {
+      const q = new URL(url).searchParams;
+      const params: Record<string, unknown> = {};
+      for (const [k, v] of q) params[k] = k === "limit" ? Number(v) : v;
+      const result = (await list(params, {})) as {
+        data?: unknown;
+        error?: unknown;
+        response?: { status?: number } | null;
+      };
+      const failed = result.error !== undefined;
+      return new Response(JSON.stringify(failed ? result.error : (result.data ?? null)), {
+        status: failed ? (result.response?.status ?? 500) : 200,
+        headers: { "Content-Type": "application/json" }
+      });
+    }
     // Permission reply (server 2.4.x: direct POST with `decision`) → map
     // onto the existing spy so expectations stay the same.
     const perm = /\/api\/session\/([^/]+)\/permission\/([^/]+)\/reply$/.exec(url);
@@ -344,6 +373,7 @@ function makeHarness(options: { includeWorkspace?: boolean } = {}): Harness {
       }
     }
     if (/\/revert(\/|$)/.test(url)) return revertFetch(url, init);
+    if (/\/api\/session\/[^/]+\/fork$/.test(url)) return forkFetch(url, init);
     if ((method === "PATCH" || method === "DELETE") && /\/api\/session\/ses/.test(url)) {
       return sessionMutate(url, init);
     }
@@ -450,6 +480,7 @@ function makeHarness(options: { includeWorkspace?: boolean } = {}): Harness {
     formFetch,
     catalog,
     sessionMutate,
+    forkFetch,
     jobFetch,
     revertFetch,
     modelList,
@@ -3365,6 +3396,71 @@ describe("ChatController: Renaming and Deleting Sessions (Server)", () => {
       })
     );
     wv.send({ type: "deleteSession", sessionID: "ses_weg" });
+    await settle();
+    expect(c.notified.some((n) => n.kind === "error")).toBe(true);
+  });
+});
+
+describe("ChatController: Archive and Fork", () => {
+  it("archiveSession: PATCH { archived } and the chat leaves the list", async () => {
+    const h = makeHarness();
+    const c = makeController(h);
+    const wv = await sendInConnected(c);
+    h.list.mockResolvedValue(ok({ data: [] }));
+    wv.send({ type: "archiveSession", sessionID: "ses_a", archived: true });
+    await settle();
+    const [url, init] = h.sessionMutate.mock.calls.at(-1) as [string, RequestInit];
+    expect(url).toMatch(/\/api\/session\/ses_a$/);
+    expect(init.method).toBe("PATCH");
+    expect(JSON.parse(String(init.body))).toEqual({ archived: true });
+    const sl = wv.last("sessionList");
+    expect(sl && sl.type === "sessionList" ? sl.sessions.map((s) => s.id) : []).not.toContain(
+      "ses_a"
+    );
+  });
+
+  it("archived scope lists with archived=true", async () => {
+    const h = makeHarness();
+    const c = makeController(h);
+    const wv = makeWebview();
+    c.controller.registerWebview(wv.wv);
+    await connect(c);
+    wv.send({ type: "setSessionScope", scope: "archived" });
+    await settle();
+    const last = h.list.mock.calls.at(-1)?.[0] as { archived?: string };
+    expect(last.archived).toBe("true");
+    const sl = wv.last("sessionList");
+    expect(sl && sl.type === "sessionList" ? sl.scope : undefined).toBe("archived");
+  });
+
+  it("forkSession: POST fork, opens the fork, prefill goes into the input", async () => {
+    const h = makeHarness();
+    const c = makeController(h);
+    const wv = await sendInConnected(c, "Hello");
+    wv.send({ type: "forkSession", beforeMessageID: "msg_1", prefill: "Hello again" });
+    await settle();
+    const [url, init] = h.forkFetch.mock.calls[0] as [string, RequestInit];
+    expect(url).toMatch(/\/api\/session\/ses_[^/]+\/fork$/);
+    expect(JSON.parse(String(init.body))).toEqual({ before: "msg_1" });
+    expect(wv.last("chatState")).toMatchObject({ sessionID: "ses_fork" });
+    expect(wv.last("setInput")).toEqual({ type: "setInput", text: "Hello again" });
+  });
+
+  it("forkSession without a message forks the whole chat; errors become hints", async () => {
+    const h = makeHarness();
+    const c = makeController(h);
+    const wv = await sendInConnected(c);
+    wv.send({ type: "forkSession" });
+    await settle();
+    const [, init] = h.forkFetch.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual({});
+    h.forkFetch.mockResolvedValue(
+      new Response(
+        JSON.stringify({ _tag: "InvalidRequestError", message: "Cannot fork empty session" }),
+        { status: 400, headers: { "Content-Type": "application/json" } }
+      )
+    );
+    wv.send({ type: "forkSession" });
     await settle();
     expect(c.notified.some((n) => n.kind === "error")).toBe(true);
   });

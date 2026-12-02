@@ -27,6 +27,7 @@ import type {
   SubagentStatus,
   ToolFileDiff,
   SubagentResult,
+  CompactionView,
   TodoItem,
   WebviewToExtension
 } from "../protocol";
@@ -436,9 +437,13 @@ export class ChatApp {
     this.sessionScopeBar.setAttribute("role", "group");
     this.sessionScopeBar.setAttribute("aria-label", t(this.locale, "sessionScopeLabel"));
     this.sessionScopeBar.hidden = true;
-    const scopes: [SessionScope, "sessionScopeProject" | "sessionScopeAll"][] = [
+    const scopes: [
+      SessionScope,
+      "sessionScopeProject" | "sessionScopeAll" | "sessionScopeArchived"
+    ][] = [
       ["project", "sessionScopeProject"],
-      ["all", "sessionScopeAll"]
+      ["all", "sessionScopeAll"],
+      ["archived", "sessionScopeArchived"]
     ];
     for (const [scope, key] of scopes) {
       const b = el("button", "session-scope-btn", t(this.locale, key));
@@ -2929,8 +2934,10 @@ export class ChatApp {
   }
 
   private renderSessionScope(): void {
-    this.sessionScopeBar.hidden = !this.state.projectAvailable;
+    // Without a project only "All" and "Archived" make sense.
+    this.sessionScopeBar.hidden = false;
     for (const b of Array.from(this.sessionScopeBar.children) as HTMLElement[]) {
+      if (b.dataset.scope === "project") b.hidden = !this.state.projectAvailable;
       const on = b.dataset.scope === this.state.sessionScope;
       b.classList.toggle("active", on);
       b.setAttribute("aria-pressed", String(on));
@@ -2947,9 +2954,11 @@ export class ChatApp {
           "session-empty",
           t(
             this.locale,
-            this.state.projectAvailable && this.state.sessionScope === "project"
-              ? "noChatsInProject"
-              : "noChatsFound"
+            this.state.sessionScope === "archived"
+              ? "noArchivedChats"
+              : this.state.projectAvailable && this.state.sessionScope === "project"
+                ? "noChatsInProject"
+                : "noChatsFound"
           )
         )
       );
@@ -2963,8 +2972,8 @@ export class ChatApp {
       row.tabIndex = 0;
       const title = s.localTitle ?? s.title;
       const titleEl = el("span", "session-title", title);
-      // In the "All projects" scope: the session's project folder as a marker.
-      const folder = this.state.sessionScope === "all" ? folderName(s.location) : undefined;
+      // In the "All projects"/"Archived" scope: the project folder as a marker.
+      const folder = this.state.sessionScope !== "project" ? folderName(s.location) : undefined;
       const folderEl = folder ? el("span", "session-folder", folder) : null;
       if (folderEl) folderEl.title = s.location ?? "";
       const meta = el(
@@ -2983,12 +2992,25 @@ export class ChatApp {
         this.confirmDelete(s, row)
       );
       del.classList.add("session-delete");
+      const isArchived = this.state.sessionScope === "archived";
+      const archive = iconButton(
+        isArchived ? "unarchive" : "archive",
+        t(this.locale, isArchived ? "unarchiveChat" : "archiveChat"),
+        () => this.post({ type: "archiveSession", sessionID: s.id, archived: !isArchived })
+      );
       row.append(titleEl);
       if (folderEl) row.append(folderEl);
-      row.append(meta, tabBtn, rename, del);
+      row.append(meta, tabBtn, rename, archive, del);
       row.addEventListener("click", (e) => {
         const target = e.target as Node;
-        if (rename.contains(target) || tabBtn.contains(target) || del.contains(target)) return;
+        if (
+          rename.contains(target) ||
+          tabBtn.contains(target) ||
+          archive.contains(target) ||
+          del.contains(target)
+        ) {
+          return;
+        }
         if (row.dataset.confirming === "1") return;
         this.openSession(s.id);
       });
@@ -3169,8 +3191,9 @@ export class ChatApp {
     isLastUser: boolean,
     isLastAssistant: boolean
   ): void {
-    wrap.classList.remove("user", "assistant", "system");
+    wrap.classList.remove("user", "assistant", "system", "compaction");
     wrap.classList.add(msg.role);
+    if (msg.compaction) wrap.classList.add("compaction");
     wrap.dataset.id = msg.id;
     if (isLastUser || isLastAssistant) this.lastFlagged.add(msg.id);
     else this.lastFlagged.delete(msg.id);
@@ -3214,6 +3237,31 @@ export class ChatApp {
         )
       );
     }
+    // Fork: a new chat with the history up to here. On a user message
+    // "from here" (before it, the message goes into the composer of the
+    // fork – try a different wording); on an answer "after it".
+    if (!this.state.busy && !wrap.classList.contains("reverted")) {
+      if (msg.role === "user" && msg.id.startsWith("msg_")) {
+        actions.appendChild(
+          iconButton("fork", t(this.locale, "forkFromHere"), () =>
+            this.post({ type: "forkSession", beforeMessageID: msg.id, prefill: msg.text ?? "" })
+          )
+        );
+      } else if (msg.role === "assistant") {
+        const next = this.nextUserMessageAfter(msg.id);
+        if (next === null || next.id.startsWith("msg_")) {
+          actions.appendChild(
+            iconButton("fork", t(this.locale, "forkAfterAnswer"), () =>
+              this.post(
+                next === null
+                  ? { type: "forkSession" }
+                  : { type: "forkSession", beforeMessageID: next.id }
+              )
+            )
+          );
+        }
+      }
+    }
     if (msg.role === "user" && isLastUser && !this.state.busy) {
       actions.appendChild(
         iconButton("edit", t(this.locale, "editResend"), () => this.editResend(msg))
@@ -3250,7 +3298,9 @@ export class ChatApp {
       md.innerHTML = renderMarkdown(msg.text ?? "");
       body.appendChild(md);
     } else if (msg.role === "system") {
-      if (msg.subagentResult) {
+      if (msg.compaction) {
+        body.appendChild(this.buildCompaction(msg.id, msg.compaction));
+      } else if (msg.subagentResult) {
         body.appendChild(this.buildSubagentResult(msg.subagentResult, msg.text ?? ""));
       } else {
         const md = el("div", "md");
@@ -3515,6 +3565,38 @@ export class ChatApp {
       const part = this.subagentCards.get(card);
       if (part) this.fillSubagentCard(card, part);
     }
+  }
+
+  /**
+   * Compaction divider: "Compacting…" while running (summary streams in),
+   * "Context compacted" with the collapsible summary, or the failure reason.
+   */
+  private buildCompaction(id: string, c: CompactionView): HTMLElement {
+    const det = document.createElement("details");
+    det.className = "compaction-card " + c.status;
+    const head = el("summary", "compaction-summary");
+    head.appendChild(icon(c.status === "failed" ? "alert" : "compress", 14));
+    const label =
+      c.status === "running"
+        ? t(this.locale, "compactionRunning")
+        : c.status === "failed"
+          ? t(this.locale, "compactionFailed", {
+              reason: c.error ?? t(this.locale, "errUnknownServer")
+            })
+          : t(this.locale, "compactionDone");
+    head.appendChild(el("span", "compaction-label", label));
+    if (c.reason === "auto") {
+      head.appendChild(el("span", "compaction-reason", t(this.locale, "compactionAuto")));
+    }
+    if (c.status === "running") head.appendChild(el("span", "caret"));
+    det.appendChild(head);
+    if (c.summary.length > 0) {
+      const md = el("div", "md compaction-md");
+      md.innerHTML = renderMarkdown(c.summary);
+      det.appendChild(md);
+      this.applyOpenState(det, id, false);
+    }
+    return det;
   }
 
   private buildSubagentResult(result: SubagentResult, text: string): HTMLElement {
@@ -4288,6 +4370,18 @@ export class ChatApp {
       if (m && m.role === role) return m;
     }
     return undefined;
+  }
+
+  /** The first user message after `id` in the chat (null = none follows). */
+  private nextUserMessageAfter(id: string): ChatMessageView | null {
+    const msgs = this.state.messages;
+    const i = msgs.findIndex((m) => m.id === id);
+    if (i < 0) return null;
+    for (let j = i + 1; j < msgs.length; j++) {
+      const m = msgs[j];
+      if (m && m.role === "user") return m;
+    }
+    return null;
   }
 
   /** Copies a message as Markdown source or as plain text (Markdown syntax removed). */

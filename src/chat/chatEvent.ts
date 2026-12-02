@@ -209,6 +209,22 @@ export type ChatEvent =
   | { kind: "questionAsked"; sessionID: string; requestID: string; questions: QuestionInfo[] }
   | { kind: "questionResolved"; sessionID: string; requestID: string }
   | { kind: "compactionEnded"; sessionID: string; timestamp: number }
+  | { kind: "compactionFailed"; sessionID: string; message: string }
+  | {
+      kind: "compactionStarted";
+      sessionID: string;
+      /** ID of the compaction message (`inputID`), if the server sends it. */
+      messageID?: string;
+      reason: "auto" | "manual";
+      timestamp: number;
+    }
+  | { kind: "compactionDelta"; sessionID: string; text: string }
+  /**
+   * The session's list entry changed in a way the list must re-fetch
+   * (`session.forked`, `.archived`, `.unarchived`, `.moved`,
+   * `.model.selected` – server 2.4.3).
+   */
+  | { kind: "sessionListChanged"; sessionID: string }
   /**
    * Background job changed (event `experimental.job.updated`, live verified
    * 2.4.3): subagents (job ID = child session) and shell jobs.
@@ -498,6 +514,9 @@ export function toChatEvent(ev: V2Event, locale: Locale = "de"): ChatEvent | nul
         }
       };
     }
+    // Server 2.4.3 names it `session.agent.selected` (live schema); the
+    // older names stay for other server versions.
+    case "session.agent.selected":
     case "session.agent.switched":
     case "session.next.agent.switched": {
       if (!data || !isStr(data.sessionID) || !isStr(data.agent)) return null;
@@ -545,6 +564,43 @@ export function toChatEvent(ev: V2Event, locale: Locale = "de"): ChatEvent | nul
     case "session.execution.interrupted": {
       return data && isStr(data.sessionID) ? { kind: "idle", sessionID: data.sessionID } : null;
     }
+    case "session.compaction.started":
+    case "session.next.compaction.started": {
+      if (!data || !isStr(data.sessionID)) return null;
+      return {
+        kind: "compactionStarted",
+        sessionID: data.sessionID,
+        ...(isStr(data.inputID) && data.inputID.length > 0 ? { messageID: data.inputID } : {}),
+        reason: data.reason === "auto" ? "auto" : "manual",
+        timestamp: created
+      };
+    }
+    case "session.compaction.delta":
+    case "session.next.compaction.delta": {
+      if (!data || !isStr(data.sessionID) || !isStr(data.text)) return null;
+      return { kind: "compactionDelta", sessionID: data.sessionID, text: data.text };
+    }
+    case "session.compaction.failed":
+    case "session.next.compaction.failed": {
+      if (!data || !isStr(data.sessionID)) return null;
+      const err = isRecord(data.error) ? data.error : {};
+      return {
+        kind: "compactionFailed",
+        sessionID: data.sessionID,
+        message: isStr(err.message) && err.message.length > 0 ? err.message : ""
+      };
+    }
+    case "session.forked":
+    case "session.archived":
+    case "session.unarchived":
+    case "session.moved":
+    case "session.model.selected": {
+      return data && isStr(data.sessionID)
+        ? { kind: "sessionListChanged", sessionID: data.sessionID }
+        : null;
+    }
+    // Server 2.4.3 emits `session.compaction.ended` (no `next.`, live schema).
+    case "session.compaction.ended":
     case "session.next.compaction.ended": {
       // Compaction rewrites history asynchronously; the end event is the
       // reliable signal to reload the chat and update the usage display

@@ -481,51 +481,51 @@ describe("SessionService", () => {
     await expect(svc(api, 15).ping()).rejects.toMatchObject({ code: "unreachable" });
   });
 
-  it("listSessions fetches newest first and passes the search on", async () => {
+  /** Query of the n-th fetch call as a plain object. */
+  const queryOf = (fn: ReturnType<typeof mockFetch>, n = -1): Record<string, string> => {
+    const [url] = fn.mock.calls.at(n) as [string];
+    expect(new URL(url).pathname).toBe("/api/session");
+    return Object.fromEntries(new URL(url).searchParams);
+  };
+
+  it("listSessions fetches newest first and passes the search on (direct GET)", async () => {
     const { api, session } = makeApi();
-    session.list.mockResolvedValue(
-      ok({ data: [sessionInfo({ id: "a" }), sessionInfo({ id: "b" })], cursor: null })
-    );
-    const s = svc(api);
-    const list = await s.listSessions("foo");
+    const fn = mockFetch(200, {
+      data: [sessionInfo({ id: "a" }), sessionInfo({ id: "b" })],
+      cursor: null
+    });
+    const list = await svc(api).listSessions("foo");
     expect(list.map((x) => x.id)).toEqual(["a", "b"]);
-    expect(session.list).toHaveBeenCalledWith(
-      { order: "desc", limit: 200, search: "foo" },
-      expect.objectContaining({ signal: expect.any(AbortSignal) })
-    );
+    expect(queryOf(fn)).toEqual({ order: "desc", limit: "200", archived: "false", search: "foo" });
+    // SDK 1.19.6 drops `archived` – the SDK list must not be used here.
+    expect(session.list).not.toHaveBeenCalled();
   });
 
-  it("listSessions passes the project folder as directory", async () => {
-    const { api, session } = makeApi();
-    session.list.mockResolvedValue(ok({ data: [], cursor: null }));
+  it("listSessions passes the project folder as directory and the archive filter", async () => {
+    const { api } = makeApi();
+    const fn = mockFetch(200, { data: [], cursor: null });
     await svc(api).listSessions(undefined, "/w/proj");
-    expect(session.list).toHaveBeenCalledWith(
-      { order: "desc", limit: 200, directory: "/w/proj" },
-      expect.anything()
-    );
+    expect(queryOf(fn)).toEqual({
+      order: "desc",
+      limit: "200",
+      archived: "false",
+      directory: "/w/proj"
+    });
     await svc(api).listSessions("foo", "");
-    expect(session.list).toHaveBeenLastCalledWith(
-      { order: "desc", limit: 200, search: "foo" },
-      expect.anything()
-    );
+    expect(queryOf(fn)).toEqual({ order: "desc", limit: "200", archived: "false", search: "foo" });
+    await svc(api).listSessions(undefined, undefined, true);
+    expect(queryOf(fn)).toEqual({ order: "desc", limit: "200", archived: "true" });
   });
 
-  it("listSessions without search term and with an invalid response", async () => {
-    const { api, session } = makeApi();
-    session.list.mockResolvedValue(ok({ data: "broken" }));
-    const s = svc(api);
-    expect(await s.listSessions()).toEqual([]);
-    expect(session.list).toHaveBeenCalledWith(
-      { order: "desc", limit: 200 },
-      expect.objectContaining({ signal: expect.any(AbortSignal) })
-    );
+  it("listSessions with an invalid response → empty list", async () => {
+    const { api } = makeApi();
+    mockFetch(200, { data: "broken" });
+    expect(await svc(api).listSessions()).toEqual([]);
   });
 
   it("401 is classified as auth error", async () => {
-    const { api, session } = makeApi();
-    session.list.mockResolvedValue(
-      fail(401, { _tag: "UnauthorizedError", message: "Authentication required" })
-    );
+    const { api } = makeApi();
+    mockFetch(401, { _tag: "UnauthorizedError", message: "Authentication required" });
     await expect(svc(api).listSessions()).rejects.toMatchObject({
       name: "ChatServerError",
       code: "auth",
