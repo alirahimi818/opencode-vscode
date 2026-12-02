@@ -4,6 +4,15 @@ All notable changes to this project are documented in this file. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.2.3] – 2026-12-02
+
+### Changed
+
+- README: all screenshots retaken from the current UI (the "Background
+  tasks" image was missing), MCP servers shown, pinned prompt and the new
+  troubleshooting steps documented. The screenshots can now be regenerated
+  from `scripts/screenshots/`.
+
 ## [1.2.2] – 2026-12-02
 
 ### Added

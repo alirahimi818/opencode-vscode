@@ -89,7 +89,8 @@ npm-Paket `opencode-ai` installieren noch 1.x.
 - **MCP-Server** – Playwright, Context7 oder beliebige Server hinzufügen,
   Live-Status sehen, verbinden, deaktivieren oder entfernen. Gespeichert in
   `opencode.json`.
-- **Komfort** – im Chat suchen (`Strg+F`), nicht gesendete Entwürfe pro Chat,
+- **Komfort** – der Prompt, an dem gerade gearbeitet wird, bleibt beim Scrollen
+  oben angeheftet (Klick springt zurück), im Chat suchen (`Strg+F`), nicht gesendete Entwürfe pro Chat,
   `↑`/`↓`-Prompt-Verlauf, schnell auch bei sehr langen Chats, Oberfläche auf
   Deutsch und Englisch, vollwertiges Rechts-nach-links-Layout, dein
   VS-Code-Theme.
@@ -103,8 +104,8 @@ npm-Paket `opencode-ai` installieren noch 1.x.
 | ![Änderungs-Panel](media/screenshots/changes.png)           | ![Diff einer Änderung](media/screenshots/tool-diff.png)   |
 | **Im Chat suchen** (`Strg+F`)                               | **Ersteinrichtung**                                       |
 | ![Suchleiste](media/screenshots/search.png)                 | ![Einrichtungs-Banner](media/screenshots/setup.png)       |
-| **Hintergrund-Aufgaben**                                    |                                                           |
-| ![Hintergrund-Aufgaben](media/screenshots/background.png)   |                                                           |
+| **Hintergrund-Aufgaben**                                    | **MCP-Server**                                            |
+| ![Hintergrund-Aufgaben](media/screenshots/background.png)   | ![MCP-Server](media/screenshots/mcp.png)                  |
 
 ## Einstellungen
 
@@ -143,6 +144,8 @@ verwalten, MCP-Server verwalten.
 | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | „Server nicht erreichbar"                 | **Einrichtung prüfen** – findet OpenCode, startet den Hintergrund-Dienst oder sagt, was fehlt (mit Button zum Beheben). Entfernter Server? **Server-Adresse setzen** (auch im Offline-Banner). |
 | „OpenCode ist nicht installiert"          | **OpenCode installieren** im Banner, oder **Programm wählen…**, wenn es an einem ungewöhnlichen Ort liegt.                                                                                     |
+| „OpenCode ist zu alt" nach dem Upgrade    | Seit 1.2.1 behoben: OpenCode 2 in `~/.opencode/bin` wird genutzt, auch wenn eine alte 1.x-Datei im PATH davor steht. Nach dem Upgrade das Fenster neu laden.                                   |
+| „Port … wird bereits verwendet"           | Im Banner **Anderen Port verwenden** klicken – wählt einen freien Port (`opencode service set port`) und startet den Dienst neu.                                                               |
 | „Falsches Server-Passwort"                | **Server-Passwort setzen** nutzen (der lokale Server startet von selbst neu).                                                                                                                  |
 | `opencode.json` geändert, nichts passiert | **Lokalen Server neu starten** (Zahnrad-Menü im Chat).                                                                                                                                         |
 | Alles andere                              | **Diagnose ausgeben** und den Ausgabekanal _OpenCode Chat_ prüfen.                                                                                                                             |
@@ -158,6 +161,10 @@ npm test           # Unit- und Integrationstests (Mock-Server, keine Anbieter-Au
 npm run lint && npm run typecheck
 npm run package    # .vsix bauen und lokal installieren
 ```
+
+Die Screenshots im README entstehen in `scripts/screenshots/`: das echte
+Webview-Bundle mit Beispieldaten, gerendert mit Playwright (siehe Kommentare
+in `scenes.js` und `capture.js`).
 
 ## Lizenz
 

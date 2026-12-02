@@ -19,6 +19,15 @@ export default tseslint.config(
     }
   },
   {
+    // Screenshot harness: runs in the browser (scenes.js) or as a Playwright
+    // snippet that is a bare `async (page) => {…}` expression (capture.js).
+    files: ["scripts/screenshots/*.js"],
+    rules: {
+      "no-undef": "off",
+      "@typescript-eslint/no-unused-expressions": "off"
+    }
+  },
+  {
     files: ["**/*.mjs"],
     // Node build scripts: Node globals, console allowed
     rules: {

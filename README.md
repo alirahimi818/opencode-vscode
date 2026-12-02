@@ -83,7 +83,8 @@ package `opencode-ai` still install 1.x.
   custom agents.
 - **MCP servers** – add Playwright, Context7 or any server, see its live
   status, connect, disable or remove it. Saved to `opencode.json`.
-- **Comfort** – find in chat (`Ctrl+F`), unsent drafts kept per chat,
+- **Comfort** – the prompt being worked on stays pinned at the top while you
+  scroll (click it to jump back), find in chat (`Ctrl+F`), unsent drafts kept per chat,
   `↑`/`↓` prompt history, fast even with very long chats, English and German
   UI, first-class right-to-left layout, your VS Code theme.
 
@@ -96,8 +97,8 @@ package `opencode-ai` still install 1.x.
 | ![Changes panel](media/screenshots/changes.png)                 | ![Edit diff](media/screenshots/tool-diff.png) |
 | **Find in chat** (`Ctrl+F`)                                     | **First-run setup**                           |
 | ![Search bar](media/screenshots/search.png)                     | ![Setup banner](media/screenshots/setup.png)  |
-| **Background tasks**                                            |                                               |
-| ![Background tasks](media/screenshots/background.png)           |                                               |
+| **Background tasks**                                            | **MCP servers**                               |
+| ![Background tasks](media/screenshots/background.png)           | ![MCP servers](media/screenshots/mcp.png)     |
 
 ## Settings
 
@@ -130,13 +131,15 @@ diagnostics, manage skills, manage MCP servers.
 
 ## Troubleshooting
 
-| Problem                                  | Fix                                                                                                                                                                                                |
-| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| "Server not reachable"                   | Run **Check setup** – it finds OpenCode, starts the background service or tells you what is missing (with a button to fix it). Remote server? **Set server address** (also in the offline banner). |
-| "OpenCode is not installed"              | **Install OpenCode** in the banner, or **Choose program…** if it lives somewhere unusual.                                                                                                          |
-| "Wrong server password"                  | Use **Set server password** (the local server restarts by itself).                                                                                                                                 |
-| Changed `opencode.json`, nothing happens | **Restart local server** (gear menu in the chat).                                                                                                                                                  |
-| Anything else                            | **Print diagnostics** and check the _OpenCode Chat_ output channel.                                                                                                                                |
+| Problem                                     | Fix                                                                                                                                                                                                |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "Server not reachable"                      | Run **Check setup** – it finds OpenCode, starts the background service or tells you what is missing (with a button to fix it). Remote server? **Set server address** (also in the offline banner). |
+| "OpenCode is not installed"                 | **Install OpenCode** in the banner, or **Choose program…** if it lives somewhere unusual.                                                                                                          |
+| "OpenCode is too old" after upgrading       | Fixed in 1.2.1: OpenCode 2 in `~/.opencode/bin` is used even if an old 1.x binary comes first on the PATH. Reload the window after upgrading.                                                      |
+| "Port … is already used by another program" | Click **Use another port** in the banner – it picks a free port (`opencode service set port`) and starts the service again.                                                                        |
+| "Wrong server password"                     | Use **Set server password** (the local server restarts by itself).                                                                                                                                 |
+| Changed `opencode.json`, nothing happens    | **Restart local server** (gear menu in the chat).                                                                                                                                                  |
+| Anything else                               | **Print diagnostics** and check the _OpenCode Chat_ output channel.                                                                                                                                |
 
 Deleting and renaming sessions need OpenCode server 2.3.2 or newer.
 
@@ -149,6 +152,10 @@ npm test           # unit + integration tests (mock server, no provider calls)
 npm run lint && npm run typecheck
 npm run package    # build the .vsix and install it locally
 ```
+
+The README screenshots come from `scripts/screenshots/`: the real webview
+bundle with sample data, rendered by Playwright (see the comments in
+`scenes.js` and `capture.js`).
 
 ## License
 
