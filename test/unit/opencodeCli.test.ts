@@ -150,6 +150,52 @@ describe("checkCli", () => {
   it("missing without CLI", async () => {
     expect(await checkCli("opencode", linux([]), runner({}))).toEqual({ kind: "missing" });
   });
+
+  it("after `upgrade --major`: v2 in ~/.opencode/bin wins over an old 1.x first on the PATH", async () => {
+    const old = "/home/u/.local/bin/opencode";
+    const env = linux([old, cli], "/usr/bin:/home/u/.local/bin");
+    const r = await checkCli(
+      "opencode",
+      env,
+      runner({
+        [`${old} --version`]: { stdout: "1.19.6" },
+        [`${cli} --version`]: { stdout: "2.4.3" }
+      })
+    );
+    expect(r).toEqual({
+      kind: "ok",
+      command: cli,
+      version: "2.4.3",
+      source: "known",
+      shadowed: { command: old, version: "1.19.6" }
+    });
+  });
+
+  it("only outdated CLIs → outdated (the first one found)", async () => {
+    const old = "/home/u/.local/bin/opencode";
+    const r = await checkCli(
+      "opencode",
+      linux([old, cli]),
+      runner({
+        [`${old} --version`]: { stdout: "1.19.6" },
+        [`${cli} --version`]: { stdout: "1.2.0" }
+      })
+    );
+    expect(r).toEqual({ kind: "outdated", command: cli, version: "1.2.0" });
+  });
+
+  it("an explicitly configured CLI is not replaced", async () => {
+    const old = "/opt/oc1/opencode";
+    const r = await checkCli(
+      old,
+      linux([old, cli]),
+      runner({
+        [`${old} --version`]: { stdout: "1.19.6" },
+        [`${cli} --version`]: { stdout: "2.4.3" }
+      })
+    );
+    expect(r).toEqual({ kind: "outdated", command: old, version: "1.19.6" });
+  });
 });
 
 describe("installPlan", () => {

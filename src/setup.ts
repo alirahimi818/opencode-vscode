@@ -57,6 +57,8 @@ const WATCH_INTERVAL_MS = 3000;
 
 export class SetupFlow implements vscode.Disposable {
   private running: Promise<void> | null = null;
+  /** CLI accepted by the last successful check (reused for terminal/service commands). */
+  private okCli: string | null = null;
   private watchTimer: NodeJS.Timeout | undefined;
   private readonly terminals = new Map<vscode.Terminal, "install" | "login">();
   private readonly disposables: vscode.Disposable[] = [];
@@ -98,6 +100,7 @@ export class SetupFlow implements vscode.Disposable {
 
   private async doEnsure(reason: "auto" | "manual"): Promise<void> {
     const check = await checkCli(await this.deps.configuredCommand(), this.cliEnv(), this.run);
+    this.okCli = null;
     switch (check.kind) {
       case "missing": {
         const installCommand = installPlan(this.cliEnv())?.commandLine;
@@ -124,6 +127,12 @@ export class SetupFlow implements vscode.Disposable {
       case "ok":
         break;
     }
+    this.okCli = check.command;
+    if (check.shadowed) {
+      this.deps.log(
+        `[Einrichtung] ${check.shadowed.command} (Version ${check.shadowed.version}) ist veraltet und steht im PATH vor ${check.command} – verwendet wird ${check.command}.`
+      );
+    }
     this.deps.log(
       `[Dienst] OpenCode ${check.version} (${check.command}, Quelle: ${check.source}) – service start …`
     );
@@ -141,6 +150,9 @@ export class SetupFlow implements vscode.Disposable {
 
   /** Found CLI (for terminal commands), null = none. */
   async cliCommand(): Promise<string | null> {
+    // Prefer the CLI the last check accepted (may be a v2 binary behind an
+    // old 1.x one on the PATH).
+    if (this.okCli && this.cliEnv().exists(this.okCli)) return this.okCli;
     return locateCli(await this.deps.configuredCommand(), this.cliEnv())?.command ?? null;
   }
 

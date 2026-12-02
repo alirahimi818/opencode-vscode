@@ -155,6 +155,36 @@ export function locateCli(configured: string, e: CliEnv): LocatedCli | null {
   return null;
 }
 
+/**
+ * Every CLI the automatic search can see, in search order: all PATH hits,
+ * then the known install locations (deduplicated). Needed because the v2
+ * installer (also `opencode upgrade --major`) installs into
+ * `~/.opencode/bin` and leaves an old 1.x binary in e.g. `~/.local/bin`,
+ * which often comes first on the PATH.
+ */
+export function cliCandidates(e: CliEnv): LocatedCli[] {
+  const out: LocatedCli[] = [];
+  const seen = new Set<string>();
+  const add = (command: string, source: LocatedCli["source"]): void => {
+    const key = e.platform === "win32" ? command.toLowerCase() : command;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push({ command, source });
+  };
+  if (e.platform === "win32") {
+    const found = findInPath("opencode", e);
+    if (found) add(found, "path");
+  } else {
+    for (const dir of (e.env.PATH ?? "").split(":")) {
+      if (dir === "") continue;
+      const candidate = path.posix.join(dir, "opencode");
+      if (e.exists(candidate)) add(candidate, "path");
+    }
+  }
+  for (const p of knownCliPaths(e)) if (e.exists(p)) add(p, "known");
+  return out;
+}
+
 /** "opencode v2.3.2" / "2.4.3" → version; null = not recognizable. */
 export function parseCliVersion(output: string): { text: string; major: number } | null {
   const m = output.match(/(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?/);
@@ -163,12 +193,23 @@ export function parseCliVersion(output: string): { text: string; major: number }
 }
 
 export type CliCheck =
-  | { kind: "ok"; command: string; version: string; source: LocatedCli["source"] }
+  | {
+      kind: "ok";
+      command: string;
+      version: string;
+      source: LocatedCli["source"];
+      /** An outdated CLI found earlier in the search (e.g. 1.x first on the PATH). */
+      shadowed?: { command: string; version: string };
+    }
   | { kind: "missing" }
   | { kind: "outdated"; command: string; version: string }
   | { kind: "broken"; command: string; message: string };
 
-/** Finds the CLI and checks its version. */
+/**
+ * Finds the CLI and checks its version. An explicitly configured CLI is
+ * taken as is; with the automatic search an outdated hit does not end the
+ * search – the first OpenCode 2 among all candidates wins.
+ */
 export async function checkCli(
   configured: string,
   e: CliEnv = defaultCliEnv(),
@@ -176,6 +217,20 @@ export async function checkCli(
 ): Promise<CliCheck> {
   const located = locateCli(configured, e);
   if (!located) return { kind: "missing" };
+  const first = await checkOne(located, run);
+  if (first.kind === "ok" || located.source === "setting") return first;
+  for (const c of cliCandidates(e)) {
+    if (c.command === located.command) continue;
+    const r = await checkOne(c, run);
+    if (r.kind !== "ok") continue;
+    return first.kind === "outdated"
+      ? { ...r, shadowed: { command: first.command, version: first.version } }
+      : r;
+  }
+  return first;
+}
+
+async function checkOne(located: LocatedCli, run: CliRunner): Promise<CliCheck> {
   const r = await run(located.command, ["--version"], 20000);
   const version = parseCliVersion(`${r.stdout}\n${r.stderr}`);
   if (!version) {

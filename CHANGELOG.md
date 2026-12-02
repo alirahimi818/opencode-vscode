@@ -4,6 +4,16 @@ All notable changes to this project are documented in this file. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.2.1] – 2026-12-02
+
+### Fixed
+
+- "OpenCode is too old" after upgrading: `opencode upgrade --major` and the v2
+  installer put OpenCode 2 into `~/.opencode/bin` but leave the old 1.x
+  binary (e.g. in `~/.local/bin`), which comes first on the PATH. The
+  automatic search now checks all found CLIs and uses OpenCode 2; the log
+  names the outdated one.
+
 ## [1.2.0] – 2026-12-01
 
 ### Added
