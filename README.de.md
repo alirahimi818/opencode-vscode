@@ -49,7 +49,8 @@ npm-Paket `opencode-ai` installieren noch 1.x.
 ## Was du bekommst
 
 - **Chat** in der Seitenleiste oder als Editor-Tab – Markdown, hervorgehobener
-  Code mit Kopieren / Einfügen / Öffnen, Stoppen, Neu generieren,
+  Code mit Kopieren / Einfügen / Öffnen, jede Nachricht als Markdown oder
+  reiner Text kopieren, Stoppen, Neu generieren,
   Bearbeiten und erneut senden.
 - **Kontext** – aktive Datei und Auswahl werden automatisch angehängt,
   weitere Dateien per Büroklammer. Ein Ring zeigt die Auslastung des

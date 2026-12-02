@@ -255,6 +255,39 @@ export function iconButton(
   return btn;
 }
 
+/** How long a copy button shows its check mark after a click. */
+export const COPY_FEEDBACK_MS = 1500;
+
+/**
+ * Icon button for copy actions: runs onCopy, then shows a check mark (class `copied`) for
+ * COPY_FEEDBACK_MS before the original icon returns – visible confirmation of the click.
+ */
+export function copyButton(
+  name: IconName,
+  title: string,
+  onCopy: () => void,
+  extraClass = ""
+): HTMLButtonElement {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const btn = iconButton(
+    name,
+    title,
+    () => {
+      onCopy();
+      btn.replaceChildren(icon("check"));
+      btn.classList.add("copied");
+      if (timer !== undefined) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = undefined;
+        btn.replaceChildren(icon(name));
+        btn.classList.remove("copied");
+      }, COPY_FEEDBACK_MS);
+    },
+    extraClass
+  );
+  return btn;
+}
+
 /**
  * Reusable hover/focus tooltip around a trigger and popup content. The popup shows via CSS class
  * `tip-open`: on hover intent with ~250 ms delay (no flashing when the mouse passes over), immediately
@@ -342,7 +375,7 @@ export function decorateCodeBlocks(root: HTMLElement, post: PostFn, locale: Loca
     );
     const actions = el("div", "codeblock-actions");
     actions.appendChild(
-      iconButton("copy", t(locale, "copyCode"), () => post({ type: "copyText", text: source }))
+      copyButton("copy", t(locale, "copyCode"), () => post({ type: "copyText", text: source }))
     );
     actions.appendChild(
       iconButton("cursor", t(locale, "insertCode"), () =>

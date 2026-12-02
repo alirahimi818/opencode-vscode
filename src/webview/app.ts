@@ -38,6 +38,7 @@ type SlashEntry =
   | { kind: "manageSkills"; name: string };
 import { isExtensionMessage } from "../protocol";
 import { CatalogModal } from "./catalogModal";
+import { markdownToPlainText } from "./plainText";
 import { usageFor } from "../usage";
 import { PERMISSION_MODES, type PermissionMode } from "../chat/permissionMode";
 import { t, type Locale } from "../i18n";
@@ -53,6 +54,7 @@ import {
   GAUGE_CIRCUMFERENCE,
   icon,
   iconButton,
+  copyButton,
   renderMarkdown,
   ringGauge,
   tooltipWrap,
@@ -3193,7 +3195,10 @@ export class ChatApp {
     }
     const actions = el("span", "msg-actions");
     actions.appendChild(
-      iconButton("copy", t(this.locale, "copyMessage"), () => this.copyMessage(msg))
+      copyButton("copy", t(this.locale, "copyMessage"), () => this.copyMessage(msg, "markdown"))
+    );
+    actions.appendChild(
+      copyButton("type", t(this.locale, "copyMessagePlain"), () => this.copyMessage(msg, "plain"))
     );
     // Rewind to before this message (server messages only, not
     // during a response and not within the already discarded range).
@@ -3219,7 +3224,6 @@ export class ChatApp {
         iconButton("refresh", t(this.locale, "regenerate"), () => this.post({ type: "retry" }))
       );
     }
-    if (actions.children.length > 0) meta.appendChild(actions);
 
     const body = el("div", "msg-body");
     if (msg.role === "user") {
@@ -3278,7 +3282,10 @@ export class ChatApp {
       body.appendChild(err);
     }
 
-    wrap.replaceChildren(meta, body);
+    // Message actions sit below the message (under the bubble for user messages).
+    const footer = el("div", "msg-footer");
+    footer.appendChild(actions);
+    wrap.replaceChildren(meta, body, footer);
     decorateCodeBlocks(wrap, (m) => this.post(m), this.locale);
   }
 
@@ -4283,16 +4290,18 @@ export class ChatApp {
     return undefined;
   }
 
-  private copyMessage(msg: ChatMessageView): void {
-    if (msg.role === "user") {
-      this.post({ type: "copyText", text: msg.text ?? "" });
-      return;
+  /** Copies a message as Markdown source or as plain text (Markdown syntax removed). */
+  private copyMessage(msg: ChatMessageView, format: "markdown" | "plain"): void {
+    let source = msg.text ?? "";
+    if (msg.role === "assistant") {
+      const parts = (msg.parts ?? [])
+        .filter((p) => p.kind === "text")
+        .map((p) => p.text ?? "")
+        .join("\n\n");
+      if (parts.length > 0) source = parts;
     }
-    const parts = (msg.parts ?? [])
-      .filter((p) => p.kind === "text")
-      .map((p) => p.text ?? "")
-      .join("\n\n");
-    this.post({ type: "copyText", text: parts.length > 0 ? parts : (msg.text ?? "") });
+    const text = format === "plain" ? markdownToPlainText(source) : source;
+    this.post({ type: "copyText", text });
   }
 
   private editResend(msg: ChatMessageView): void {
@@ -4385,7 +4394,7 @@ function searchableText(m: ChatMessageView, everything: boolean): string {
 function highlightMatches(root: HTMLElement, q: string, thinking: boolean): HTMLElement[] {
   // Conversation only: thinking, tool/shell rows, diffs, tasks, subagent cards are left out.
   const skip =
-    "button, textarea, input, .earlier-btn, .msg-meta" +
+    "button, textarea, input, .earlier-btn, .msg-meta, .msg-footer" +
     (thinking ? "" : ", .reasoning, details.tool, .todo-card, .subagent-card");
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     acceptNode: (node) => {

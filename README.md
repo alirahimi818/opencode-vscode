@@ -48,7 +48,8 @@ package `opencode-ai` still install 1.x.
 ## What you get
 
 - **Chat** in the sidebar or as an editor tab – Markdown, highlighted code
-  with copy / insert / open, stop, regenerate, edit and resend.
+  with copy / insert / open, copy any message as Markdown or plain text,
+  stop, regenerate, edit and resend.
 - **Context** – the active file and selection are attached automatically;
   add any file with the paperclip. A ring shows how full the model's
   context is, with one-click **compact session**.

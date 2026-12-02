@@ -4,6 +4,22 @@ All notable changes to this project are documented in this file. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.3.1] – 2026-12-02
+
+### Added
+
+- **Copy as plain text:** Every message – yours and the agent's – has two
+  copy buttons: **Copy as Markdown** (the source, as before) and **Copy as
+  plain text** (Markdown syntax removed; lists keep their bullets, tables
+  become tab-separated, code stays verbatim).
+
+### Changed
+
+- Message actions (copy, rewind, edit, regenerate) moved from the header to
+  the end of each message.
+- Copy buttons (messages and code blocks) briefly show a check mark after a
+  click.
+
 ## [1.3.0] – 2026-12-02
 
 ### Added

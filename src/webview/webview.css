@@ -878,6 +878,15 @@ html[dir="rtl"] .settings-wrap {
   unicode-bidi: isolate;
 }
 
+.msg-footer {
+  display: flex;
+  padding-inline-start: 2px;
+}
+
+.msg.user .msg-footer {
+  justify-content: flex-end;
+}
+
 .msg-actions {
   display: inline-flex;
   gap: 2px;
@@ -886,8 +895,13 @@ html[dir="rtl"] .settings-wrap {
 }
 
 .msg:hover .msg-actions,
-.msg:focus-within .msg-actions {
+.msg:focus-within .msg-actions,
+.msg-actions:has(.copied) {
   opacity: 1;
+}
+
+.icon-btn.copied {
+  color: var(--vscode-testing-iconPassed, var(--vscode-charts-green));
 }
 
 .msg-body {
