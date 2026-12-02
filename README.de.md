@@ -1,4 +1,4 @@
-# OpenCode Chat for VS Code
+# OpenCode Agent Chat
 
 Ein KI-Coding-Agent in VS Code auf Basis von [OpenCode](https://opencode.ai):
 Chat mit Streaming-Antworten, Subagenten, die im Hintergrund arbeiten,
@@ -13,7 +13,7 @@ LLMs über Ollama oder LiteLLM, …) – unter Windows, WSL, Linux und macOS.
 ## Installation
 
 1. **Erweiterung installieren:** in der Erweiterungsansicht nach
-   **OpenCode Chat for VS Code** suchen oder `ext install twos.vscode-opencode-chat`
+   **OpenCode Agent Chat** suchen oder `ext install twos.vscode-opencode-chat`
    ausführen.
 2. **Chat öffnen** über das Symbol in der Titelleiste des Editors oder mit
    `Strg+Alt+C` (`Cmd+Alt+C`).

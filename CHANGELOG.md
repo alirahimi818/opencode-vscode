@@ -41,7 +41,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- Display name is now **OpenCode Chat for VS Code**; README and CHANGELOG
+- Display name is now **OpenCode Agent Chat**; README and CHANGELOG
   are in English (German README in `README.de.md`).
 - In automatic mode a single shared background service replaces one
   `opencode serve` per window – no more orphaned server processes. An unset
