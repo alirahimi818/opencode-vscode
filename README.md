@@ -57,12 +57,17 @@ package `opencode-ai` still install 1.x.
   add any file with the paperclip. A ring shows how full the model's
   context is, with one-click **compact session**.
 - **Sessions** – the same sessions as OpenCode itself: search, rename,
-  archive, delete; filtered to the current project, all projects or the
-  archive. **Fork** a chat from any message to try another direction.
+  archive, export (complete JSON transcript or Markdown), delete; filtered
+  to the current project, all projects or the archive. **Fork** a chat from any
+  message to try another direction.
 - **Permissions & questions** – _Ask_ (file changes and shell commands need
   your OK), _Auto_ (file changes allowed) or _Bypass_ – applied as OpenCode
   server rules, also to subagents. Requests from background agents show up in
-  the main chat.
+  the main chat. **Permissions** in the settings menu lists everything you
+  allowed with _Always_ in this project – remove a rule and OpenCode asks
+  again.
+- **Statistics** – chats, prompts, tokens, cost, daily activity, tool
+  reliability and models over 7 days, 30 days or all time.
 - **Send while it works** – type while the agent is busy: _Send now_ steers
   the running work, _Queue_ (`Alt+Enter`) waits until it is done, _Stop and
   send_ interrupts first (right-click the Send button). The same button stops

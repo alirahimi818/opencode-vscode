@@ -14,6 +14,14 @@ project adheres to [Semantic Versioning](https://semver.org/).
   this answer** continues in a new chat from that point.
 - **Archive:** Chats can be archived from the chat list; the new
   **Archived** filter shows them and restores them.
+- **Saved permissions:** Settings → **Permissions** lists the rules you
+  allowed with "Always" in this project (grouped by shell, edit, …); remove
+  one and OpenCode asks again.
+- **Statistics:** Settings → **Statistics** shows chats, prompts, model
+  steps, tokens, cost, active days, daily activity, tool calls with failures
+  and models – for 7 days, 30 days or all time.
+- **Export a chat:** The download button in the chat list saves a chat as
+  the complete JSON transcript (default) or as readable Markdown.
 - **Copy as plain text:** Every message – yours and the agent's – has two
   copy buttons: **Copy as Markdown** (the source, as before) and **Copy as
   plain text** (Markdown syntax removed; lists keep their bullets, tables

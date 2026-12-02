@@ -12,10 +12,13 @@ import type {
   LibrarySkillView,
   McpPresetView,
   McpServerView,
+  SavedPermissionView,
   SkillItem,
+  StatsRange,
+  StatsView,
   WebviewToExtension
 } from "../protocol";
-import { t, type CatalogKey, type Locale } from "../i18n";
+import { intlTag, t, type CatalogKey, type Locale } from "../i18n";
 import { el, icon, iconButton } from "./render";
 
 type Tab = CatalogTab;
@@ -63,7 +66,13 @@ export class CatalogModal {
   private readonly body: HTMLElement;
   private tab: Tab = "skills";
   /** Latest data per tab (null = loading). */
-  private data: Record<Tab, CatalogData | null> = { skills: null, mcp: null, agents: null };
+  private data: Record<Tab, CatalogData | null> = {
+    skills: null,
+    mcp: null,
+    agents: null,
+    permissions: null,
+    stats: null
+  };
   private query = "";
   private formOpen = false;
   /** MCP server whose removal is awaiting confirmation. */
@@ -100,7 +109,9 @@ export class CatalogModal {
     for (const [id, label, ic] of [
       ["skills", t(locale, "tabSkills"), "sparkle"],
       ["agents", t(locale, "tabAgents"), "chat"],
-      ["mcp", t(locale, "tabMcp"), "plug"]
+      ["mcp", t(locale, "tabMcp"), "plug"],
+      ["permissions", t(locale, "tabPermissions"), "shield"],
+      ["stats", t(locale, "tabStats"), "chart"]
     ] as const) {
       const b = el("button", "cm-tab");
       b.type = "button";
@@ -175,7 +186,11 @@ export class CatalogModal {
         ? this.renderSkills(data)
         : this.tab === "agents"
           ? this.renderAgents(data)
-          : this.renderMcp(data)
+          : this.tab === "permissions"
+            ? this.renderPermissions(data)
+            : this.tab === "stats"
+              ? this.renderStats(data)
+              : this.renderMcp(data)
     );
     if (focusedName) {
       this.body.querySelector<HTMLElement>(`[data-cm="${focusedName}"]`)?.focus();
@@ -614,6 +629,216 @@ export class CatalogModal {
     return form;
   }
 
+  // ---- Saved permissions -------------------------------------------------
+
+  private renderPermissions(data: CatalogData | null): HTMLElement {
+    const L = this.locale;
+    const root = el("div", "cm-pane");
+    const bar = el("div", "cm-toolbar");
+    bar.appendChild(el("div", "cm-hint", t(L, "permissionsIntro")));
+    root.appendChild(bar);
+    const list = el("div", "cm-list");
+    const rules = data?.savedPermissions ?? [];
+    if (data && rules.length === 0)
+      list.appendChild(el("div", "cm-empty", t(L, "permissionsEmpty")));
+    // Grouped by action (shell, edit, …) – one heading per group.
+    let group = "";
+    for (const r of rules) {
+      if (r.action !== group) {
+        group = r.action;
+        list.appendChild(el("div", "cm-group", r.action || "—"));
+      }
+      list.appendChild(this.permissionRow(r, Boolean(data?.busy)));
+    }
+    root.appendChild(list);
+    return root;
+  }
+
+  private permissionRow(r: SavedPermissionView, busy: boolean): HTMLElement {
+    const row = el("div", "cm-row");
+    const main = el("div", "cm-main");
+    const title = el("div", "cm-title");
+    title.append(icon("shield", 12), el("span", "cm-name cm-resource", r.resource || "*"));
+    main.appendChild(title);
+    const actions = el("div", "cm-actions");
+    const del = iconButton("trash", t(this.locale, "permissionDelete"), () =>
+      this.send({ kind: "deletePermission", id: r.id })
+    );
+    del.disabled = busy;
+    actions.appendChild(del);
+    row.append(main, actions);
+    return row;
+  }
+
+  // ---- Statistics ---------------------------------------------------------
+
+  private compact(n: number): string {
+    return new Intl.NumberFormat(intlTag(this.locale), {
+      notation: "compact",
+      maximumFractionDigits: 1
+    }).format(n);
+  }
+
+  private money(n: number): string {
+    return new Intl.NumberFormat(intlTag(this.locale), {
+      style: "currency",
+      currency: "USD",
+      currencyDisplay: "narrowSymbol",
+      maximumFractionDigits: n >= 100 ? 0 : 2
+    }).format(n);
+  }
+
+  private renderStats(data: CatalogData | null): HTMLElement {
+    const L = this.locale;
+    const root = el("div", "cm-pane");
+    const bar = el("div", "cm-toolbar");
+    bar.appendChild(el("div", "cm-hint", t(L, "statsAllProjects")));
+    const seg = el("div", "cm-seg");
+    seg.setAttribute("role", "group");
+    const current: StatsRange = data?.stats?.range ?? "30d";
+    for (const [range, key] of [
+      ["7d", "statsRange7d"],
+      ["30d", "statsRange30d"],
+      ["all", "statsRangeAll"]
+    ] as const) {
+      const b = button(t(L, key), () => {
+        if (range !== current) this.send({ kind: "statsRange", range });
+      });
+      b.classList.add("cm-seg-btn");
+      b.classList.toggle("active", range === current);
+      b.setAttribute("aria-pressed", String(range === current));
+      seg.appendChild(b);
+    }
+    bar.appendChild(seg);
+    root.appendChild(bar);
+    const s = data?.stats;
+    if (!s) return root;
+    if (s.steps === 0 && s.prompts === 0) {
+      root.appendChild(el("div", "cm-empty", t(L, "statsEmpty")));
+      return root;
+    }
+    root.append(this.statsKpis(s), this.statsActivity(s));
+    if (s.tools.usage.length > 0) root.appendChild(this.statsTools(s));
+    if (s.models.length > 0) root.appendChild(this.statsModels(s));
+    return root;
+  }
+
+  private statsKpis(s: StatsView): HTMLElement {
+    const L = this.locale;
+    const grid = el("div", "cm-kpis");
+    const kpi = (label: string, value: string, hint?: string): void => {
+      const box = el("div", "cm-kpi");
+      box.append(el("div", "cm-kpi-value", value), el("div", "cm-kpi-label", label));
+      if (hint) box.title = hint;
+      grid.appendChild(box);
+    };
+    const tk = s.tokens;
+    kpi(t(L, "statsSessions"), this.compact(s.sessions));
+    kpi(t(L, "statsPrompts"), this.compact(s.prompts));
+    kpi(t(L, "statsSteps"), this.compact(s.steps));
+    kpi(t(L, "statsSubagents"), this.compact(s.subagents));
+    kpi(t(L, "statsCost"), this.money(s.cost));
+    kpi(
+      t(L, "statsTokens"),
+      this.compact(tk.input + tk.output + tk.reasoning + tk.cacheRead),
+      t(L, "statsTokensDetail", {
+        input: this.compact(tk.input),
+        output: this.compact(tk.output),
+        reasoning: this.compact(tk.reasoning)
+      })
+    );
+    kpi(t(L, "statsActiveDays"), String(s.activeDays));
+    kpi(t(L, "statsStreak"), t(L, "statsStreakValue", { n: s.streak }));
+    return grid;
+  }
+
+  /** One bar per day; days without activity in between are filled with 0. */
+  private statsActivity(s: StatsView): HTMLElement {
+    const L = this.locale;
+    const section = el("div", "cm-list");
+    section.appendChild(el("div", "cm-group", t(L, "statsActivity")));
+    const days = fillDays(s.activity, 120);
+    const max = Math.max(1, ...days.map((d) => d.steps));
+    const chart = el("div", "cm-bars");
+    chart.setAttribute("role", "img");
+    for (const d of days) {
+      const bar = el("div", "cm-bar");
+      const fill = el("div", "cm-bar-fill");
+      fill.style.height = `${Math.max(d.steps > 0 ? 4 : 0, (d.steps / max) * 100)}%`;
+      bar.appendChild(fill);
+      bar.title = `${d.date}: ${d.steps.toLocaleString(intlTag(L))}`;
+      chart.appendChild(bar);
+    }
+    chart.setAttribute("aria-label", t(L, "statsActivity"));
+    const axis = el("div", "cm-bars-axis");
+    axis.append(
+      el("span", undefined, days[0]?.date ?? ""),
+      el("span", undefined, days.at(-1)?.date ?? "")
+    );
+    section.append(chart, axis);
+    return section;
+  }
+
+  private statsTools(s: StatsView): HTMLElement {
+    const L = this.locale;
+    const section = el("div", "cm-list");
+    const head = el("div", "cm-group cm-group-row");
+    head.append(
+      el("span", undefined, t(L, "statsTools")),
+      el(
+        "span",
+        "cm-status",
+        t(L, "statsToolCalls", {
+          calls: this.compact(s.tools.calls),
+          failed: this.compact(s.tools.failed)
+        })
+      )
+    );
+    section.appendChild(head);
+    const top = s.tools.usage.slice(0, 10);
+    const max = Math.max(1, ...top.map((u) => u.calls));
+    for (const u of top) {
+      const row = el("div", "cm-meter-row");
+      const meter = el("div", "cm-meter");
+      const ok = el("div", "cm-meter-ok");
+      ok.style.width = `${((u.calls - u.failed) / max) * 100}%`;
+      const bad = el("div", "cm-meter-bad");
+      bad.style.width = `${(u.failed / max) * 100}%`;
+      meter.append(ok, bad);
+      const value = el("span", "cm-meter-value", this.compact(u.calls));
+      if (u.failed > 0)
+        value.appendChild(el("span", "cm-err-text", ` · ${this.compact(u.failed)} ✕`));
+      row.append(el("span", "cm-meter-name", u.name), meter, value);
+      section.appendChild(row);
+    }
+    return section;
+  }
+
+  private statsModels(s: StatsView): HTMLElement {
+    const L = this.locale;
+    const section = el("div", "cm-list");
+    section.appendChild(el("div", "cm-group", t(L, "statsModels")));
+    for (const m of s.models) {
+      const row = el("div", "cm-row");
+      const main = el("div", "cm-main");
+      main.append(
+        el("div", "cm-name", m.model),
+        el(
+          "div",
+          "cm-desc",
+          t(L, "statsModelLine", {
+            steps: this.compact(m.steps),
+            tokens: this.compact(m.tokens),
+            cost: this.money(m.cost)
+          })
+        )
+      );
+      row.appendChild(main);
+      section.appendChild(row);
+    }
+    return section;
+  }
+
   private renderMcp(data: CatalogData | null): HTMLElement {
     const L = this.locale;
     const root = el("div", "cm-pane");
@@ -857,4 +1082,26 @@ export class CatalogModal {
     );
     return form;
   }
+}
+
+/**
+ * Continuous days between the first and last entry (YYYY-MM-DD, UTC date
+ * math), missing days as 0 – at most the last `maxDays`.
+ */
+export function fillDays(
+  activity: { date: string; steps: number }[],
+  maxDays: number
+): { date: string; steps: number }[] {
+  if (activity.length === 0) return [];
+  const byDate = new Map(activity.map((a) => [a.date, a.steps]));
+  const parse = (d: string): number => Date.parse(d + "T00:00:00Z");
+  const first = parse(activity[0]!.date);
+  const last = parse(activity[activity.length - 1]!.date);
+  if (!Number.isFinite(first) || !Number.isFinite(last) || last < first) return activity;
+  const out: { date: string; steps: number }[] = [];
+  for (let ts = last; ts >= first && out.length < maxDays; ts -= 86_400_000) {
+    const date = new Date(ts).toISOString().slice(0, 10);
+    out.push({ date, steps: byDate.get(date) ?? 0 });
+  }
+  return out.reverse();
 }

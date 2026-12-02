@@ -912,6 +912,55 @@ export class SessionService {
   }
 
   /**
+   * Saved permissions ("always allow") of the project at `location`
+   * (`GET /api/permission/saved`, project from the location; live verified
+   * 2.4.3: `{ data: [{ id: "psv_…", projectID, action, resource, time }] }`).
+   */
+  async listSavedPermissions(location?: { directory: string }): Promise<unknown> {
+    const res = await this.call((signal) =>
+      this.getJson("/api/permission/saved" + locationQuery(location), signal)
+    );
+    this.assertOk(res);
+    return res.data;
+  }
+
+  /** Removes a saved permission (`DELETE /api/permission/saved/{id}` → 204). */
+  async deleteSavedPermission(id: string): Promise<void> {
+    const path = `/api/permission/saved/${encodeURIComponent(id)}`;
+    const res = await this.call((signal) => this.request("DELETE", path, undefined, signal));
+    this.ensureNoError(res);
+  }
+
+  /**
+   * Usage statistics of all projects (`GET /api/experimental/session/stats`,
+   * live verified 2.4.3). `from` in Unix ms (omitted = since the first
+   * message); activity grouped per day in `timezone`.
+   */
+  async getStats(from: number | undefined, timezone: string | undefined): Promise<unknown> {
+    const q = new URLSearchParams({ tools: "detail" });
+    if (from !== undefined) q.set("from", String(Math.floor(from)));
+    if (timezone) q.set("timezone", timezone);
+    const res = await this.call((signal) =>
+      this.getJson(`/api/experimental/session/stats?${q.toString()}`, signal)
+    );
+    this.assertOk(res);
+    return res.data;
+  }
+
+  /**
+   * Complete transcript of a chat (`GET /api/experimental/session/{id}/export`
+   * → `{ data: { info: Session.Info, messages: Session.Message[] } }`, live
+   * verified 2.4.3). The matching import route answered 500 for a re-import
+   * under a new ID, so it is not used.
+   */
+  async exportSession(sessionID: string): Promise<unknown> {
+    const path = `/api/experimental/session/${encodeURIComponent(sessionID)}/export`;
+    const res = await this.call((signal) => this.getJson(path, signal));
+    this.assertOk(res);
+    return res.data;
+  }
+
+  /**
    * Deletes the session permanently (`DELETE /api/session/{id}` → 204, event
    * `session.deleted`; child sessions are deleted too – live verified).
    */

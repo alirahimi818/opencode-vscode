@@ -30,6 +30,9 @@ import type {
   QuestionCard,
   SessionScope,
   SessionSummary,
+  SavedPermissionView,
+  StatsRange,
+  StatsView,
   WebviewToExtension
 } from "./protocol";
 import { isWebviewMessage } from "./protocol";
@@ -40,6 +43,13 @@ import type { ChatEvent } from "./chat/chatEvent";
 import type { ChatSessionState } from "./chat/chatState";
 import { createChatSessionState, messagesOf, reduceChatEvent } from "./chat/chatState";
 import { messagesToViews } from "./chat/history";
+import {
+  sessionToMarkdown,
+  statsFrom,
+  toExportedSession,
+  toSavedPermissions,
+  toStatsView
+} from "./chat/insights";
 import { toPromptInput } from "./chat/context";
 import type { SubagentJobStatus } from "./chat/chatEvent";
 import { subagentResultOf } from "./chat/agentParts";
@@ -120,6 +130,15 @@ export interface ChatControllerActions {
   ): void | Promise<void>;
   /** Optional: run an action from the management modal. */
   catalogAction?(action: CatalogAction, target?: WebviewLike): void | Promise<void>;
+  /**
+   * Optional: save an exported chat (save dialog: Markdown or JSON).
+   * Returns the chosen file path, undefined = cancelled.
+   */
+  saveExport?(file: {
+    title: string;
+    markdown: string;
+    json: string;
+  }): Promise<string | undefined> | string | undefined;
   /** Optional: set the server address manually (extension input box). */
   setServerUrl?: () => void | Promise<void>;
   /** Optional: search bar open/closed (context key for keybindings). */
@@ -2330,6 +2349,56 @@ export class ChatController {
     return this.skills;
   }
 
+  /** Saved permissions of the open project (throws ChatServerError). */
+  async listSavedPermissions(): Promise<SavedPermissionView[]> {
+    const s = this.sessions;
+    if (!s) return [];
+    return toSavedPermissions(await s.listSavedPermissions(this.catalogLocation()));
+  }
+
+  /** Removes a saved permission – the server asks again next time. */
+  async deleteSavedPermission(id: string): Promise<void> {
+    const s = this.sessions;
+    if (!s) return;
+    await s.deleteSavedPermission(id);
+    this.logLine(`Saved permission removed: ${id}`);
+  }
+
+  /** Usage statistics of all projects for a range (undefined without connection). */
+  async getStats(range: StatsRange): Promise<StatsView | undefined> {
+    const s = this.sessions;
+    if (!s) return undefined;
+    let timezone: string | undefined;
+    try {
+      timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    } catch {
+      timezone = undefined;
+    }
+    return toStatsView(await s.getStats(statsFrom(range), timezone), range);
+  }
+
+  /**
+   * Exports a chat: complete transcript as JSON plus a readable Markdown
+   * version; the extension asks where to save it.
+   */
+  async exportSession(sessionID: string): Promise<void> {
+    const s = this.sessions;
+    if (!s || !this.actions.saveExport) return;
+    const raw = await s.exportSession(sessionID);
+    const exported = toExportedSession(raw);
+    if (!exported) throw new ChatServerError("unknown", t(this.locale, "errUnknownServer"));
+    const data = (raw as { data: unknown }).data;
+    const file = await this.actions.saveExport({
+      title: exported.title,
+      markdown: sessionToMarkdown(sessionID, exported, this.locale),
+      json: JSON.stringify(data, null, 2) + "\n"
+    });
+    if (file) {
+      this.logLine(`Session exported: ${sessionID} → ${file}`);
+      this.notify(t(this.locale, "exportSaved", { file }), "info");
+    }
+  }
+
   /** MCP server status (throws ChatServerError; empty list without connection). */
   async listMcp(): Promise<McpServerItem[]> {
     const s = this.sessions;
@@ -3131,6 +3200,13 @@ export class ChatController {
       case "renameSession":
         try {
           await this.renameSession(msg.sessionID, msg.title);
+        } catch (err) {
+          this.notifyError(err);
+        }
+        return;
+      case "exportSession":
+        try {
+          await this.exportSession(msg.sessionID);
         } catch (err) {
           this.notifyError(err);
         }

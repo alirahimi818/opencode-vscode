@@ -725,6 +725,15 @@ export class ChatApp {
       item("plug", t(this.locale, "tabMcp"), t(this.locale, "settingsMcpDesc"), () =>
         this.catalog?.open("mcp")
       ),
+      item(
+        "shield",
+        t(this.locale, "tabPermissions"),
+        t(this.locale, "settingsPermissionsDesc"),
+        () => this.catalog?.open("permissions")
+      ),
+      item("chart", t(this.locale, "tabStats"), t(this.locale, "settingsStatsDesc"), () =>
+        this.catalog?.open("stats")
+      ),
       (this.todoItem = item("check", t(this.locale, "todoMenuLabel"), "", () => {
         if (this.todoEnabled === undefined) return;
         this.post({ type: "setTodo", enabled: !this.todoEnabled });
@@ -3000,12 +3009,16 @@ export class ChatApp {
       );
       row.append(titleEl);
       if (folderEl) row.append(folderEl);
-      row.append(meta, tabBtn, rename, archive, del);
+      const exportBtn = iconButton("download", t(this.locale, "exportChat"), () =>
+        this.post({ type: "exportSession", sessionID: s.id })
+      );
+      row.append(meta, tabBtn, rename, exportBtn, archive, del);
       row.addEventListener("click", (e) => {
         const target = e.target as Node;
         if (
           rename.contains(target) ||
           tabBtn.contains(target) ||
+          exportBtn.contains(target) ||
           archive.contains(target) ||
           del.contains(target)
         ) {

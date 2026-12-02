@@ -104,7 +104,10 @@ export type IconName =
   | "chevron-down"
   | "archive"
   | "unarchive"
-  | "fork";
+  | "fork"
+  | "shield"
+  | "chart"
+  | "download";
 
 const ICON_PATHS: Record<IconName, string[]> = {
   chat: [
@@ -197,6 +200,9 @@ const ICON_PATHS: Record<IconName, string[]> = {
     "M12 17v-6",
     "M9.5 13.5 12 11l2.5 2.5"
   ],
+  shield: ["M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"],
+  chart: ["M3 3v18h18", "M8 17v-6", "M13 17V7", "M18 17v-3"],
+  download: ["M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4", "M7 10l5 5 5-5", "M12 15V3"],
   fork: [
     "M6 3v12",
     "M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",

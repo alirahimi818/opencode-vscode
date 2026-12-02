@@ -2473,7 +2473,14 @@ html[dir="rtl"] .settings-wrap {
 .cm-tabs {
   display: flex;
   flex: 1;
+  min-width: 0;
   gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.cm-tab {
+  flex: none;
 }
 
 .cm-tab {
@@ -2802,6 +2809,134 @@ textarea.cm-input {
   border-radius: 8px;
   color: var(--vscode-badge-foreground);
   background: var(--vscode-badge-background);
+}
+
+/* ---- Saved permissions ---- */
+
+.cm-resource {
+  font-weight: 500;
+  word-break: break-all;
+}
+
+/* ---- Statistics ---- */
+
+.cm-seg {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--oc-radius-sm);
+  background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-input-border, transparent);
+}
+
+.cm-btn.cm-seg-btn {
+  padding: 2px 8px;
+  border: none;
+  background: transparent;
+  color: var(--vscode-descriptionForeground);
+}
+
+.cm-btn.cm-seg-btn.active {
+  color: var(--vscode-button-foreground);
+  background: var(--vscode-button-background);
+}
+
+.cm-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  gap: 6px;
+}
+
+.cm-kpi {
+  padding: 8px 10px;
+  border-radius: var(--oc-radius-sm);
+  background: color-mix(in srgb, var(--vscode-foreground) 4%, transparent);
+}
+
+.cm-kpi-value {
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.cm-kpi-label {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground);
+}
+
+.cm-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 72px;
+  padding: 4px 0;
+}
+
+.cm-bar {
+  flex: 1;
+  min-width: 2px;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--vscode-foreground) 5%, transparent);
+}
+
+.cm-bar-fill {
+  width: 100%;
+  border-radius: 2px;
+  background: var(--vscode-charts-blue, var(--vscode-focusBorder));
+}
+
+.cm-bar:hover .cm-bar-fill {
+  opacity: 0.75;
+}
+
+.cm-bars-axis {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: var(--vscode-descriptionForeground);
+  direction: ltr;
+}
+
+.cm-meter-row {
+  display: grid;
+  grid-template-columns: minmax(70px, 25%) 1fr auto;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+}
+
+.cm-meter-name {
+  font-family: var(--oc-mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cm-meter {
+  display: flex;
+  height: 8px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--vscode-foreground) 5%, transparent);
+}
+
+.cm-meter-ok {
+  background: var(--vscode-charts-blue, var(--vscode-focusBorder));
+}
+
+.cm-meter-bad {
+  background: var(--oc-err);
+}
+
+.cm-meter-value {
+  font-variant-numeric: tabular-nums;
+  color: var(--vscode-descriptionForeground);
+  white-space: nowrap;
 }
 
 .cm-empty {

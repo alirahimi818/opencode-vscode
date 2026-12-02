@@ -16,6 +16,7 @@ import { SetupFlow } from "./setup";
 import { excerptFromPatch, reconstructFromPatch } from "./chat/patch";
 import { normalizeWorkspacePath } from "./chat/paths";
 import { LocalTitleStore } from "./chat/sessions";
+import { exportFileName } from "./chat/insights";
 import { resolveLocale, t, type Locale } from "./i18n";
 import { ChatController, type ChatControllerActions, type WebviewLike } from "./chatController";
 import {
@@ -1282,12 +1283,39 @@ function createActions(
     requestPasswordChange,
     setServerUrl: requestServerUrlChange,
     confirmBypassMode: () => confirmBypassMode(locale, globalState),
+    saveExport: (file) => saveExport(locale, file),
     openCatalog: catalog?.open,
     catalogAction: catalog?.action,
     setupAction,
     setTodoEnabled,
     setSearchOpen
   };
+}
+
+/**
+ * Save dialog for an exported chat: the chosen extension decides the
+ * format (.md = readable Markdown, otherwise the complete JSON transcript –
+ * the default).
+ */
+async function saveExport(
+  locale: Locale,
+  file: { title: string; markdown: string; json: string }
+): Promise<string | undefined> {
+  const folder = vscode.workspace.workspaceFolders?.[0]?.uri;
+  const name = exportFileName(file.title || t(locale, "exportUntitled"), "json");
+  const uri = await vscode.window.showSaveDialog({
+    title: t(locale, "exportChat"),
+    defaultUri: folder ? vscode.Uri.joinPath(folder, name) : undefined,
+    filters: {
+      [t(locale, "exportFilterJson")]: ["json"],
+      [t(locale, "exportFilterMarkdown")]: ["md"]
+    }
+  });
+  if (!uri) return undefined;
+  const lower = uri.path.toLowerCase();
+  const text = lower.endsWith(".md") || lower.endsWith(".markdown") ? file.markdown : file.json;
+  await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode(text));
+  return uri.scheme === "file" ? uri.fsPath : uri.toString();
 }
 
 const DIFF_SCHEME = "opencodechat-diff";

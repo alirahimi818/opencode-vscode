@@ -374,6 +374,17 @@ function makeHarness(options: { includeWorkspace?: boolean } = {}): Harness {
     }
     if (/\/revert(\/|$)/.test(url)) return revertFetch(url, init);
     if (/\/api\/session\/[^/]+\/fork$/.test(url)) return forkFetch(url, init);
+    if (/\/api\/experimental\/session\/[^/]+\/export$/.test(url)) {
+      return new Response(
+        JSON.stringify({
+          data: {
+            info: sessionInfo({ title: "My chat" }),
+            messages: [{ id: "msg_u", time: { created: 1 }, type: "user", text: "Hi there" }]
+          }
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
     if ((method === "PATCH" || method === "DELETE") && /\/api\/session\/ses/.test(url)) {
       return sessionMutate(url, init);
     }
@@ -3463,6 +3474,47 @@ describe("ChatController: Archive and Fork", () => {
     wv.send({ type: "forkSession" });
     await settle();
     expect(c.notified.some((n) => n.kind === "error")).toBe(true);
+  });
+});
+
+describe("ChatController: Export", () => {
+  it("exportSession hands Markdown and JSON to saveExport and reports the file", async () => {
+    const h = makeHarness();
+    const saveExport = vi.fn(async () => "/w/My chat.md");
+    h.actions.saveExport = saveExport;
+    const c = makeController(h);
+    const wv = makeWebview();
+    c.controller.registerWebview(wv.wv);
+    await connect(c);
+    wv.send({ type: "exportSession", sessionID: "ses_a" });
+    await settle();
+    expect(saveExport).toHaveBeenCalledTimes(1);
+    const arg = (
+      saveExport.mock.calls[0] as unknown as [{ title: string; markdown: string; json: string }]
+    )[0];
+    expect(arg.title).toBe("My chat");
+    expect(arg.markdown).toMatch(/^# My chat\n\n## (You|Du) · /);
+    expect(arg.markdown).toContain("Hi there");
+    expect(JSON.parse(arg.json)).toMatchObject({
+      info: { title: "My chat" },
+      messages: [{ id: "msg_u" }]
+    });
+    expect(c.notified.some((n) => n.kind === "info" && n.text.includes("/w/My chat.md"))).toBe(
+      true
+    );
+  });
+
+  it("a cancelled save dialog reports nothing", async () => {
+    const h = makeHarness();
+    h.actions.saveExport = vi.fn(async () => undefined);
+    const c = makeController(h);
+    const wv = makeWebview();
+    c.controller.registerWebview(wv.wv);
+    await connect(c);
+    const before = c.notified.length;
+    wv.send({ type: "exportSession", sessionID: "ses_a" });
+    await settle();
+    expect(c.notified.length).toBe(before);
   });
 });
 

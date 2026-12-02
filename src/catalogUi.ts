@@ -33,7 +33,14 @@ import {
 import { SKILL_LIBRARY, librarySkillFile } from "./chat/skillLibrary";
 import { AGENT_LIBRARY, libraryAgentFile } from "./chat/agentLibrary";
 import { t, type Locale } from "./i18n";
-import type { AgentView, CatalogAction, CatalogData, CatalogTab, McpServerView } from "./protocol";
+import type {
+  AgentView,
+  CatalogAction,
+  CatalogData,
+  CatalogTab,
+  McpServerView,
+  StatsRange
+} from "./protocol";
 import {
   agentAuthoringPrompt,
   agentFileCandidates,
@@ -49,6 +56,9 @@ export interface CatalogDeps {
 }
 
 type Scope = "project" | "global";
+
+/** Range of the statistics tab (kept while the window lives). */
+let statsRange: StatsRange = "30d";
 type Notice = CatalogData["notice"];
 
 async function exists(file: string): Promise<boolean> {
@@ -142,7 +152,27 @@ export async function sendCatalog(
   extra: { busy?: string; notice?: Notice } = {}
 ): Promise<void> {
   const data: CatalogData = { what, hasWorkspace: workspaceDir(deps) !== undefined, ...extra };
-  if (what === "skills") {
+  if (what === "permissions") {
+    try {
+      data.savedPermissions = await deps.controller.listSavedPermissions();
+    } catch (err) {
+      data.savedPermissions = [];
+      data.notice = {
+        kind: "error",
+        text: t(deps.locale, "catalogLoadError", { error: errorText(err) })
+      };
+    }
+  } else if (what === "stats") {
+    try {
+      const stats = await deps.controller.getStats(statsRange);
+      if (stats) data.stats = stats;
+    } catch (err) {
+      data.notice = {
+        kind: "error",
+        text: t(deps.locale, "catalogLoadError", { error: errorText(err) })
+      };
+    }
+  } else if (what === "skills") {
     data.skills = await deps.controller.refreshSkills();
     data.skillLibrary = SKILL_LIBRARY.map((s) => ({ id: s.id, description: s.description }));
   } else if (what === "agents") {
@@ -218,6 +248,14 @@ export async function runCatalogAction(
       case "addMcp":
         await addMcp(deps, action, target);
         return;
+      case "deletePermission":
+        await deps.controller.deleteSavedPermission(action.id);
+        await sendCatalog(deps, "permissions", target);
+        return;
+      case "statsRange":
+        statsRange = action.range;
+        await sendCatalog(deps, "stats", target);
+        return;
     }
   } catch (err) {
     const what: CatalogTab =
@@ -227,7 +265,11 @@ export async function runCatalogAction(
         ? "skills"
         : action.kind === "mcp" || action.kind === "addMcp"
           ? "mcp"
-          : "agents";
+          : action.kind === "deletePermission"
+            ? "permissions"
+            : action.kind === "statsRange"
+              ? "stats"
+              : "agents";
     await sendCatalog(deps, what, target, {
       notice: { kind: "error", text: t(locale, "mcpActionError", { error: errorText(err) }) }
     });

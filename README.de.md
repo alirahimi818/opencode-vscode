@@ -59,13 +59,18 @@ npm-Paket `opencode-ai` installieren noch 1.x.
   weitere Dateien per Büroklammer. Ein Ring zeigt die Auslastung des
   Kontextfensters, mit **Sitzung kompaktieren** per Klick.
 - **Sitzungen** – dieselben Sitzungen wie in OpenCode selbst: suchen,
-  umbenennen, archivieren, löschen; gefiltert auf das aktuelle Projekt, alle
+  umbenennen, archivieren, exportieren (vollständiges JSON-Protokoll
+  oder Markdown), löschen; gefiltert auf das aktuelle Projekt, alle
   oder das Archiv. Einen Chat ab jeder Nachricht **abzweigen**, um eine andere
   Richtung auszuprobieren.
 - **Berechtigungen & Fragen** – _Fragen_ (Dateiänderungen und
   Shell-Befehle brauchen dein OK), _Auto_ (Dateiänderungen erlaubt) oder
   _Bypass_ – als Regeln des OpenCode-Servers gesetzt, auch für Subagenten.
   Anfragen von Hintergrund-Agenten erscheinen im Haupt-Chat.
+  **Berechtigungen** im Einstellungsmenü zeigt alles, was du in diesem Projekt
+  mit _Immer_ erlaubt hast – entfernst du eine Regel, fragt OpenCode wieder.
+- **Statistik** – Chats, Prompts, Tokens, Kosten, Aktivität pro Tag,
+  Zuverlässigkeit der Werkzeuge und Modelle über 7 Tage, 30 Tage oder gesamt.
 - **Senden, während er arbeitet** – tippe, während der Agent beschäftigt ist:
   _Jetzt senden_ steuert die laufende Arbeit, _Einreihen_ (`Alt+Enter`)
   wartet, bis sie fertig ist, _Stoppen und senden_ bricht vorher ab

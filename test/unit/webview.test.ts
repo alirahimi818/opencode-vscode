@@ -198,11 +198,11 @@ it("settings menu: gear opens it, an entry posts the message", async () => {
   gear.click();
   const before = posts.length;
   const items = Array.from(menu.querySelectorAll<HTMLElement>(".settings-item"));
-  // Skills, agents, MCP servers, task list, then the server entries.
-  expect(items.length).toBe(8);
+  // Skills, agents, MCP servers, permissions, statistics, task list, then the server entries.
+  expect(items.length).toBe(10);
   // Task list stays hidden until the extension reports its state.
-  expect(items[3]!.hidden).toBe(true);
-  items[4]!.click();
+  expect(items[5]!.hidden).toBe(true);
+  items[6]!.click();
   expect(menu.hidden).toBe(true);
   expect(posts.slice(before).some((p) => (p as { type?: string })?.type === "restartServer")).toBe(
     true
@@ -211,10 +211,10 @@ it("settings menu: gear opens it, an entry posts the message", async () => {
   // State "off" → visible, unchecked; click turns it on.
   window.dispatchEvent(new MessageEvent("message", { data: { type: "features", todo: false } }));
   await new Promise((r) => setTimeout(r, 10));
-  expect(items[3]!.hidden).toBe(false);
-  expect(items[3]!.getAttribute("aria-checked")).toBe("false");
+  expect(items[5]!.hidden).toBe(false);
+  expect(items[5]!.getAttribute("aria-checked")).toBe("false");
   gear.click();
-  items[3]!.click();
+  items[5]!.click();
   expect(posts).toContainEqual({ type: "setTodo", enabled: true });
 });
 
@@ -915,6 +915,137 @@ it("manage modal: skills tab – search, use, create", async () => {
   expect(overlay.hidden).toBe(true);
 });
 
+it("catalog: permissions tab lists rules per action and removes one", async () => {
+  const overlay = document.querySelector<HTMLElement>(".cm-overlay")!;
+  window.dispatchEvent(
+    new MessageEvent("message", { data: { type: "showCatalog", what: "permissions" } })
+  );
+  expect(posts).toContainEqual({ type: "openCatalog", what: "permissions" });
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: {
+        type: "catalog",
+        data: {
+          what: "permissions",
+          hasWorkspace: true,
+          savedPermissions: [
+            { id: "psv_3", action: "edit", resource: "*", updatedAt: 1 },
+            { id: "psv_1", action: "shell", resource: "cat *", updatedAt: 5 },
+            { id: "psv_2", action: "shell", resource: "curl *", updatedAt: 20 }
+          ]
+        }
+      }
+    })
+  );
+  const groups = Array.from(overlay.querySelectorAll(".cm-body .cm-group")).map(
+    (g) => g.textContent
+  );
+  expect(groups).toEqual(["edit", "shell"]);
+  const names = Array.from(overlay.querySelectorAll(".cm-resource")).map((n) => n.textContent);
+  expect(names).toEqual(["*", "cat *", "curl *"]);
+  posts.length = 0;
+  overlay
+    .querySelectorAll<HTMLButtonElement>('.cm-row button[aria-label="Remove – ask again"]')[2]!
+    .click();
+  expect(posts).toEqual([
+    { type: "catalogAction", action: { kind: "deletePermission", id: "psv_2" } }
+  ]);
+  // Empty list → hint.
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: {
+        type: "catalog",
+        data: { what: "permissions", hasWorkspace: true, savedPermissions: [] }
+      }
+    })
+  );
+  expect(overlay.querySelector(".cm-empty")?.textContent).toBe(
+    "No saved permissions in this project."
+  );
+});
+
+it("catalog: statistics tab shows KPIs, activity, tools, models and switches range", async () => {
+  const overlay = document.querySelector<HTMLElement>(".cm-overlay")!;
+  window.dispatchEvent(
+    new MessageEvent("message", { data: { type: "showCatalog", what: "stats" } })
+  );
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: {
+        type: "catalog",
+        data: {
+          what: "stats",
+          hasWorkspace: true,
+          stats: {
+            range: "30d",
+            from: 1,
+            to: 2,
+            sessions: 28,
+            subagents: 17,
+            prompts: 94,
+            steps: 3188,
+            activeDays: 5,
+            streak: 3,
+            cost: 63.26,
+            tokens: { input: 190080816, output: 761956, reasoning: 1836714, cacheRead: 0 },
+            activity: [
+              { date: "2026-11-26", steps: 463 },
+              { date: "2026-11-29", steps: 1471 }
+            ],
+            tools: {
+              calls: 4817,
+              failed: 71,
+              usage: [
+                { name: "read", calls: 1559, failed: 1 },
+                { name: "edit", calls: 1546, failed: 33 }
+              ]
+            },
+            models: [{ model: "twos/qwen3.8-27b", steps: 3188, cost: 63.26, tokens: 192679486 }]
+          }
+        }
+      }
+    })
+  );
+  const labels = Array.from(overlay.querySelectorAll(".cm-kpi-label")).map((n) => n.textContent);
+  expect(labels).toEqual([
+    "Chats",
+    "Prompts",
+    "Model steps",
+    "Subagents",
+    "Cost",
+    "Tokens",
+    "Active days",
+    "Streak"
+  ]);
+  const values = Array.from(overlay.querySelectorAll(".cm-kpi-value")).map((n) => n.textContent);
+  expect(values[0]).toBe("28");
+  expect(values[4]).toBe("$63.26");
+  expect(values[7]).toBe("3 days");
+  // Days in between are filled: 26, 27, 28, 29.
+  const bars = Array.from(overlay.querySelectorAll<HTMLElement>(".cm-bar"));
+  expect(bars.map((b) => b.title)).toEqual([
+    "2026-11-26: 463",
+    "2026-11-27: 0",
+    "2026-11-28: 0",
+    "2026-11-29: 1,471"
+  ]);
+  expect(Array.from(overlay.querySelectorAll(".cm-meter-name")).map((n) => n.textContent)).toEqual([
+    "read",
+    "edit"
+  ]);
+  expect(overlay.querySelector(".cm-body")!.textContent).toContain("twos/qwen3.8-27b");
+  const active = overlay.querySelector<HTMLButtonElement>(".cm-seg-btn.active")!;
+  expect(active.textContent).toBe("30 days");
+  posts.length = 0;
+  Array.from(overlay.querySelectorAll<HTMLButtonElement>(".cm-seg-btn"))
+    .find((b) => b.textContent === "7 days")!
+    .click();
+  expect(posts).toEqual([{ type: "catalogAction", action: { kind: "statsRange", range: "7d" } }]);
+  posts.length = 0;
+  active.click();
+  expect(posts).toEqual([]);
+});
+
 it("subagent card, result card, task list and system text", async () => {
   const CHILD = "ses_child1";
   const app = document.querySelector(".chat-app")!;
@@ -1208,6 +1339,11 @@ it("chat list: project/all/archived toggle and folder marker", async () => {
   const tag = app.querySelector<HTMLElement>(".session-folder");
   expect(tag?.textContent).toBe("alpha");
   expect(tag?.title).toBe("/home/u/dev/alpha");
+
+  // Export from the row.
+  posts.length = 0;
+  app.querySelector<HTMLButtonElement>('.session-row button[aria-label="Export chat…"]')!.click();
+  expect(posts).toEqual([{ type: "exportSession", sessionID: "ses_1" }]);
 
   // Rows offer "Archive" outside the archived scope.
   posts.length = 0;

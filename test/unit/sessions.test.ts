@@ -523,6 +523,39 @@ describe("SessionService", () => {
     expect(await svc(api).listSessions()).toEqual([]);
   });
 
+  it("saved permissions, stats and export use the 2.4.3 routes", async () => {
+    const { api } = makeApi();
+    const fn = mockFetch(200, { data: [] });
+    const s = svc(api);
+    await s.listSavedPermissions({ directory: "/w/proj" });
+    let [url, init] = fn.mock.calls.at(-1) as [string, RequestInit];
+    expect(new URL(url).pathname).toBe("/api/permission/saved");
+    expect(new URL(url).searchParams.get("location[directory]")).toBe("/w/proj");
+    expect(init.method).toBe("GET");
+
+    await s.getStats(1000.7, "Europe/Berlin");
+    [url] = fn.mock.calls.at(-1) as [string, RequestInit];
+    expect(new URL(url).pathname).toBe("/api/experimental/session/stats");
+    expect(Object.fromEntries(new URL(url).searchParams)).toEqual({
+      tools: "detail",
+      from: "1000",
+      timezone: "Europe/Berlin"
+    });
+    await s.getStats(undefined, undefined);
+    [url] = fn.mock.calls.at(-1) as [string, RequestInit];
+    expect(Object.fromEntries(new URL(url).searchParams)).toEqual({ tools: "detail" });
+
+    await s.exportSession("ses_1");
+    [url] = fn.mock.calls.at(-1) as [string, RequestInit];
+    expect(new URL(url).pathname).toBe("/api/experimental/session/ses_1/export");
+
+    const del = mockFetch(200, {});
+    await s.deleteSavedPermission("psv_1");
+    [url, init] = del.mock.calls.at(-1) as [string, RequestInit];
+    expect(new URL(url).pathname).toBe("/api/permission/saved/psv_1");
+    expect(init.method).toBe("DELETE");
+  });
+
   it("401 is classified as auth error", async () => {
     const { api } = makeApi();
     mockFetch(401, { _tag: "UnauthorizedError", message: "Authentication required" });

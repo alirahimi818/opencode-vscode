@@ -93,7 +93,47 @@ export interface AgentView {
 }
 
 /** Tabs of the management modal. */
-export type CatalogTab = "skills" | "mcp" | "agents";
+export type CatalogTab = "skills" | "mcp" | "agents" | "permissions" | "stats";
+
+/**
+ * A saved permission ("always allow", server `PermissionSaved.Info`): the
+ * server stops asking for `action` on `resource` in this project.
+ */
+export interface SavedPermissionView {
+  id: string;
+  /** e.g. "shell", "edit", "read", "webfetch". */
+  action: string;
+  /** Pattern, e.g. "curl *", "src/**", "*". */
+  resource: string;
+  updatedAt: number;
+}
+
+/** Time range of the statistics tab. */
+export type StatsRange = "7d" | "30d" | "all";
+
+/** Usage statistics (server `SessionStats.Info`, all projects). */
+export interface StatsView {
+  range: StatsRange;
+  from: number;
+  to: number;
+  sessions: number;
+  subagents: number;
+  prompts: number;
+  steps: number;
+  activeDays: number;
+  streak: number;
+  cost: number;
+  tokens: { input: number; output: number; reasoning: number; cacheRead: number };
+  /** Steps per day (YYYY-MM-DD, ascending). */
+  activity: { date: string; steps: number }[];
+  tools: {
+    calls: number;
+    failed: number;
+    usage: { name: string; calls: number; failed: number }[];
+  };
+  /** Per model (e.g. "twos/qwen3.8-27b"), most steps first. */
+  models: { model: string; steps: number; cost: number; tokens: number }[];
+}
 
 export interface CatalogData {
   what: CatalogTab;
@@ -110,6 +150,10 @@ export interface CatalogData {
   agentLibrary?: LibraryAgentView[];
   /** A workspace is open (project scope selectable). */
   hasWorkspace: boolean;
+  /** Saved permissions of the project ("permissions" tab). */
+  savedPermissions?: SavedPermissionView[];
+  /** Usage statistics ("stats" tab). */
+  stats?: StatsView;
   /** Running action (text) – the modal shows a progress hint. */
   busy?: string;
   notice?: { text: string; kind: "info" | "error" };
@@ -151,6 +195,10 @@ export type CatalogAction =
         | "showBrowser"
         | "hideBrowser";
     }
+  /** Remove a saved permission (the server asks again). */
+  | { kind: "deletePermission"; id: string }
+  /** Load the statistics for another range. */
+  | { kind: "statsRange"; range: StatsRange }
   /** Install a skill from the extension's library. */
   | { kind: "installSkill"; id: string; scope: "project" | "global" }
   /** Install an agent from the extension's library. */
@@ -526,6 +574,8 @@ export type WebviewToExtension =
   | { type: "switchSession"; sessionID: string }
   | { type: "renameSession"; sessionID: string; title: string }
   | { type: "deleteSession"; sessionID: string }
+  /** Save a chat as a file (Markdown or JSON, chosen in the save dialog). */
+  | { type: "exportSession"; sessionID: string }
   /** Archive (true) or restore (false) a chat. */
   | { type: "archiveSession"; sessionID: string; archived: boolean }
   /**
@@ -812,6 +862,8 @@ export function isWebviewMessage(x: unknown): x is WebviewToExtension {
       );
     case "deleteSession":
       return isNonEmptyString(x.sessionID) && x.sessionID.startsWith("ses");
+    case "exportSession":
+      return isNonEmptyString(x.sessionID) && x.sessionID.startsWith("ses");
     case "archiveSession":
       return (
         isNonEmptyString(x.sessionID) &&
@@ -944,7 +996,49 @@ const MCP_STATUS: ReadonlySet<string> = new Set([
 ]);
 
 function isCatalogTab(x: unknown): x is CatalogTab {
-  return x === "skills" || x === "mcp" || x === "agents";
+  return x === "skills" || x === "mcp" || x === "agents" || x === "permissions" || x === "stats";
+}
+
+function isStatsRange(x: unknown): x is StatsRange {
+  return x === "7d" || x === "30d" || x === "all";
+}
+
+function isNum(x: unknown): x is number {
+  return typeof x === "number" && Number.isFinite(x);
+}
+
+function isSavedPermissionView(x: unknown): x is SavedPermissionView {
+  return (
+    isRecord(x) &&
+    isNonEmptyString(x.id) &&
+    typeof x.action === "string" &&
+    typeof x.resource === "string" &&
+    isNum(x.updatedAt)
+  );
+}
+
+function isStatsView(x: unknown): x is StatsView {
+  if (!isRecord(x) || !isStatsRange(x.range)) return false;
+  for (const k of [
+    "from",
+    "to",
+    "sessions",
+    "subagents",
+    "prompts",
+    "steps",
+    "activeDays",
+    "streak",
+    "cost"
+  ] as const) {
+    if (!isNum(x[k])) return false;
+  }
+  return (
+    isRecord(x.tokens) &&
+    Array.isArray(x.activity) &&
+    isRecord(x.tools) &&
+    Array.isArray(x.tools.usage) &&
+    Array.isArray(x.models)
+  );
 }
 
 function isAgentView(x: unknown): x is AgentView {
@@ -972,7 +1066,10 @@ function isCatalogAction(x: unknown): x is CatalogAction {
     case "openSkillFile":
     case "useAgent":
     case "openAgentFile":
+    case "deletePermission":
       return isNonEmptyString(x.id);
+    case "statsRange":
+      return isStatsRange(x.range);
     case "installSkill":
     case "installAgent":
       return isNonEmptyString(x.id) && isScope(x.scope);
@@ -1051,6 +1148,13 @@ function isCatalogData(x: unknown): x is CatalogData {
     return false;
   }
   if (!isOptString(x.currentAgent)) return false;
+  if (
+    x.savedPermissions !== undefined &&
+    !(Array.isArray(x.savedPermissions) && x.savedPermissions.every(isSavedPermissionView))
+  ) {
+    return false;
+  }
+  if (x.stats !== undefined && !isStatsView(x.stats)) return false;
   if (typeof x.hasWorkspace !== "boolean" || !isOptString(x.busy)) return false;
   if (x.skills !== undefined && !(Array.isArray(x.skills) && x.skills.every(isSkillItem))) {
     return false;
