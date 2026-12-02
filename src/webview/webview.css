@@ -1292,6 +1292,9 @@ html[dir="rtl"] .settings-wrap {
   flex-direction: column;
   gap: 8px;
   padding: 0 14px;
+  /* Never push the message list away or spill over the input. */
+  max-height: 60%;
+  overflow-y: auto;
 }
 
 .cards:empty {
@@ -1367,6 +1370,9 @@ html[dir="rtl"] .settings-wrap {
   border-radius: var(--oc-radius-sm);
   white-space: pre-wrap;
   word-break: break-word;
+  /* A resource can be a whole file or a long command: scroll inside. */
+  max-height: 12em;
+  overflow-y: auto;
 }
 
 .card-actions {
@@ -1766,6 +1772,95 @@ html[dir="rtl"] .settings-wrap {
 
 .jump-latest.has-new .jump-dot {
   display: block;
+}
+
+/* ---------- Pinned user message ----------
+ * Sticky copy of the latest prompt scrolled past the top edge (what the
+ * agent is working on). Collapsed to three lines; expanded it scrolls
+ * internally instead of covering the chat. */
+.pinned-user {
+  position: absolute;
+  inset-inline: 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 14px 6px;
+  background: var(--vscode-sideBar-background, var(--vscode-editor-background));
+  border-bottom: 1px solid var(--vscode-widget-border, var(--oc-panel-border));
+  box-shadow: 0 2px 6px -2px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.3));
+}
+
+.pinned-user {
+  cursor: pointer;
+}
+
+.pinned-user:hover {
+  border-bottom-color: var(--vscode-focusBorder);
+}
+
+/* Target of a jump from the pin: short highlight around the bubble. */
+.msg.user.pin-flash .msg-body {
+  animation: oc-pin-flash 1.5s ease-out;
+}
+
+@keyframes oc-pin-flash {
+  0%,
+  30% {
+    box-shadow: 0 0 0 2px var(--vscode-focusBorder);
+  }
+  100% {
+    box-shadow: 0 0 0 2px transparent;
+  }
+}
+
+.pinned-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 20px;
+}
+
+.pinned-head .msg-label {
+  color: var(--vscode-textLink-foreground);
+}
+
+.pinned-jump {
+  margin-inline-start: auto;
+}
+
+.pinned-text {
+  max-height: calc(3 * 1.45em);
+  overflow: hidden;
+  line-height: 1.45;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--vscode-button-background) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--vscode-button-background) 28%, transparent);
+  box-sizing: content-box;
+}
+
+.pinned-user.clipped:not(.expanded) .pinned-text {
+  mask-image: linear-gradient(to bottom, #000 60%, transparent);
+}
+
+.pinned-user.expanded .pinned-text {
+  max-height: 40vh;
+  overflow-y: auto;
+}
+
+.pinned-more {
+  align-self: flex-start;
+  padding: 0;
+  font-size: 11px;
+  color: var(--vscode-textLink-foreground);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.pinned-more:hover {
+  text-decoration: underline;
 }
 
 /* ---------- Input area ---------- */

@@ -249,6 +249,10 @@ export class ChatApp {
   private sessionList!: HTMLElement;
   private bannerEl!: HTMLElement;
   private messagesEl!: HTMLElement;
+  /** Sticky copy of the latest user message scrolled past the top edge. */
+  private pinnedEl!: HTMLElement;
+  private pinnedKey = "";
+  private pinnedExpanded = false;
   private cardsEl!: HTMLElement;
   private jumpBtn!: HTMLButtonElement;
   private chipsEl!: HTMLElement;
@@ -478,6 +482,8 @@ export class ChatApp {
       this.autoScroll = true;
       this.scrollBottom(true);
     });
+    this.pinnedEl = el("div", "pinned-user");
+    this.pinnedEl.hidden = true;
     this.buildSearchBar();
     region.append(
       this.usageRow,
@@ -485,6 +491,7 @@ export class ChatApp {
       this.bannerEl,
       this.messagesEl,
       this.cardsEl,
+      this.pinnedEl,
       this.jumpBtn
     );
 
@@ -3096,6 +3103,7 @@ export class ChatApp {
       container.appendChild(node);
     }
     this.updateJumpButton();
+    this.updatePinnedUser();
     // Rebuilt messages lose the marks → set them again.
     if (this.searchActive()) this.applySearchHighlights(false);
   }
@@ -4121,6 +4129,97 @@ export class ChatApp {
       this.messagesEl.scrollTop + this.messagesEl.clientHeight >= this.messagesEl.scrollHeight - 48;
     this.autoScroll = nearBottom;
     this.updateJumpButton();
+    this.updatePinnedUser();
+  }
+
+  /**
+   * Pins the latest user message whose top edge has scrolled above the
+   * visible area – i.e. the prompt that is currently being worked on. Once
+   * scrolling brings it back into view, the previous one takes its place.
+   */
+  private updatePinnedUser(): void {
+    const box = this.messagesEl;
+    let target: HTMLElement | undefined;
+    if (!this.state.loading && box.clientHeight > 0) {
+      const top = box.getBoundingClientRect().top;
+      const users = box.querySelectorAll<HTMLElement>(".msg.user");
+      for (let i = users.length - 1; i >= 0; i--) {
+        const n = users[i]!;
+        if (n.getBoundingClientRect().top < top - 1) {
+          target = n;
+          break;
+        }
+      }
+    }
+    const msg = target ? this.state.messages.find((m) => m.id === target.dataset.id) : undefined;
+    if (!target || !msg) {
+      if (!this.pinnedEl.hidden) {
+        this.pinnedEl.hidden = true;
+        this.pinnedEl.replaceChildren();
+      }
+      this.pinnedKey = "";
+      this.pinnedExpanded = false;
+      return;
+    }
+    this.pinnedEl.style.top = box.offsetTop + "px";
+    const key = `${msg.id}\u0000${msg.text ?? ""}\u0000${this.locale}`;
+    if (key === this.pinnedKey && !this.pinnedEl.hidden) return;
+    if (!this.pinnedKey.startsWith(msg.id + "\u0000")) this.pinnedExpanded = false;
+    this.pinnedKey = key;
+    this.renderPinnedUser(msg, target);
+  }
+
+  private renderPinnedUser(msg: ChatMessageView, node: HTMLElement): void {
+    const pin = this.pinnedEl;
+    pin.hidden = false;
+    pin.classList.toggle("expanded", this.pinnedExpanded);
+    const head = el("div", "pinned-head");
+    head.append(
+      el("span", "msg-label", t(this.locale, "roleYou")),
+      el("span", "msg-time", formatTimestamp(msg.timestamp, this.locale))
+    );
+    const jump = iconButton("chevron-up", t(this.locale, "pinnedJump"), () =>
+      this.jumpToMessage(node)
+    );
+    jump.classList.add("pinned-jump");
+    head.appendChild(jump);
+    const text = el("div", "pinned-text md");
+    text.innerHTML = renderMarkdown(msg.text ?? "");
+    text.dir = "auto";
+    const more = el("button", "pinned-more");
+    more.type = "button";
+    more.textContent = t(this.locale, this.pinnedExpanded ? "showLess" : "showMore");
+    more.setAttribute("aria-expanded", String(this.pinnedExpanded));
+    more.addEventListener("click", () => {
+      this.pinnedExpanded = !this.pinnedExpanded;
+      this.renderPinnedUser(msg, node);
+    });
+    pin.title = t(this.locale, "pinnedJump");
+    // The whole box jumps to the message – except links, the buttons and
+    // clicks that end a text selection (copying from the pin stays possible).
+    pin.onclick = (e) => {
+      const target = e.target as Element | null;
+      if (target?.closest("a, button")) return;
+      if ((window.getSelection()?.toString() ?? "") !== "") return;
+      this.jumpToMessage(node);
+    };
+    pin.replaceChildren(head, text, more);
+    // Only offer "Show more" when the collapsed text is actually clipped.
+    more.hidden = !this.pinnedExpanded && text.scrollHeight <= text.clientHeight + 1;
+    pin.classList.toggle("clipped", !more.hidden);
+  }
+
+  /** Scrolls a message to the top of the list and briefly highlights it. */
+  private jumpToMessage(node: HTMLElement): void {
+    const box = this.messagesEl;
+    const top =
+      box.scrollTop + node.getBoundingClientRect().top - box.getBoundingClientRect().top - 10;
+    if (typeof box.scrollTo === "function") box.scrollTo({ top, behavior: "smooth" });
+    else box.scrollTop = top;
+    node.classList.remove("pin-flash");
+    void node.offsetWidth; // restart the animation on repeated clicks
+    node.classList.add("pin-flash");
+    window.setTimeout(() => node.classList.remove("pin-flash"), 1600);
   }
 
   private updateJumpButton(): void {
@@ -4139,6 +4238,7 @@ export class ChatApp {
     if (!this.autoScroll) this.jumpBtn.classList.add("has-new");
     this.scrollBottom(false);
     this.updateJumpButton();
+    this.updatePinnedUser();
     this.renderInput();
   }
 

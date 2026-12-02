@@ -2815,3 +2815,80 @@ it('"N interrupted": only subagents not stopped/failed by the user; click shows 
   await wait();
   expect(document.querySelector(".stopped-chip")).toBeNull();
 });
+
+it("pinned prompt: latest user message above the top edge, previous one once it is back in view; show more", async () => {
+  const app = document.querySelector(".chat-app")!;
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: {
+        type: "chatState",
+        sessionID: "ses_pin",
+        busy: true,
+        attachments: [],
+        permissions: [],
+        questions: [],
+        model: null,
+        models: [],
+        permissionMode: "ask",
+        messages: [
+          { id: "msg_p1", sessionID: "ses_pin", role: "user", timestamp: 1, text: "First prompt" },
+          { id: "msg_pa1", sessionID: "ses_pin", role: "assistant", timestamp: 2, parts: [] },
+          { id: "msg_p2", sessionID: "ses_pin", role: "user", timestamp: 3, text: "Second prompt" },
+          { id: "msg_pa2", sessionID: "ses_pin", role: "assistant", timestamp: 4, parts: [] }
+        ]
+      }
+    })
+  );
+  await new Promise((r) => setTimeout(r, 10));
+  const box = app.querySelector<HTMLElement>(".messages")!;
+  const pin = app.querySelector<HTMLElement>(".pinned-user")!;
+  // jsdom has no layout: fake the container and message positions.
+  const tops: Record<string, number> = { msg_p1: 100, msg_pa1: 200, msg_p2: 300, msg_pa2: 400 };
+  let scroll = 0;
+  const rect = (top: number): DOMRect =>
+    ({ top, bottom: top + 50, left: 0, right: 0, width: 0, height: 50 }) as DOMRect;
+  Object.defineProperty(box, "clientHeight", { configurable: true, value: 200 });
+  box.getBoundingClientRect = () => rect(100);
+  for (const n of Array.from(box.querySelectorAll<HTMLElement>(".msg"))) {
+    n.getBoundingClientRect = () => rect(tops[n.dataset.id ?? ""]! - scroll);
+  }
+  const scrollTo = (y: number): void => {
+    scroll = y;
+    box.dispatchEvent(new Event("scroll"));
+  };
+
+  scrollTo(0);
+  expect(pin.hidden).toBe(true);
+  // Scrolled past the latest prompt → it is pinned.
+  scrollTo(250);
+  expect(pin.hidden).toBe(false);
+  expect(pin.querySelector(".pinned-text")!.textContent).toContain("Second prompt");
+  // Latest prompt back in view → the previous one takes its place.
+  scrollTo(150);
+  expect(pin.querySelector(".pinned-text")!.textContent).toContain("First prompt");
+
+  // Show more toggles the expanded (internally scrolling) state.
+  const more = pin.querySelector<HTMLButtonElement>(".pinned-more")!;
+  more.hidden = false;
+  more.click();
+  expect(pin.classList.contains("expanded")).toBe(true);
+  expect(pin.querySelector(".pinned-more")!.textContent).toBe("Show less");
+  // Another prompt pinned → collapsed again.
+  scrollTo(250);
+  expect(pin.classList.contains("expanded")).toBe(false);
+
+  // Jump button scrolls the original message into view.
+  // (message top 50 = 300 − 250, container top 100, 10px breathing room)
+  box.scrollTop = 500;
+  pin.querySelector<HTMLButtonElement>(".pinned-jump")!.click();
+  expect(box.scrollTop).toBe(500 + 50 - 100 - 10);
+  // Clicking the pinned text itself jumps as well and highlights the message.
+  box.scrollTop = 500;
+  pin.querySelector<HTMLElement>(".pinned-text")!.click();
+  expect(box.scrollTop).toBe(500 + 50 - 100 - 10);
+  expect(box.querySelector('[data-id="msg_p2"]')!.classList.contains("pin-flash")).toBe(true);
+  // "Show more" does not jump.
+  box.scrollTop = 500;
+  pin.querySelector<HTMLButtonElement>(".pinned-more")!.click();
+  expect(box.scrollTop).toBe(500);
+});

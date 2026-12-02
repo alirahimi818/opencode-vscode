@@ -8,287 +8,64 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- **Subagent permission requests in the main chat:** Requests from child
-  sessions (e.g. `websearch` or `edit` by a background agent) now appear as a
-  card in the main chat, noting which agent is asking; the reply goes to the
-  child session. Previously such agents waited unnoticed until you opened
-  their chat. The main chat's permission mode (Auto/Bypass) also applies to
-  its subagents; pending requests of running subagents are reloaded after a
-  reload. The row above the input shows an "N waiting for approval" chip, and
-  the background list shows the agent as "waiting for your approval".
-- **Background tasks visible:** Everything sits in one row above the input:
-  "is working…" (also while only subagents are still running – the main
-  agent is already done then), "N running", "N interrupted" (subagents that
-  were cancelled or failed without you stopping them), "N waiting for
-  approval" and the task list progress (click shows it, clicking elsewhere
-  closes it). Covers subagents (including nested ones) and shell jobs (jobs
-  API with `descendants=true` and `experimental.job.updated`). Clicking
-  "running"/"interrupted" opens the list with runtime, status and
-  Open/Stop/Continue; it groups shell commands under their subagent (finished
-  ones only counted, expandable) and collapses finished items. Also available
-  any time via the command "OpenCode Chat: Background Tasks".
-- **Continue after interruption:** Cancelled or failed subagents can be
-  resumed (prompt to the child session; the parent session then automatically
-  receives the new result and keeps working – verified live). Non-retryable
-  errors in the chat (e.g. a provider timeout) also offer "Continue".
-- **Send while the agent is working:** One button for send and stop – while
-  the agent is working and the input is empty, it stops; as soon as there is
-  text, it sends. Right-click picks the delivery mode: **Send now**
-  (`delivery: "steer"`, before the agent's next step – default, `Enter`),
-  **Queue** (`"queue"`, after the current work – also `Alt+Enter`) and **Stop
-  and send** (abort, then send). Both delivery modes verified live against
-  server 2.4.3.
-- **Draft per chat:** Every chat (and the new, empty chat) has its own input.
-  The text is saved continuously per project (`workspaceState`) and survives
-  reload, closing the tab and restarting VS Code; switching chats saves and
-  restores it, sending clears the draft.
-- **Prompt history with ↑/↓:** `↑` with the cursor at the start of the input
-  (or with an empty input) recalls the previous prompt, `↓` at the end the
-  next one; after the newest one your own draft comes back. First the current
-  chat's prompts, then the rest of the project (last 100). In multi-line text
-  the arrows still move the cursor as usual.
-- **Find in chat:** The magnifier in the header or `Ctrl+F` (`Cmd+F`) opens a
-  search bar. It searches the whole chat – matches in older, not yet rendered
-  messages are loaded –, highlights matches and expands collapsed tool rows.
-  `Enter` = older, `Shift+Enter` = newer match, `Esc` closes (and does not
-  stop the response then). A toggle in the bar includes thinking and tool
-  output (default: off, remembered). New command "OpenCode Chat: Find in
-  Chat".
-- **Diff on every file change by the agent:** Tool rows of `edit`/`patch` show
-  `+/−` in the header; expanded, the colored diff follows (from
-  `metadata.files`, in history and live events), and "Open diff" shows the
-  changed ranges in VS Code's diff editor.
-- **Changes in this chat:** A new header button opens a panel with all files
-  the chat has changed (status, folder, +/−; via
-  `GET /api/session/{id}/diff?from=<first message>`). A click opens VS Code's
-  diff editor: on the left the state before the chat (reconstructed from the
-  full-context patch), on the right the real, editable file. The panel
-  reloads when opened, when switching chats and after every turn. Files
-  restored by rewind now also open in the diff editor instead of as patch
-  text.
-- **Subagent status via the jobs API:** The cards show the real state –
-  running, finished, failed or **stopped** – live via
-  `experimental.job.updated` and after a reload via the job list or the child
-  session's `outcome`. Previously a card without a result message stayed on
-  "running" forever. "Stop" cancels the job via
-  `POST /api/experimental/job/{id}/cancel` (fallback: interrupt).
-- **Task list toggle:** The `todowrite` tool is off by default on the server.
-  Settings menu → "Agent task list" sets `experimental.todo` in
-  `opencode.json` (the project file if it sets the value, otherwise global);
-  the server picks it up within a few seconds.
-- **Zero-touch first-time setup:** Without an explicit server address the
-  extension starts the official OpenCode background service
-  (`opencode service start`) and connects via service discovery. The CLI is
-  also found outside the PATH (`~/.opencode/bin`, `~/.local/bin`,
-  npm/scoop/choco shims, `%LOCALAPPDATA%\Programs\opencode-cli`, the desktop
-  app's sidecar); a Linux path setting that lands on Windows via Settings Sync
-  is skipped. If something is missing, the chat shows a banner with an
-  action: **Install OpenCode** (official v2 installer in the terminal –
-  `curl -fsSL https://opencode.ai/v2/install | bash`, or on Windows the same
-  steps as a PowerShell script without npm/Node – `opencode.exe` into
-  `%USERPROFILE%\.opencode\bin`, user PATH extended; the chat then connects by
-  itself), **Choose program…**, download page, **Update OpenCode** (1.x),
-  **Connect provider** (`opencode auth login` when no model is available),
-  **Show log** on start errors. The status bar and the new command "OpenCode
-  Chat: Check Setup" lead to the same flow.
-- **Automatic detection of the OpenCode background service:** If the
-  OpenCode desktop app (or `opencode serve --service`) is running, the
-  extension now connects directly to its server – without a fixed address and
-  without starting its own server. The service writes its live data (port,
-  password, PID) to a state file (Linux/WSL:
-  `~/.local/state/opencode/service.json`, Windows:
-  `%USERPROFILE%\.local\state\opencode\service.json`); the extension reads it
-  and confirms the service with a health check (401 = stale entry after a
-  crash → fallback to the previous behavior).
-- **Manual server address:** If auto-detection is not enough (e.g. server on
-  another machine), the address can now be set directly – via the command
-  "OpenCode Chat: Set Server Address", the "Server address" item in the
-  webview settings menu (gear) or the "Server address…" button in the offline
-  banner. Leave the input empty to return to auto-detection. An explicitly
-  set `opencodeChat.serverUrl` always takes precedence over detection.
-- **Diagnostics & log:** Diagnostics and connection lines now report whether
-  the target is a detected service ("Ziel: … (erkannter Service)").
-- **Skills in the chat:** Besides commands, the `/` menu lists all skills of
-  the server (project, personal – including `~/.claude/skills` – and
-  built-in) with a "skill" badge. Selecting one attaches a skill chip that is
-  sent with the next message as `skills: [{ id }]`. The list updates via the
-  server event `skill.updated`.
-- **Management modal in the chat** with the tabs "Skills" and "MCP servers"
-  (instead of dialogs in the VS Code command palette); opened via the
-  settings menu (gear at the top: "Skills", "MCP servers"), the `/` menu
-  ("Manage skills…") or the commands "OpenCode Chat: Manage Skills" / "Manage
-  MCP Servers" (open the modal in the sidebar).
-- **Skill management:** Browse skills, use them in the chat, open `SKILL.md`
-  and create new skills – from a template (project `.opencode/skills/` or
-  global `~/.config/opencode/skills/`) or as a prepared prompt with which the
-  agent writes the skill.
-- **MCP management:** Live status of all MCP servers, adding via preset
-  (Playwright headless, Context7) or a custom command/URL, connect/disconnect
-  at runtime, persistent enable/disable and removal in `opencode.json`
-  (project or global; comments are preserved thanks to `jsonc-parser`), and
-  sign-in via `opencode mcp auth` in the terminal. Removal asks for
-  confirmation right in the row; while waiting for the server the modal shows
-  a progress hint.
-- **Package contents:** `.vscodeignore` now excludes `AGENTS.md`, a project
-  `opencode.json`, `.playwright-mcp/` and screenshots in the project root
-  (local builds contained `AGENTS.md`).
-- **Install script:** `npm run package` also uninstalls the former extension
-  IDs (`twos.opencode-chat`, `twos.opencode-vscode`), which register the same
-  view and would otherwise hide the new version.
-- **Subagent cards:** When the agent starts a subagent (tool `subagent`), the
-  chat shows a card with agent, task and status (running / finished / failed)
-  plus "Open" (child session as an editor tab) and "Stop". The result appears
-  as a collapsible card; child sessions no longer show up in the chat list.
-- **Task list:** `todowrite` calls appear as a checklist with progress instead
-  of a tool row.
-- **Agents tab** in the management modal (Settings → "Agents"): choose primary
-  agents for the chat (in an empty chat for the next session), mention
-  subagents via an `@` chip (`agents: [{ name }]`), open the agent file and
-  create new agents (`.opencode/agents/` or `~/.config/opencode/agents/`, as a
-  file or written by the agent). The mode pill shows a custom agent by name.
-- **Delete chats and rename them on the server:** The chat list has a delete
-  button with in-row confirmation (`DELETE /api/session/{id}`; subagent
-  sessions are deleted too); renaming writes the title to the server via
-  `PATCH` and only falls back to the local display title on an error (older
-  servers).
-- **Rewind:** Every user message has "Rewind to here": files immediately
-  return to their state before that message, the text lands in the input for
-  editing, and later messages are dimmed. A bar above the input shows the
-  restored files (click shows the patch as a diff) with "Undo" and "Confirm";
-  the next message confirms automatically (server revert API, verified live).
-- **New logo:** the OpenCode app icon with a chat bubble badge (instead of the
-  previous icon that resembled the VS Code logo); source `media/icon.svg`, the
-  monochrome sidebar icon matches it.
-- **New README:** shorter, with a two-step installation and new screenshots
-  (chat, subagents, rewind, skills, agents, MCP).
-- **Native Windows:** Server start now also finds `opencode` as a
-  `.cmd`/`.bat` shim (previously ENOENT or EINVAL), stopping kills the whole
-  process tree on Windows (`taskkill /T`; previously the server kept running
-  orphaned), the workspace path is passed with an upper-case drive letter
-  like OpenCode does (project filter of the chat list), and path comparisons
-  are separator-agnostic. `opencodeChat.serverCommand` may be a command line,
-  e.g. `wsl.exe -e …` for a Windows folder with OpenCode in WSL (verified
-  live).
-- **Colored logo** (`media/icon.png`) as the icon of chat editor tabs, the
-  title bar button and on the chat's start screen. The sidebar icon stays
-  monochrome (VS Code renders it as a mask).
+- **Zero-touch setup:** Connects to the OpenCode background service (desktop
+  app or `opencode service`) automatically and starts it if needed. The CLI is
+  found outside the PATH too; if something is missing, a banner offers the
+  fix (install OpenCode 2, choose program, update, connect provider, show
+  log). New commands "Check Setup" and "Set Server Address".
+- **Native Windows** support (`.cmd` shims, process-tree stop, drive-letter
+  paths) and `wsl.exe -e …` as server command.
+- **Subagents:** Cards with status, "Open" and "Stop", collapsible results,
+  "Continue" after an interruption. Their permission requests appear in the
+  main chat, and the main chat's permission mode applies to them.
+- **Background tasks:** One row above the input shows "is working…",
+  running/interrupted/waiting agents and shell jobs, and the task list
+  progress; clicking opens a list with Open/Stop/Continue.
+- **Send while working:** One button for send and stop; right-click chooses
+  Send now, Queue (`Alt+Enter`) or Stop and send.
+- **Pinned prompt:** The latest prompt scrolled out of view stays pinned above
+  the chat (collapsed, "Show more" scrolls inside); clicking it jumps to the
+  message.
+- **Rewind:** "Rewind to here" on every prompt restores files, puts the text
+  back into the input and offers Undo/Confirm.
+- **Diffs:** `+/−` and a colored diff on every file change, "Open diff" in
+  VS Code's diff editor, and a "Changes in this chat" panel.
+- **Find in chat** (`Ctrl+F`), optionally including thinking and tool output.
+- **Draft per chat** (survives reloads) and **prompt history** with ↑/↓.
+- **Skills, MCP servers and agents** managed in a modal inside the chat:
+  browse, use (`/` menu, `@` mentions), create, connect, enable/disable.
+- **Chat list:** per project by default, delete and rename on the server.
+- **Agent task list** toggle in the settings menu; `todowrite` renders as a
+  checklist.
+- New colored logo and a shorter README with screenshots.
 
 ### Changed
 
-- The mode picker (Ask/Auto/Bypass/Plan) now sits right next to the send
-  button; the menu opens right-aligned.
-- **Find in chat:** By default only the conversation is searched (messages and
-  answers); the toggle (layers icon) also includes thinking, tool output
-  (read/changed files, shell), diffs and task lists.
-- `/` icon in the input is now as tall as the other icons.
-- **Faster long chats:** The view initially renders only the last 80 messages
-  ("Show earlier messages" loads more in blocks), and the start/end of a
-  response no longer rebuilds the whole message list – only the last messages
-  and the frame. Measured: the longest chat had 1079 messages (≈ 4 MB for the
-  webview), which were previously fully re-rendered at every response start
-  and end.
-- **No more orphaned server processes:** In automatic mode the extension no
-  longer starts its own `opencode serve` per window but uses the background
-  service (one instance per user and environment, shared by all windows,
-  survives reloads). "Restart/stop server" then act as
-  `opencode service restart/stop`. A foreign server with a wrong password on
-  port 4096 is bypassed instead of complained about. The extension's own
-  server process remains for an explicit localhost address and for command
-  lines like `wsl.exe -e …`.
-- **Password priority:** A detected service always uses its own password from
-  `service.json` (the one detection just confirmed it with); otherwise an
-  explicit `opencodeChat.password` setting > SecretStorage.
-- **Auto-start:** is not performed for a detected external service (no second
-  server); if the service dies, the previous auto-start on
-  `http://127.0.0.1:4096` kicks in as a fallback.
-- **Password restart of the extension's own server:** the config change
-  handler only triggers it when the configured target is exactly the managed
-  server's port – switching to an external service no longer causes a server
-  restart.
-- `opencodeChat.serverUrl`: not explicitly set (or empty) now means
-  "auto-detection", no longer "fixed 4096".
-- **Chat list per project:** By default the list shows only the chats of the
-  open project (first workspace folder – the same path new chats are created
-  with); previously every window showed the chats of all projects. A "This
-  project / All projects" toggle below the search switches the scope (stored
-  per workspace); with "All projects" each row shows the project folder.
-  Filtering is server-side via `GET /api/session?directory=…` (exact path,
-  verified live). Without a workspace folder all chats are shown.
-- **Playwright preset:** In project scope all Playwright files (screenshots,
-  snapshots – even with an explicit name) land in `.playwright-mcp/`:
-  `cwd: ".playwright-mcp"` + `--ignore-roots` + `--output-dir .`; the
-  extension creates the folder. Verified live: OpenCode reports the project
-  folder via MCP roots, so named screenshots previously landed in the project.
-  Globally (without a folder in every project) only
-  `--output-dir .playwright-mcp`.
-- **`opencode.json` is no longer part of the repo** (`.gitignore`) – the MCP
-  selection is per developer.
-- The monochrome `chat-icon-light/dark.svg` were removed.
-- **New display name:** the extension is now listed as **OpenCode Chat for
-  VS Code** (previously "OpenCode Local Chat") so it is easier to find in
-  marketplace search.
-- **English documentation:** README and CHANGELOG are now in English (the
-  German README remains available as `README.de.md`).
+- Display name is now **OpenCode Chat for VS Code**; README and CHANGELOG
+  are in English (German README in `README.de.md`).
+- In automatic mode a single shared background service replaces one
+  `opencode serve` per window – no more orphaned server processes. An unset
+  `opencodeChat.serverUrl` means auto-detection.
+- Long chats render only the last 80 messages ("Show earlier messages" loads
+  more), and responses no longer rebuild the whole list.
+- Mode picker sits next to the send button.
+- Playwright MCP files land in `.playwright-mcp/`.
 
 ### Fixed
 
-- **Permission modes now actually take effect:** Server 2.4.x allows file
-  changes in the project, shell and web search by default – so "Ask" mode
-  never produced a request (checked live: a file was written without asking).
-  The extension now sets matching server rules per session
-  (`PATCH /api/session/{id}` `{ permissions }`): Ask = file changes and shell
-  ask, Auto = file changes allowed / shell asks, Bypass = everything common
-  allowed. Applied on creation, on mode change, before the first prompt of
-  older sessions and for subagents (main chat's mode). Verified live: "Ask"
-  asks before writing, "Auto" writes directly.
-- **Answering permissions with server 2.4.x:** Every reply (including the
-  automatic approval in Auto/Bypass mode) failed with
-  `Missing key at ["decision"]` – the server now expects `{ decision }`
-  instead of `{ reply }` (verified live). The extension sends `decision` and
-  falls back to `reply` for older servers (2.3.x).
-- **Subagent results from server 2.4.x** showed the `<background-result …>`
-  wrapper as text; it is now stripped like `<subagent …>`. After "Continue"
-  the newest result wins.
-- **Tool, shell and thinking rows** are only open while they run (failed tools
-  stay open); finished rows collapse. Previously all tool rows stayed open
-  live (the streamed input counted as detail text), and shell rows only
-  opened after finishing. Rows you expanded or collapsed yourself keep their
-  state on re-render.
-- **WSL and native Windows at the same time:** The server password in
-  SecretStorage is now stored per environment
-  (`opencodeChat.serverPassword.<remote>-<platform>`, e.g. `wsl-linux` /
-  `local-win32`). Previously the local Windows instance and the WSL instance
-  shared one entry (VS Code stores remote secrets on the Windows client) – one
-  side's password overwrote the other's, resulting in "Authentication
-  required" (401) sometimes on Windows, sometimes in WSL. The old shared entry
-  is no longer used; a server already running with the old password must be
-  restarted once.
-- **"Jump to latest message" button** sat right of center because of
-  `translateX(50%)`; it is now a small round ↓ button, centered, with a dot
-  for new content while you read further up.
-- **Input placeholder** wrapped and got cut off in narrow sidebars; it is now
-  short and single-line ("Ask OpenCode…"), the key hints are in the tooltip.
-- **Long tool summaries** (e.g. JSON results of MCP tools) filled the tool
-  row; now at most two lines, the full text is in the expandable area.
-- **Menus close on outside click:** The `/` command menu and the chat list
-  (history) stayed open until toggled again.
-- **Empty sessions in the history:** Sessions without title, cost and tokens
-  (never answered – created when the first prompt failed after creation, e.g.
-  the 400 for selection attachments before 1.0.1) are hidden in the chat list
-  unless they are currently open, running or named locally.
-- **Bundle:** esbuild now prefers ESM entry points for the extension host
-  (`mainFields: ["module", "main"]`); the UMD build of `jsonc-parser` would
-  have made activation fail in the `.vsix` with "Cannot find module
-  './impl/format'".
-- **Context window "unknown":** Without an explicit model choice (server
-  default) the context display found no model and only showed the used
-  tokens. The model of the session's last response now serves as a fallback.
-- **Live tool events:** Server 2.3.2 names the call ID `id` instead of
-  `callID`; all `session.tool.*` events were therefore dropped and tool rows
-  only appeared after reloading the history.
-- **System/synthetic messages** showed only "…" instead of their text.
-- **Package contents:** PNG files in the project root (e.g. screenshots from
-  agent sessions) no longer end up in the `.vsix`.
+- Permission modes take effect on server 2.4.x ("Ask" really asks), and
+  permission replies work there (`decision` instead of `reply`).
+- Large permission requests no longer cover the chat and the input.
+- WSL and native Windows no longer overwrite each other's server password.
+- Tool, shell and thinking rows are open only while running; live tool events
+  from server 2.3.2 are no longer dropped.
+- Subagent results from server 2.4.x no longer show the raw wrapper tag.
+- Context window shown without an explicit model choice.
+- Menus close on outside click; empty never-answered sessions are hidden.
+- Narrow-sidebar fixes: input placeholder, long tool summaries, centered ↓
+  button.
+- `.vsix` no longer contains screenshots or `AGENTS.md`; activation no longer
+  fails on the `jsonc-parser` UMD build.
 
 ## [1.1.0] – 2026-11-30
 
