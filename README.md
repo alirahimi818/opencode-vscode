@@ -69,7 +69,9 @@ package `opencode-ai` still install 1.x.
 - **Statistics** – chats, prompts, tokens, cost, daily activity, tool
   reliability and models over 7 days, 30 days or all time.
 - **Providers** – sign in to model providers from the settings menu: paste
-  an API key or sign in in the browser; remove stored sign-ins. When the
+  an API key or sign in in the browser; switch between several keys or
+  remove them. With an OpenCode account, **Statistics** also shows the plan
+  limits. When the
   server reports a newer OpenCode, one click updates it.
 - **Send while it works** – type while the agent is busy: _Send now_ steers
   the running work, _Queue_ (`Alt+Enter`) waits until it is done, _Stop and

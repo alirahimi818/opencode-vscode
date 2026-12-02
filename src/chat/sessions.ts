@@ -922,46 +922,109 @@ export class SessionService {
     return res.data;
   }
 
-  /** Stores an API key as a credential of the provider. */
-  async connectKey(integrationID: string, key: string): Promise<void> {
-    const path = `/api/integration/${encodeURIComponent(integrationID)}/connect/key`;
-    const res = await this.call((signal) => this.request("POST", path, { key }, signal));
+  /** Stores an API key as a credential of the provider (optional name). */
+  async connectKey(
+    integrationID: string,
+    key: string,
+    label?: string,
+    location?: { directory: string }
+  ): Promise<void> {
+    const path =
+      `/api/integration/${encodeURIComponent(integrationID)}/connect/key` + locationQuery(location);
+    const body = label ? { key, label } : { key };
+    const res = await this.call((signal) => this.request("POST", path, body, signal));
     this.ensureNoError(res);
   }
 
+  /**
+   * Stored credentials (`GET /api/credential`). **The body contains the
+   * secret values** – callers only read id/active (providers.ts
+   * `activeCredentials`) and never log it.
+   */
+  async listCredentials(): Promise<unknown> {
+    const res = await this.call((signal) => this.getJson("/api/credential", signal));
+    this.assertOk(res);
+    return res.data;
+  }
+
+  /** Makes a credential the one the server uses for its provider. */
+  async activateCredential(credentialID: string): Promise<void> {
+    const path = `/api/credential/${encodeURIComponent(credentialID)}/activate`;
+    const res = await this.call((signal) => this.request("POST", path, {}, signal));
+    this.ensureNoError(res);
+  }
+
+  /**
+   * Plan limits of an OpenCode account (`GET /api/experimental/usage/limits`;
+   * live 2.4.3 with own provider keys: `{ data: null }`).
+   */
+  async getUsageLimits(location?: { directory: string }): Promise<unknown> {
+    const res = await this.call((signal) =>
+      this.getJson("/api/experimental/usage/limits" + locationQuery(location), signal)
+    );
+    this.assertOk(res);
+    return res.data;
+  }
+
   /** Starts an OAuth sign-in → `{ data: { attemptID, url, instructions, mode } }`. */
-  async startOAuth(integrationID: string, methodID: string): Promise<unknown> {
-    const path = `/api/integration/${encodeURIComponent(integrationID)}/connect/oauth`;
+  async startOAuth(
+    integrationID: string,
+    methodID: string,
+    location?: { directory: string }
+  ): Promise<unknown> {
+    const path =
+      `/api/integration/${encodeURIComponent(integrationID)}/connect/oauth` +
+      locationQuery(location);
     const res = await this.call((signal) => this.postJson(path, { methodID }, signal));
     this.assertOk(res);
     return res.data;
   }
 
-  private attemptPath(integrationID: string, attemptID: string): string {
+  private attemptPath(
+    integrationID: string,
+    attemptID: string,
+    location?: { directory: string },
+    suffix = ""
+  ): string {
     return (
       `/api/integration/${encodeURIComponent(integrationID)}/connect/oauth/` +
-      encodeURIComponent(attemptID)
+      encodeURIComponent(attemptID) +
+      suffix +
+      locationQuery(location)
     );
   }
 
   /** Status of an OAuth attempt → `{ data: { status: pending|complete|failed } }`. */
-  async oauthStatus(integrationID: string, attemptID: string): Promise<unknown> {
-    const path = this.attemptPath(integrationID, attemptID);
+  async oauthStatus(
+    integrationID: string,
+    attemptID: string,
+    location?: { directory: string }
+  ): Promise<unknown> {
+    const path = this.attemptPath(integrationID, attemptID, location);
     const res = await this.call((signal) => this.getJson(path, signal));
     this.assertOk(res);
     return res.data;
   }
 
   /** Finishes an OAuth attempt of mode "code" with the pasted code. */
-  async completeOAuth(integrationID: string, attemptID: string, code: string): Promise<void> {
-    const path = this.attemptPath(integrationID, attemptID) + "/complete";
+  async completeOAuth(
+    integrationID: string,
+    attemptID: string,
+    code: string,
+    location?: { directory: string }
+  ): Promise<void> {
+    const path = this.attemptPath(integrationID, attemptID, location, "/complete");
     const res = await this.call((signal) => this.request("POST", path, { code }, signal));
     this.ensureNoError(res);
   }
 
   /** Aborts an OAuth attempt. */
-  async cancelOAuth(integrationID: string, attemptID: string): Promise<void> {
-    const path = this.attemptPath(integrationID, attemptID);
+  async cancelOAuth(
+    integrationID: string,
+    attemptID: string,
+    location?: { directory: string }
+  ): Promise<void> {
+    const path = this.attemptPath(integrationID, attemptID, location);
     const res = await this.call((signal) => this.request("DELETE", path, undefined, signal));
     this.ensureNoError(res);
   }

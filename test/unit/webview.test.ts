@@ -1071,6 +1071,105 @@ it("catalog: providers tab – search, API key, OAuth, terminal, sign-in box", a
   document.querySelector<HTMLButtonElement>(".cm-close")?.click();
 });
 
+it("catalog: several sign-ins – active marked, switch, key with a name", async () => {
+  const overlay = document.querySelector<HTMLElement>(".cm-overlay")!;
+  window.dispatchEvent(
+    new MessageEvent("message", { data: { type: "showCatalog", what: "providers" } })
+  );
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: {
+        type: "catalog",
+        data: {
+          what: "providers",
+          hasWorkspace: true,
+          providers: [
+            {
+              id: "anthropic",
+              name: "Anthropic",
+              credentials: [
+                { id: "cred_1", label: "work", method: "key", active: true },
+                { id: "cred_2", label: "private", method: "key", active: false }
+              ],
+              envNames: [],
+              hasModels: true,
+              methods: [{ kind: "key" }]
+            }
+          ]
+        }
+      }
+    })
+  );
+  const dialog = overlay.querySelector(".cm-dialog")!;
+  const creds = Array.from(dialog.querySelectorAll<HTMLElement>(".cm-cred"));
+  expect(creds[0]!.textContent).toContain("In use");
+  expect(creds[0]!.textContent).not.toContain("Use");
+  const use = Array.from(creds[1]!.querySelectorAll<HTMLButtonElement>("button")).find(
+    (b) => b.textContent === "Use"
+  )!;
+  posts.length = 0;
+  use.click();
+  expect(posts).toContainEqual({
+    type: "catalogAction",
+    action: { kind: "providerActivate", credentialID: "cred_2" }
+  });
+  // Add a third key with a name.
+  Array.from(dialog.querySelectorAll<HTMLButtonElement>(".cm-provider > .cm-row button"))
+    .find((b) => b.textContent === "API key")!
+    .click();
+  dialog.querySelector<HTMLInputElement>('[data-cm="provider-key"]')!.value = "sk-3";
+  const label = dialog.querySelector<HTMLInputElement>('[data-cm="provider-key-label"]')!;
+  label.value = " ci ";
+  label.closest("form")!.dispatchEvent(new Event("submit", { cancelable: true }));
+  expect(posts).toContainEqual({
+    type: "catalogAction",
+    action: { kind: "providerKey", providerID: "anthropic", key: "sk-3", label: "ci" }
+  });
+  document.querySelector<HTMLButtonElement>(".cm-close")?.click();
+});
+
+it("catalog: stats tab shows plan limits only when there are any", async () => {
+  const overlay = document.querySelector<HTMLElement>(".cm-overlay")!;
+  window.dispatchEvent(
+    new MessageEvent("message", { data: { type: "showCatalog", what: "stats" } })
+  );
+  const deliver = (extra: Record<string, unknown>): void => {
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        data: { type: "catalog", data: { what: "stats", hasWorkspace: true, ...extra } }
+      })
+    );
+  };
+  deliver({});
+  const dialog = overlay.querySelector(".cm-dialog")!;
+  expect(dialog.querySelector(".cm-limits")).toBeNull();
+  deliver({
+    planLimits: {
+      workspace: "Ali",
+      usageURL: "https://opencode.ai/workspace/w/usage",
+      meters: [
+        { period: "rolling", percent: 40, limited: false, resetsAt: Date.now() + 3 * 3_600_000 },
+        { period: "weekly", percent: 100, limited: true, resetsAt: Date.now() + 3 * 86_400_000 }
+      ],
+      budgets: [{ id: "b1", label: "", spent: 12.5, limit: 50, resetsAt: 0 }]
+    }
+  });
+  const box = dialog.querySelector<HTMLElement>(".cm-limits")!;
+  expect(box.textContent).toContain("Plan limits · Ali");
+  expect(box.textContent).toContain("Short-term");
+  expect(box.textContent).toContain("40%");
+  expect(box.textContent).toContain("in 3 hours");
+  expect(box.textContent).toContain("Limit reached");
+  expect(box.textContent).toContain("All models");
+  expect(box.textContent).toContain("$12.50 / $50.00");
+  const rows = box.querySelectorAll(".cm-meter-row");
+  expect(rows[1]!.classList.contains("limited")).toBe(true);
+  expect(box.querySelector<HTMLAnchorElement>("a")!.href).toBe(
+    "https://opencode.ai/workspace/w/usage"
+  );
+  document.querySelector<HTMLButtonElement>(".cm-close")?.click();
+});
+
 it("catalog: permissions tab lists rules per action and removes one", async () => {
   const overlay = document.querySelector<HTMLElement>(".cm-overlay")!;
   window.dispatchEvent(

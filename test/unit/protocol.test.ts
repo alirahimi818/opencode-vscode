@@ -44,6 +44,11 @@ const validMessages: WebviewToExtension[] = [
   },
   { type: "catalogAction", action: { kind: "providerDisconnect", credentialID: "cred_1" } },
   { type: "catalogAction", action: { kind: "providerTerminal" } },
+  { type: "catalogAction", action: { kind: "providerActivate", credentialID: "cred_2" } },
+  {
+    type: "catalogAction",
+    action: { kind: "providerKey", providerID: "openai", key: "sk", label: "work" }
+  },
   { type: "forkSession", beforeMessageID: "msg_1" },
   { type: "forkSession", beforeMessageID: "msg_1", prefill: "Hi" },
   {
@@ -193,6 +198,7 @@ describe("isWebviewMessage – rejected messages", () => {
     { type: "catalogAction", action: { kind: "providerKey", providerID: "openai", key: "" } },
     { type: "catalogAction", action: { kind: "providerOAuth", providerID: "openai" } },
     { type: "catalogAction", action: { kind: "providerDisconnect" } },
+    { type: "catalogAction", action: { kind: "providerActivate" } },
     { type: "forkSession", beforeMessageID: "inbox_1" },
     { type: "forkSession", prefill: 5 },
     { type: "setSessionScope", scope: "archive" },
@@ -461,6 +467,19 @@ const validExtensionMessages: ExtensionToWebview[] = [
   { type: "toast", text: "Error", kind: "error" },
   { type: "sessionTotals", sessionID: "ses_1", totals: { cost: 0.5, tokens: 1200 } },
   { type: "catalogStale", what: "mcp" },
+  {
+    type: "catalog",
+    data: {
+      what: "stats",
+      hasWorkspace: true,
+      planLimits: {
+        workspace: "w",
+        usageURL: "",
+        meters: [{ period: "weekly", percent: 5, limited: false, resetsAt: 1 }],
+        budgets: [{ id: "b", label: "", spent: 1, limit: 2, resetsAt: 0 }]
+      }
+    }
+  },
   {
     type: "catalog",
     data: {

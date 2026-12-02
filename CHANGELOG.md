@@ -31,7 +31,11 @@ project adheres to [Semantic Versioning](https://semver.org/).
   code field where the provider shows one); flows with extra questions open
   `opencode auth login` in a terminal. Stored sign-ins can be removed, and
   providers whose models are already available are marked. The model list
-  refreshes on its own afterwards.
+  refreshes on its own afterwards. Several keys per provider (e.g. work and
+  private) get a name; **Use** switches between them.
+- **Plan limits:** With an OpenCode account (Zen/Go), **Statistics** shows
+  the short-term, weekly and monthly usage limits and spending budgets with
+  their reset times.
 - **Take back a waiting message:** A message sent while the agent is
   working shows **Waiting** / **Queued** until OpenCode picks it up; the ×
   next to it takes it back. Waiting messages survive a window reload.

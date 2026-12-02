@@ -12,6 +12,7 @@ import type {
   LibrarySkillView,
   McpPresetView,
   McpServerView,
+  PlanLimitsView,
   ProviderAuthView,
   ProviderView,
   SavedPermissionView,
@@ -726,9 +727,21 @@ export class CatalogModal {
       title.appendChild(b);
     }
     main.appendChild(title);
+    const several = p.credentials.length > 1;
     for (const c of p.credentials) {
       const line = el("div", "cm-desc cm-cred");
       line.append(el("span", undefined, c.label || c.method));
+      // Several sign-ins: the active one is marked, the others can be used.
+      if (several && c.active === true) {
+        line.appendChild(el("span", "cm-badge cm-badge-active", t(L, "providerActive")));
+      } else if (several && c.active === false) {
+        const use = button(t(L, "providerUse"), () =>
+          this.send({ kind: "providerActivate", credentialID: c.id })
+        );
+        use.classList.add("cm-btn-small");
+        use.disabled = busy;
+        line.appendChild(use);
+      }
       if (c.needsAuth) {
         line.appendChild(
           el("span", "cm-err-text", " · " + t(L, "providerNeedsAuth", { reason: c.needsAuth }))
@@ -784,6 +797,13 @@ export class CatalogModal {
     input.placeholder = t(L, "providerKeyPlaceholder");
     input.setAttribute("aria-label", t(L, "providerApiKey") + " – " + p.name);
     input.setAttribute("data-cm", "provider-key");
+    // Name to tell several keys apart (e.g. "work" / "private").
+    const name = el("input", "cm-input cm-key-label");
+    name.type = "text";
+    name.autocomplete = "off";
+    name.placeholder = t(L, "providerKeyLabel");
+    name.setAttribute("aria-label", t(L, "providerKeyLabel"));
+    name.setAttribute("data-cm", "provider-key-label");
     const save = button(t(L, "providerSave"), () => undefined, "primary");
     save.type = "submit";
     save.disabled = busy;
@@ -791,12 +811,18 @@ export class CatalogModal {
       e.preventDefault();
       const key = input.value.trim();
       if (!key) return;
+      const label = name.value.trim();
       // The key leaves the field right away (never kept in the view state).
       input.value = "";
       this.keyFormFor = null;
-      this.send({ kind: "providerKey", providerID: p.id, key });
+      this.send({
+        kind: "providerKey",
+        providerID: p.id,
+        key,
+        ...(label ? { label } : {})
+      });
     });
-    form.append(input, save);
+    form.append(input, name, save);
     return form;
   }
 
@@ -933,6 +959,7 @@ export class CatalogModal {
     }
     bar.appendChild(seg);
     root.appendChild(bar);
+    if (data?.planLimits) root.appendChild(this.planLimits(data.planLimits));
     const s = data?.stats;
     if (!s) return root;
     if (s.steps === 0 && s.prompts === 0) {
@@ -998,6 +1025,73 @@ export class CatalogModal {
       el("span", undefined, days.at(-1)?.date ?? "")
     );
     section.append(chart, axis);
+    return section;
+  }
+
+  /** Time until a reset, compact ("3 h", "2 d"). */
+  private resetIn(at: number): string {
+    const ms = at - Date.now();
+    if (!at || ms <= 0) return "";
+    const fmt = new Intl.RelativeTimeFormat(intlTag(this.locale), { numeric: "always" });
+    const h = ms / 3_600_000;
+    return h < 1
+      ? fmt.format(Math.ceil(ms / 60_000), "minute")
+      : h < 48
+        ? fmt.format(Math.round(h), "hour")
+        : fmt.format(Math.round(h / 24), "day");
+  }
+
+  /** Plan limits of an OpenCode account (only shown when the server has any). */
+  private planLimits(p: PlanLimitsView): HTMLElement {
+    const L = this.locale;
+    const section = el("div", "cm-list cm-limits");
+    const head = el("div", "cm-group cm-group-row");
+    head.appendChild(el("span", undefined, t(L, "limitsTitle", { workspace: p.workspace })));
+    if (/^https?:\/\//i.test(p.usageURL)) {
+      const link = el("a", "cm-status", t(L, "limitsOpen"));
+      link.href = p.usageURL;
+      head.appendChild(link);
+    }
+    section.appendChild(head);
+    const row = (name: string, pct: number, limited: boolean, value: string): HTMLElement => {
+      const r = el("div", "cm-meter-row" + (limited || pct >= 90 ? " limited" : ""));
+      const meter = el("div", "cm-meter");
+      meter.setAttribute("role", "meter");
+      meter.setAttribute("aria-valuemin", "0");
+      meter.setAttribute("aria-valuemax", "100");
+      meter.setAttribute("aria-valuenow", String(Math.round(pct)));
+      meter.setAttribute("aria-label", name);
+      const fill = el("div", limited || pct >= 90 ? "cm-meter-bad" : "cm-meter-ok");
+      fill.style.width = `${Math.min(100, pct)}%`;
+      meter.appendChild(fill);
+      r.append(el("span", "cm-meter-name", name), meter, el("span", "cm-meter-value", value));
+      return r;
+    };
+    for (const m of p.meters) {
+      const reset = this.resetIn(m.resetsAt);
+      const value =
+        (m.limited ? t(L, "limitsReached") : `${Math.round(m.percent)}%`) +
+        (reset ? " · " + t(L, "limitsResets", { when: reset }) : "");
+      const name = t(
+        L,
+        m.period === "rolling"
+          ? "limitsRolling"
+          : m.period === "weekly"
+            ? "limitsWeekly"
+            : "limitsMonthly"
+      );
+      section.appendChild(row(name, m.percent, m.limited, value));
+    }
+    for (const b of p.budgets) {
+      const pct = b.limit > 0 ? (b.spent / b.limit) * 100 : 0;
+      const reset = this.resetIn(b.resetsAt);
+      const value =
+        `${this.money(b.spent)} / ${this.money(b.limit)}` +
+        (reset ? " · " + t(L, "limitsResets", { when: reset }) : "");
+      section.appendChild(
+        row(b.label || t(L, "limitsBudgetAll"), pct, b.limit > 0 && b.spent >= b.limit, value)
+      );
+    }
     return section;
   }
 

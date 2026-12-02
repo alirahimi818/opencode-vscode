@@ -72,8 +72,9 @@ npm-Paket `opencode-ai` installieren noch 1.x.
 - **Statistik** – Chats, Prompts, Tokens, Kosten, Aktivität pro Tag,
   Zuverlässigkeit der Werkzeuge und Modelle über 7 Tage, 30 Tage oder gesamt.
 - **Anbieter** – im Einstellungsmenü bei Modell-Anbietern anmelden:
-  API-Schlüssel einfügen oder im Browser anmelden; gespeicherte Anmeldungen
-  entfernen. Meldet der Server eine neuere OpenCode-Version, aktualisiert ein
+  API-Schlüssel einfügen oder im Browser anmelden; zwischen mehreren
+  Schlüsseln wechseln oder sie entfernen. Mit einem OpenCode-Konto zeigt die
+  **Statistik** auch die Plan-Limits. Meldet der Server eine neuere OpenCode-Version, aktualisiert ein
   Klick sie.
 - **Senden, während er arbeitet** – tippe, während der Agent beschäftigt ist:
   _Jetzt senden_ steuert die laufende Arbeit, _Einreihen_ (`Alt+Enter`)

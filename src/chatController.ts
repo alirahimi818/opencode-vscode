@@ -11,6 +11,7 @@ import type { OpencodeClient } from "@opencode-ai/sdk/v2/client";
 import type {
   AttachmentRef,
   ChatMessageView,
+  PlanLimitsView,
   ProviderAuthView,
   ProviderView,
   AgentView,
@@ -54,7 +55,13 @@ import {
   toSavedPermissions,
   toStatsView
 } from "./chat/insights";
-import { toAttemptStatus, toOAuthAttempt, toProviderViews } from "./chat/providers";
+import {
+  activeCredentials,
+  toAttemptStatus,
+  toOAuthAttempt,
+  toPlanLimits,
+  toProviderViews
+} from "./chat/providers";
 import { toPromptInput } from "./chat/context";
 import type { SubagentJobStatus } from "./chat/chatEvent";
 import { subagentResultOf } from "./chat/agentParts";
@@ -2469,14 +2476,38 @@ export class ChatController {
     const s = this.sessions;
     if (!s) return [];
     const withModels = new Set(this.models.map((m) => m.ref.providerID));
-    return toProviderViews(await s.listIntegrations(this.catalogLocation()), withModels);
+    const [integrations, active] = await Promise.all([
+      s.listIntegrations(this.catalogLocation()),
+      // Only id → active is kept (the body holds the secrets).
+      s
+        .listCredentials()
+        .then(activeCredentials)
+        .catch(() => new Map<string, boolean>())
+    ]);
+    return toProviderViews(integrations, withModels, active);
+  }
+
+  /** Switches the provider to another stored sign-in; models reload. */
+  async activateProviderCredential(credentialID: string): Promise<void> {
+    const s = this.sessions;
+    if (!s) return;
+    await s.activateCredential(credentialID);
+    this.logLine(`Provider sign-in switched: ${credentialID}`);
+    this.scheduleCatalogRefresh("models");
+  }
+
+  /** Plan limits of an OpenCode account; undefined without any (own keys). */
+  async getPlanLimits(): Promise<PlanLimitsView | undefined> {
+    const s = this.sessions;
+    if (!s) return undefined;
+    return toPlanLimits(await s.getUsageLimits(this.catalogLocation()));
   }
 
   /** Stores an API key; the model list reloads (new provider → new models). */
-  async connectProviderKey(providerID: string, key: string): Promise<void> {
+  async connectProviderKey(providerID: string, key: string, label?: string): Promise<void> {
     const s = this.sessions;
     if (!s) return;
-    await s.connectKey(providerID, key);
+    await s.connectKey(providerID, key, label, this.catalogLocation());
     this.logLine(`Provider signed in (API key): ${providerID}`);
     this.scheduleCatalogRefresh("models");
   }
@@ -2488,7 +2519,10 @@ export class ChatController {
   ): Promise<ProviderAuthView | undefined> {
     const s = this.sessions;
     if (!s) return undefined;
-    return toOAuthAttempt(await s.startOAuth(providerID, methodID), providerID);
+    return toOAuthAttempt(
+      await s.startOAuth(providerID, methodID, this.catalogLocation()),
+      providerID
+    );
   }
 
   async providerOAuthStatus(
@@ -2497,7 +2531,7 @@ export class ChatController {
   ): Promise<ReturnType<typeof toAttemptStatus>> {
     const s = this.sessions;
     if (!s) return { status: "failed" };
-    const st = toAttemptStatus(await s.oauthStatus(providerID, attemptID));
+    const st = toAttemptStatus(await s.oauthStatus(providerID, attemptID, this.catalogLocation()));
     if (st.status === "complete") {
       this.logLine(`Provider signed in (OAuth): ${providerID}`);
       this.scheduleCatalogRefresh("models");
@@ -2508,13 +2542,13 @@ export class ChatController {
   async completeProviderOAuth(providerID: string, attemptID: string, code: string): Promise<void> {
     const s = this.sessions;
     if (!s) return;
-    await s.completeOAuth(providerID, attemptID, code);
+    await s.completeOAuth(providerID, attemptID, code, this.catalogLocation());
     this.logLine(`Provider signed in (OAuth code): ${providerID}`);
     this.scheduleCatalogRefresh("models");
   }
 
   async cancelProviderOAuth(providerID: string, attemptID: string): Promise<void> {
-    await this.sessions?.cancelOAuth(providerID, attemptID);
+    await this.sessions?.cancelOAuth(providerID, attemptID, this.catalogLocation());
   }
 
   /** Removes a stored sign-in; the model list reloads. */

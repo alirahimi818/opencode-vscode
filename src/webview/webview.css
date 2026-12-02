@@ -2857,12 +2857,30 @@ textarea.cm-input {
 .cm-inline-form {
   flex-direction: row;
   align-items: center;
+  flex-wrap: wrap;
   padding: 6px 8px;
 }
 
 .cm-inline-form .cm-input {
   flex: 1;
   min-width: 0;
+}
+
+.cm-inline-form .cm-key-label {
+  flex: 0 1 140px;
+}
+
+.cm-btn.cm-btn-small {
+  padding: 0 6px;
+  font-size: 11px;
+}
+
+.cm-limits {
+  margin-bottom: 12px;
+}
+
+.cm-limits .cm-group-row a {
+  margin-inline-start: auto;
 }
 
 .cm-auth {

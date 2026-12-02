@@ -36,6 +36,7 @@ function setup(attempt: ProviderAuthView = ATTEMPT) {
     completeProviderOAuth: vi.fn(async () => undefined),
     cancelProviderOAuth: vi.fn(async () => undefined),
     disconnectProvider: vi.fn(async () => undefined),
+    activateProviderCredential: vi.fn(async () => undefined),
     postCatalog: (data: CatalogData) => posted.push(data)
   };
   const deps: CatalogDeps = {
@@ -61,7 +62,7 @@ describe("providers tab: sign-in actions", () => {
   it("API key: busy hint, store, then 'signed in' notice", async () => {
     const h = setup();
     await runCatalogAction(h.deps, { kind: "providerKey", providerID: "anthropic", key: " sk-1 " });
-    expect(h.controller.connectProviderKey).toHaveBeenCalledWith("anthropic", "sk-1");
+    expect(h.controller.connectProviderKey).toHaveBeenCalledWith("anthropic", "sk-1", undefined);
     expect(h.posted[0]!.busy).toBeTruthy();
     expect(h.last().what).toBe("providers");
     expect(h.last().notice).toMatchObject({ kind: "info" });
@@ -141,6 +142,20 @@ describe("providers tab: sign-in actions", () => {
     expect(h.last().providerAuth).toBeUndefined();
     await vi.advanceTimersByTimeAsync(OAUTH_POLL_MS * 3);
     expect(h.controller.providerOAuthStatus).not.toHaveBeenCalled();
+  });
+
+  it("API key with a name; switching the active sign-in", async () => {
+    const h = setup();
+    await runCatalogAction(h.deps, {
+      kind: "providerKey",
+      providerID: "anthropic",
+      key: "sk-2",
+      label: " private "
+    });
+    expect(h.controller.connectProviderKey).toHaveBeenCalledWith("anthropic", "sk-2", "private");
+    await runCatalogAction(h.deps, { kind: "providerActivate", credentialID: "cred_2" });
+    expect(h.controller.activateProviderCredential).toHaveBeenCalledWith("cred_2");
+    expect(h.last().what).toBe("providers");
   });
 
   it("disconnect and terminal fallback", async () => {

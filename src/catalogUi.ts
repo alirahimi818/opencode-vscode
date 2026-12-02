@@ -198,8 +198,13 @@ export async function sendCatalog(
     }
   } else if (what === "stats") {
     try {
-      const stats = await deps.controller.getStats(statsRange);
+      // Plan limits are experimental – a failure must not hide the statistics.
+      const [stats, limits] = await Promise.all([
+        deps.controller.getStats(statsRange),
+        deps.controller.getPlanLimits().catch(() => undefined)
+      ]);
       if (stats) data.stats = stats;
+      if (limits) data.planLimits = limits;
     } catch (err) {
       data.notice = {
         kind: "error",
@@ -292,7 +297,11 @@ export async function runCatalogAction(
         return;
       case "providerKey":
         await sendCatalog(deps, "providers", target, { busy: t(locale, "providerSaving") });
-        await deps.controller.connectProviderKey(action.providerID, action.key.trim());
+        await deps.controller.connectProviderKey(
+          action.providerID,
+          action.key.trim(),
+          action.label?.trim() || undefined
+        );
         await sendCatalog(deps, "providers", target, {
           notice: { kind: "info", text: t(locale, "providerConnected") }
         });
@@ -318,6 +327,10 @@ export async function runCatalogAction(
         await deps.controller
           .cancelProviderOAuth(action.providerID, action.attemptID)
           .catch(() => undefined);
+        await sendCatalog(deps, "providers", target);
+        return;
+      case "providerActivate":
+        await deps.controller.activateProviderCredential(action.credentialID);
         await sendCatalog(deps, "providers", target);
         return;
       case "providerDisconnect":

@@ -109,13 +109,39 @@ export type ProviderMethodView =
 export interface ProviderView {
   id: string;
   name: string;
-  /** Stored sign-ins (credentials) – removable. */
-  credentials: { id: string; label: string; method: string; needsAuth?: string }[];
+  /**
+   * Stored sign-ins (credentials) – removable; with several, one is `active`
+   * (the one the server uses) and the others can be switched to.
+   */
+  credentials: {
+    id: string;
+    label: string;
+    method: string;
+    needsAuth?: string;
+    active?: boolean;
+  }[];
   /** Environment variables the server reads the key from. */
   envNames: string[];
   /** Models of this provider are available (config, env or sign-in). */
   hasModels: boolean;
   methods: ProviderMethodView[];
+}
+
+/**
+ * Plan limits of an OpenCode account (Zen/Go, server `UsageLimits.Info`):
+ * rolling/weekly/monthly meters and spending budgets. Absent for own
+ * provider keys (the server answers `data: null`).
+ */
+export interface PlanLimitsView {
+  workspace: string;
+  usageURL: string;
+  meters: {
+    period: "rolling" | "weekly" | "monthly";
+    percent: number;
+    limited: boolean;
+    resetsAt: number;
+  }[];
+  budgets: { id: string; label: string; spent: number; limit: number; resetsAt: number }[];
 }
 
 /** Running OAuth sign-in (server attempt). */
@@ -189,6 +215,8 @@ export interface CatalogData {
   savedPermissions?: SavedPermissionView[];
   /** Usage statistics ("stats" tab). */
   stats?: StatsView;
+  /** Plan limits of an OpenCode account ("stats" tab, only if there are any). */
+  planLimits?: PlanLimitsView;
   /** Model providers ("providers" tab). */
   providers?: ProviderView[];
   /** Running OAuth sign-in ("providers" tab). */
@@ -237,7 +265,9 @@ export type CatalogAction =
   /** Remove a saved permission (the server asks again). */
   | { kind: "deletePermission"; id: string }
   /** Store an API key for a provider. */
-  | { kind: "providerKey"; providerID: string; key: string }
+  | { kind: "providerKey"; providerID: string; key: string; label?: string }
+  /** Switch to another stored sign-in of the same provider. */
+  | { kind: "providerActivate"; credentialID: string }
   /** Start an OAuth sign-in (opens the browser). */
   | { kind: "providerOAuth"; providerID: string; methodID: string }
   /** Finish an OAuth sign-in with the code from the browser. */
@@ -1109,7 +1139,35 @@ function isProviderView(x: unknown): x is ProviderView {
         isNonEmptyString(c.id) &&
         typeof c.label === "string" &&
         typeof c.method === "string" &&
-        isOptString(c.needsAuth)
+        isOptString(c.needsAuth) &&
+        (c.active === undefined || typeof c.active === "boolean")
+    )
+  );
+}
+
+function isPlanLimitsView(x: unknown): x is PlanLimitsView {
+  return (
+    isRecord(x) &&
+    typeof x.workspace === "string" &&
+    typeof x.usageURL === "string" &&
+    Array.isArray(x.meters) &&
+    x.meters.every(
+      (m) =>
+        isRecord(m) &&
+        (m.period === "rolling" || m.period === "weekly" || m.period === "monthly") &&
+        isNum(m.percent) &&
+        typeof m.limited === "boolean" &&
+        isNum(m.resetsAt)
+    ) &&
+    Array.isArray(x.budgets) &&
+    x.budgets.every(
+      (b) =>
+        isRecord(b) &&
+        isNonEmptyString(b.id) &&
+        typeof b.label === "string" &&
+        isNum(b.spent) &&
+        isNum(b.limit) &&
+        isNum(b.resetsAt)
     )
   );
 }
@@ -1203,7 +1261,9 @@ function isCatalogAction(x: unknown): x is CatalogAction {
     case "statsRange":
       return isStatsRange(x.range);
     case "providerKey":
-      return isNonEmptyString(x.providerID) && isNonEmptyString(x.key);
+      return isNonEmptyString(x.providerID) && isNonEmptyString(x.key) && isOptString(x.label);
+    case "providerActivate":
+      return isNonEmptyString(x.credentialID);
     case "providerOAuth":
       return isNonEmptyString(x.providerID) && isNonEmptyString(x.methodID);
     case "providerOAuthCode":
@@ -1308,6 +1368,7 @@ function isCatalogData(x: unknown): x is CatalogData {
     return false;
   }
   if (x.providerAuth !== undefined && !isProviderAuthView(x.providerAuth)) return false;
+  if (x.planLimits !== undefined && !isPlanLimitsView(x.planLimits)) return false;
   if (typeof x.hasWorkspace !== "boolean" || !isOptString(x.busy)) return false;
   if (x.skills !== undefined && !(Array.isArray(x.skills) && x.skills.every(isSkillItem))) {
     return false;

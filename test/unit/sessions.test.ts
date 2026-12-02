@@ -1220,6 +1220,33 @@ describe("SessionService: providers, inbox, background (direct routes)", () => {
     expect(call(f)[1].method).toBe("DELETE");
   });
 
+  it("connectKey with a name; listCredentials / activateCredential / getUsageLimits", async () => {
+    const s = svc(makeApi().api);
+    let f = mockFetch(200, {});
+    await s.connectKey("anthropic", "sk-2", "private", { directory: "/w" });
+    expect(JSON.parse(String(call(f)[1].body))).toEqual({ key: "sk-2", label: "private" });
+    // Same server location as the list (without it the server may not find
+    // the integration – seen live 2.4.3).
+    expect(decodeURIComponent(call(f)[0])).toBe(
+      base + "/api/integration/anthropic/connect/key?location[directory]=/w"
+    );
+    f = mockFetch(200, {});
+    await s.completeOAuth("openai", "a1", "C", { directory: "/w" });
+    expect(decodeURIComponent(call(f)[0])).toBe(
+      base + "/api/integration/openai/connect/oauth/a1/complete?location[directory]=/w"
+    );
+    f = mockFetch(200, { data: [] });
+    await s.listCredentials();
+    expect(call(f)[0]).toBe(base + "/api/credential");
+    f = mockFetch(200, {});
+    await s.activateCredential("cred_2");
+    expect(call(f)[0]).toBe(base + "/api/credential/cred_2/activate");
+    expect(call(f)[1].method).toBe("POST");
+    f = mockFetch(200, { data: null });
+    expect(await s.getUsageLimits({ directory: "/w" })).toEqual({ data: null });
+    expect(call(f)[0].startsWith(base + "/api/experimental/usage/limits?")).toBe(true);
+  });
+
   it("listInbox / cancelInbox / backgroundTools", async () => {
     const s = svc(makeApi().api);
     let f = mockFetch(200, { data: [] });
