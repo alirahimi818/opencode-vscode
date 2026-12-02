@@ -205,8 +205,19 @@ describe("toChatEvent: catalog notifications (agent/model/command.updated)", () 
     });
   });
 
-  it("still ignores other *-updated events (e.g. provider.updated)", () => {
-    expect(toChatEvent(ev("provider.updated", {}))).toBeNull();
+  it("maps sign-in changes (integration/credential/provider) to catalogChanged (providers)", () => {
+    for (const type of [
+      "integration.updated",
+      "credential.updated",
+      "credential.switched",
+      "provider.updated"
+    ]) {
+      expect(toChatEvent(ev(type, {}))).toEqual({ kind: "catalogChanged", what: "providers" });
+    }
+  });
+
+  it("still ignores other *-updated events", () => {
+    expect(toChatEvent(ev("workspace.updated", {}))).toBeNull();
   });
 });
 
@@ -395,8 +406,22 @@ describe("toChatEvent: prompt echo", () => {
       messageID: "msg_1",
       text: "Hello",
       files,
-      timestamp: 1794990919732
+      timestamp: 1794990919732,
+      delivery: "steer"
     });
+  });
+
+  it("maps session.inbox.delivered / .cancelled (live 2.4.3)", () => {
+    const data = { sessionID: "ses_1", inboxID: "msg_9" };
+    expect(toChatEvent(ev("session.inbox.delivered", data))).toEqual({
+      kind: "inboxDelivered",
+      ...data
+    });
+    expect(toChatEvent(ev("session.inbox.cancelled", data))).toEqual({
+      kind: "inboxCancelled",
+      ...data
+    });
+    expect(toChatEvent(ev("session.inbox.cancelled", { sessionID: "ses_1" }))).toBeNull();
   });
 
   it("maps session.inbox.enqueued with the stored file form ({data, mime})", () => {
@@ -418,7 +443,8 @@ describe("toChatEvent: prompt echo", () => {
       messageID: "msg_2",
       text: "Look",
       files,
-      timestamp: 1794990919733
+      timestamp: 1794990919733,
+      delivery: "steer"
     });
   });
 
@@ -1297,6 +1323,41 @@ describe("toChatEvent: compaction and list events (server 2.4.3 names)", () => {
         sessionID: "ses_9"
       });
       expect(toChatEvent(ev(type, {}))).toBeNull();
+    }
+  });
+});
+
+describe("toChatEvent: usage totals, updates, MCP status (2.4.3)", () => {
+  it("maps session.usage.updated to cumulative usageTotals (cache not counted)", () => {
+    const r = toChatEvent(
+      ev("session.usage.updated", {
+        sessionID: "ses_1",
+        cost: 0.42,
+        tokens: { input: 100, output: 20, reasoning: 5, cache: { read: 900, write: 0 } }
+      })
+    );
+    expect(r).toEqual({ kind: "usageTotals", sessionID: "ses_1", cost: 0.42, tokens: 125 });
+  });
+
+  it("rejects usage.updated without sessionID or cost", () => {
+    expect(toChatEvent(ev("session.usage.updated", { cost: 1 }))).toBeNull();
+    expect(toChatEvent(ev("session.usage.updated", { sessionID: "s" }))).toBeNull();
+  });
+
+  it("maps installation.update-available (version required)", () => {
+    expect(toChatEvent(ev("installation.update-available", { version: "2.5.0" }))).toEqual({
+      kind: "updateAvailable",
+      version: "2.5.0"
+    });
+    expect(toChatEvent(ev("installation.update-available", { version: "" }))).toBeNull();
+  });
+
+  it("maps mcp.status.changed and mcp.resources.changed to catalogChanged (mcp)", () => {
+    for (const type of ["mcp.status.changed", "mcp.resources.changed"]) {
+      expect(toChatEvent(ev(type, { server: "playwright" }))).toEqual({
+        kind: "catalogChanged",
+        what: "mcp"
+      });
     }
   });
 });

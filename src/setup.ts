@@ -32,6 +32,14 @@ import {
 import { t, type Locale } from "./i18n";
 import type { SetupAction, SetupIssue } from "./protocol";
 
+type TerminalKind = "install" | "login" | "update";
+
+const TERMINAL_NAMES: Record<TerminalKind, string> = {
+  install: "OpenCode Setup",
+  login: "OpenCode Login",
+  update: "OpenCode Update"
+};
+
 export interface SetupDeps {
   locale: Locale;
   /** Line to the server log ("OpenCode Server"). */
@@ -62,7 +70,9 @@ export class SetupFlow implements vscode.Disposable {
   /** CLI accepted by the last successful check (reused for terminal/service commands). */
   private okCli: string | null = null;
   private watchTimer: NodeJS.Timeout | undefined;
-  private readonly terminals = new Map<vscode.Terminal, "install" | "login">();
+  private readonly terminals = new Map<vscode.Terminal, TerminalKind>();
+  /** Runs once the update terminal is closed (restart the service). */
+  private afterUpdate: (() => void | Promise<void>) | undefined;
   private readonly disposables: vscode.Disposable[] = [];
   /** Notification (in addition to the banner) only once per window. */
   private notified = false;
@@ -79,7 +89,11 @@ export class SetupFlow implements vscode.Disposable {
         this.terminals.delete(term);
         // Login finished → reload models; install → check right away.
         if (kind === "login") void this.deps.reconnect();
-        else void this.checkInstalled();
+        else if (kind === "update") {
+          const after = this.afterUpdate;
+          this.afterUpdate = undefined;
+          void after?.();
+        } else void this.checkInstalled();
       })
     );
   }
@@ -268,9 +282,21 @@ export class SetupFlow implements vscode.Disposable {
     await this.ensureService("manual");
   }
 
-  private openTerminal(kind: "install" | "login", commandLine: string): void {
+  /**
+   * Update OpenCode in a terminal (`opencode upgrade`); `after` runs once the
+   * terminal is closed (e.g. restart the background service).
+   */
+  async runUpdate(after: () => void | Promise<void>): Promise<boolean> {
+    const cli = await this.cliCommand();
+    if (!cli) return false;
+    this.afterUpdate = after;
+    this.openTerminal("update", terminalCommand(cli, ["upgrade"], process.platform));
+    return true;
+  }
+
+  private openTerminal(kind: TerminalKind, commandLine: string): void {
     const term = vscode.window.createTerminal({
-      name: kind === "install" ? "OpenCode Setup" : "OpenCode Login",
+      name: TERMINAL_NAMES[kind],
       // Windows: fixed to PowerShell so terminalCommand() quotes accordingly.
       ...(process.platform === "win32" && !vscode.env.remoteName
         ? { shellPath: "powershell.exe" }

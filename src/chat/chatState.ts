@@ -441,10 +441,35 @@ export function reduceChatEvent(
         role: "user",
         timestamp: ev.timestamp,
         text: ev.text,
-        attachments: filesToAttachments(ev.files, locale)
+        attachments: filesToAttachments(ev.files, locale),
+        // Only sent while busy does it wait in the inbox – an idle session
+        // delivers within milliseconds (no badge flicker).
+        ...(prev.busy && ev.delivery ? { queued: ev.delivery } : {})
       };
       const state = addMessage(prev, msg);
       emitted.push({ type: "messageAdded", sessionID: prev.sessionID, message: msg });
+      return { state, emitted };
+    }
+
+    case "inboxDelivered": {
+      const msg = prev.messages.get(ev.inboxID);
+      if (!msg || msg.queued === undefined) return { state: prev, emitted };
+      const updated: ChatMessageView = { ...msg };
+      delete updated.queued;
+      emitted.push({ type: "messageUpdated", sessionID: prev.sessionID, message: updated });
+      return { state: updateMessage(prev, updated), emitted };
+    }
+
+    case "inboxCancelled": {
+      if (!prev.messages.has(ev.inboxID)) return { state: prev, emitted };
+      const messages = new Map(prev.messages);
+      messages.delete(ev.inboxID);
+      const state = {
+        ...prev,
+        messages,
+        messageOrder: prev.messageOrder.filter((id) => id !== ev.inboxID)
+      };
+      emitted.push({ type: "messageRemoved", sessionID: prev.sessionID, messageID: ev.inboxID });
       return { state, emitted };
     }
 

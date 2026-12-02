@@ -6,10 +6,13 @@
  * (clipboard, editors, dialogs, workspace) comes via injected actions and
  * sources, so the class stays unit-testable in Node.
  */
-import type { V2Event } from "@opencode-ai/sdk/v2/types";
+import type { SessionV2Info, V2Event } from "@opencode-ai/sdk/v2/types";
 import type { OpencodeClient } from "@opencode-ai/sdk/v2/client";
 import type {
   AttachmentRef,
+  ChatMessageView,
+  ProviderAuthView,
+  ProviderView,
   AgentView,
   CatalogAction,
   CatalogTab,
@@ -31,6 +34,7 @@ import type {
   SessionScope,
   SessionSummary,
   SavedPermissionView,
+  SessionTotals,
   StatsRange,
   StatsView,
   WebviewToExtension
@@ -42,7 +46,7 @@ import { sessionRulesFor, shouldAutoApprove } from "./chat/permissionMode";
 import type { ChatEvent } from "./chat/chatEvent";
 import type { ChatSessionState } from "./chat/chatState";
 import { createChatSessionState, messagesOf, reduceChatEvent } from "./chat/chatState";
-import { messagesToViews } from "./chat/history";
+import { inboxToViews, messagesToViews } from "./chat/history";
 import {
   sessionToMarkdown,
   statsFrom,
@@ -50,6 +54,7 @@ import {
   toSavedPermissions,
   toStatsView
 } from "./chat/insights";
+import { toAttemptStatus, toOAuthAttempt, toProviderViews } from "./chat/providers";
 import { toPromptInput } from "./chat/context";
 import type { SubagentJobStatus } from "./chat/chatEvent";
 import { subagentResultOf } from "./chat/agentParts";
@@ -130,6 +135,11 @@ export interface ChatControllerActions {
   ): void | Promise<void>;
   /** Optional: run an action from the management modal. */
   catalogAction?(action: CatalogAction, target?: WebviewLike): void | Promise<void>;
+  /**
+   * Optional: offer an OpenCode update (`installation.update-available`),
+   * e.g. a notification with an "Update" button. Without it: info hint.
+   */
+  offerUpdate?(version: string): void | Promise<void>;
   /**
    * Optional: save an exported chat (save dialog: Markdown or JSON).
    * Returns the chosen file path, undefined = cancelled.
@@ -357,6 +367,10 @@ export class ChatController {
   private readonly webviewSessions = new Map<WebviewLike, string | null>();
   private imageSeq = 0;
   private readonly sessionStates = new Map<string, ChatSessionState>();
+  /** Server totals per session (Session.Info / `session.usage.updated`). */
+  private readonly sessionTotals = new Map<string, SessionTotals>();
+  /** OpenCode versions already offered as an update (this window). */
+  private readonly updateOffered = new Set<string>();
   private readonly lastEventAt = new Map<string, number>();
   private readonly loading = new Set<string>();
   private readonly pendingEvents = new Map<string, ChatEvent[]>();
@@ -884,7 +898,17 @@ export class ChatController {
       agent: this.agentOf(sessionID, target),
       // Same function the webview uses live (src/usage.ts), which recomputes
       // after each step; here it serves as a consistent initial value.
-      usage: st ? usageFor(messages, this.effectiveModelRef(), this.models) : undefined,
+      usage: st
+        ? usageFor(
+            messages,
+            this.effectiveModelRef(),
+            this.models,
+            sessionID ? this.sessionTotals.get(sessionID) : undefined
+          )
+        : undefined,
+      ...(sessionID && this.sessionTotals.has(sessionID)
+        ? { totals: this.sessionTotals.get(sessionID) }
+        : {}),
       ...(sessionID && this.reverts.has(sessionID)
         ? { revert: toRevertView(this.reverts.get(sessionID)) }
         : {}),
@@ -1205,7 +1229,39 @@ export class ChatController {
     // location. The list may have changed, so reload debounced. ("agents" is
     // ignored – there is no agent menu anymore, see 0.6.0.)
     if (ev.kind === "catalogChanged") {
-      if (ev.what !== "agents") this.scheduleCatalogRefresh(ev.what);
+      if (ev.what === "models" || ev.what === "commands" || ev.what === "skills") {
+        this.scheduleCatalogRefresh(ev.what);
+      }
+      // A new/removed sign-in changes which models exist.
+      if (ev.what === "providers") this.scheduleCatalogRefresh("models");
+      // An open management modal on that tab reloads itself (debounced there).
+      if (
+        ev.what === "mcp" ||
+        ev.what === "skills" ||
+        ev.what === "agents" ||
+        ev.what === "providers"
+      ) {
+        for (const wv of this.webviews) this.postTo(wv, { type: "catalogStale", what: ev.what });
+      }
+      return;
+    }
+    if (ev.kind === "usageTotals") {
+      const totals = { cost: ev.cost, tokens: ev.tokens };
+      this.sessionTotals.set(ev.sessionID, totals);
+      for (const wv of this.webviews) {
+        if (this.sessionOf(wv) === ev.sessionID) {
+          this.postTo(wv, { type: "sessionTotals", sessionID: ev.sessionID, totals });
+        }
+      }
+      return;
+    }
+    if (ev.kind === "updateAvailable") {
+      // Once per version and window – the server may repeat it.
+      if (this.updateOffered.has(ev.version)) return;
+      this.updateOffered.add(ev.version);
+      this.logLine(`OpenCode update available: ${ev.version}`);
+      if (this.actions.offerUpdate) void this.actions.offerUpdate(ev.version);
+      else this.notify(t(this.locale, "updateAvailable", { version: ev.version }), "info");
       return;
     }
     // Compaction finished: the server rewrote the history asynchronously.
@@ -1619,6 +1675,18 @@ export class ChatController {
   // Sessions
   // -------------------------------------------------------------------------
 
+  /** Session.Info totals (cost, tokens) – they only grow, keep the larger one. */
+  private rememberTotals(info: SessionV2Info): void {
+    if (typeof info.cost !== "number") return;
+    const tk = info.tokens as { input?: number; output?: number; reasoning?: number } | undefined;
+    const tokens = (tk?.input ?? 0) + (tk?.output ?? 0) + (tk?.reasoning ?? 0);
+    const prev = this.sessionTotals.get(info.id);
+    this.sessionTotals.set(info.id, {
+      cost: Math.max(info.cost, prev?.cost ?? 0),
+      tokens: Math.max(tokens, prev?.tokens ?? 0)
+    });
+  }
+
   private async refreshSessions(): Promise<void> {
     const s = this.sessions;
     if (!s) return;
@@ -1629,6 +1697,7 @@ export class ChatController {
         this.sessionListDirectory(),
         this.sessionScope === "archived"
       );
+      for (const info of infos) this.rememberTotals(info);
       let active: Set<string>;
       try {
         active = await s.activeSessions();
@@ -1706,8 +1775,9 @@ export class ChatController {
     let busy = false;
     let questions: QuestionCard[] | null = null;
     let permissions: PermissionCard[] | null = null;
+    let inbox: ChatMessageView[] | null = null;
     try {
-      [messages, busy, questions, permissions] = await Promise.all([
+      [messages, busy, questions, permissions, inbox] = await Promise.all([
         s.getMessages(sessionID),
         s
           .activeSessions()
@@ -1718,6 +1788,12 @@ export class ChatController {
         // invisible (session hangs "busy").
         s.listPendingQuestions(sessionID).catch(() => null),
         s.listPendingPermissions(sessionID).catch(() => null),
+        // Messages still waiting in the inbox (sent while busy) are not in
+        // the history yet.
+        s
+          .listInbox(sessionID)
+          .then((body) => inboxToViews(sessionID, body, this.locale))
+          .catch(() => null),
         // Staged revert (survives reload/reconnect).
         s
           .getRevertRaw(sessionID)
@@ -1739,9 +1815,18 @@ export class ChatController {
           // Compaction dividers: the server history is the truth (a live
           // placeholder without server ID must not survive the reload).
           if (m && !known.has(m.id) && !m.compaction) {
+            // A waiting message that is no longer in the inbox was
+            // cancelled (delivered ones are in the history).
+            if (m.queued !== undefined && inbox !== null) continue;
             all.push(m);
             known.add(m.id);
           }
+        }
+      }
+      for (const m of inbox ?? []) {
+        if (!known.has(m.id)) {
+          all.push(m);
+          known.add(m.id);
         }
       }
       const st = createChatSessionState(sessionID);
@@ -1851,6 +1936,27 @@ export class ChatController {
     this.sessionList = this.sessionList.filter((x) => x.id !== sessionID);
     this.broadcastSessionLists();
     void this.refreshSessions();
+  }
+
+  /**
+   * Takes a waiting message back; the server's `session.inbox.cancelled`
+   * removes it from the chat.
+   */
+  async cancelQueued(messageID: string, target?: WebviewLike): Promise<void> {
+    const s = this.sessions;
+    const id = this.sessionOf(target);
+    if (!s || !id) return;
+    await s.cancelInbox(id, messageID);
+    this.logLine(`Queued message cancelled: ${messageID}`);
+  }
+
+  /** Running shell command of the webview's chat → background job. */
+  async backgroundTools(target?: WebviewLike): Promise<void> {
+    const s = this.sessions;
+    const id = this.sessionOf(target);
+    if (!s || !id) return;
+    await s.backgroundTools(id);
+    this.logLine(`Tools moved to background: ${id}`);
   }
 
   /**
@@ -2354,6 +2460,70 @@ export class ChatController {
     const s = this.sessions;
     if (!s) return [];
     return toSavedPermissions(await s.listSavedPermissions(this.catalogLocation()));
+  }
+
+  // ---- Providers / sign-in -------------------------------------------------
+
+  /** Model providers with sign-in methods; usable ones first. */
+  async listProviders(): Promise<ProviderView[]> {
+    const s = this.sessions;
+    if (!s) return [];
+    const withModels = new Set(this.models.map((m) => m.ref.providerID));
+    return toProviderViews(await s.listIntegrations(this.catalogLocation()), withModels);
+  }
+
+  /** Stores an API key; the model list reloads (new provider → new models). */
+  async connectProviderKey(providerID: string, key: string): Promise<void> {
+    const s = this.sessions;
+    if (!s) return;
+    await s.connectKey(providerID, key);
+    this.logLine(`Provider signed in (API key): ${providerID}`);
+    this.scheduleCatalogRefresh("models");
+  }
+
+  /** Starts an OAuth sign-in; undefined without connection or on a broken answer. */
+  async startProviderOAuth(
+    providerID: string,
+    methodID: string
+  ): Promise<ProviderAuthView | undefined> {
+    const s = this.sessions;
+    if (!s) return undefined;
+    return toOAuthAttempt(await s.startOAuth(providerID, methodID), providerID);
+  }
+
+  async providerOAuthStatus(
+    providerID: string,
+    attemptID: string
+  ): Promise<ReturnType<typeof toAttemptStatus>> {
+    const s = this.sessions;
+    if (!s) return { status: "failed" };
+    const st = toAttemptStatus(await s.oauthStatus(providerID, attemptID));
+    if (st.status === "complete") {
+      this.logLine(`Provider signed in (OAuth): ${providerID}`);
+      this.scheduleCatalogRefresh("models");
+    }
+    return st;
+  }
+
+  async completeProviderOAuth(providerID: string, attemptID: string, code: string): Promise<void> {
+    const s = this.sessions;
+    if (!s) return;
+    await s.completeOAuth(providerID, attemptID, code);
+    this.logLine(`Provider signed in (OAuth code): ${providerID}`);
+    this.scheduleCatalogRefresh("models");
+  }
+
+  async cancelProviderOAuth(providerID: string, attemptID: string): Promise<void> {
+    await this.sessions?.cancelOAuth(providerID, attemptID);
+  }
+
+  /** Removes a stored sign-in; the model list reloads. */
+  async disconnectProvider(credentialID: string): Promise<void> {
+    const s = this.sessions;
+    if (!s) return;
+    await s.deleteCredential(credentialID);
+    this.logLine(`Provider sign-in removed: ${credentialID}`);
+    this.scheduleCatalogRefresh("models");
   }
 
   /** Removes a saved permission – the server asks again next time. */
@@ -3207,6 +3377,20 @@ export class ChatController {
       case "exportSession":
         try {
           await this.exportSession(msg.sessionID);
+        } catch (err) {
+          this.notifyError(err);
+        }
+        return;
+      case "cancelQueued":
+        try {
+          await this.cancelQueued(msg.messageID, target);
+        } catch (err) {
+          this.notifyError(err);
+        }
+        return;
+      case "backgroundTools":
+        try {
+          await this.backgroundTools(target);
         } catch (err) {
           this.notifyError(err);
         }

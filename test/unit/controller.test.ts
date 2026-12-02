@@ -210,6 +210,9 @@ interface Harness {
   sessionMutate: ReturnType<typeof vi.fn>;
   /** Fork (`POST /api/session/{id}/fork`, server 2.4.3). */
   forkFetch: ReturnType<typeof vi.fn>;
+  backgroundFetch: ReturnType<typeof vi.fn>;
+  inboxFetch: ReturnType<typeof vi.fn>;
+  integrationFetch: ReturnType<typeof vi.fn>;
   /** Jobs API (`/api/experimental/job…`, server 2.4.3): list + cancel. */
   jobFetch: ReturnType<typeof vi.fn>;
   revertFetch: ReturnType<typeof vi.fn>;
@@ -312,6 +315,29 @@ function makeHarness(options: { includeWorkspace?: boolean } = {}): Harness {
   const sessionMutate = vi.fn(
     async (_url: string, _init?: RequestInit) => new Response(null, { status: 204 })
   );
+  const integrationFetch = vi.fn(
+    async (_url: string, _init?: RequestInit) =>
+      new Response(
+        JSON.stringify({
+          data: [
+            { id: "zeta", name: "Zeta", methods: [{ type: "key" }], connections: [] },
+            { id: "openai", name: "OpenAI", methods: [{ type: "key" }], connections: [] }
+          ]
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
+  );
+  const inboxFetch = vi.fn(async (_url: string, init?: RequestInit) =>
+    init?.method === "DELETE"
+      ? new Response(null, { status: 204 })
+      : new Response(JSON.stringify({ data: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" }
+        })
+  );
+  const backgroundFetch = vi.fn(
+    async (_url: string, _init?: RequestInit) => new Response(null, { status: 204 })
+  );
   const forkFetch = vi.fn(
     async (_url: string, _init?: RequestInit) =>
       new Response(
@@ -374,6 +400,9 @@ function makeHarness(options: { includeWorkspace?: boolean } = {}): Harness {
     }
     if (/\/revert(\/|$)/.test(url)) return revertFetch(url, init);
     if (/\/api\/session\/[^/]+\/fork$/.test(url)) return forkFetch(url, init);
+    if (/\/api\/session\/[^/]+\/background$/.test(url)) return backgroundFetch(url, init);
+    if (/\/api\/session\/[^/]+\/inbox(\/|$)/.test(url)) return inboxFetch(url, init);
+    if (/\/api\/integration(\?|\/|$)/.test(url)) return integrationFetch(url, init);
     if (/\/api\/experimental\/session\/[^/]+\/export$/.test(url)) {
       return new Response(
         JSON.stringify({
@@ -492,6 +521,9 @@ function makeHarness(options: { includeWorkspace?: boolean } = {}): Harness {
     catalog,
     sessionMutate,
     forkFetch,
+    backgroundFetch,
+    inboxFetch,
+    integrationFetch,
     jobFetch,
     revertFetch,
     modelList,
@@ -3599,5 +3631,181 @@ describe("ChatController: Rewind", () => {
     h.queue.push(ev("session.revert.cleared", { sessionID: "ses_new" }));
     await settle();
     expect(wv.last("revertChanged")).toMatchObject({ revert: null });
+  });
+});
+
+describe("ChatController: live totals, update notice, MCP status", () => {
+  it("session.usage.updated → sessionTotals to the session's webview, totals in chatState", async () => {
+    const h = makeHarness();
+    const c = makeController(h);
+    const wv = await sendInConnected(c);
+    h.queue.push(
+      ev("session.usage.updated", {
+        sessionID: "ses_new",
+        cost: 0.5,
+        tokens: { input: 1000, output: 200, reasoning: 0 }
+      })
+    );
+    await settle();
+    const st = wv.last("sessionTotals");
+    expect(st).toEqual({
+      type: "sessionTotals",
+      sessionID: "ses_new",
+      totals: { cost: 0.5, tokens: 1200 }
+    });
+    // Foreign session: no message to this webview.
+    h.queue.push(ev("session.usage.updated", { sessionID: "ses_other", cost: 9, tokens: {} }));
+    await settle();
+    expect(wv.last("sessionTotals")).toEqual(st);
+  });
+
+  it("installation.update-available offers the update once per version", async () => {
+    const h = makeHarness();
+    const offer = vi.fn(async () => undefined);
+    h.actions.offerUpdate = offer;
+    const c = makeController(h);
+    c.controller.registerWebview(makeWebview().wv);
+    await connect(c);
+    h.queue.push(ev("installation.update-available", { version: "2.5.0" }));
+    h.queue.push(ev("installation.update-available", { version: "2.5.0" }));
+    await settle();
+    expect(offer).toHaveBeenCalledTimes(1);
+    expect(offer).toHaveBeenCalledWith("2.5.0");
+    h.queue.push(ev("installation.update-available", { version: "2.5.1" }));
+    await settle();
+    expect(offer).toHaveBeenCalledTimes(2);
+  });
+
+  it("mcp.status.changed → catalogStale (mcp) to the webviews", async () => {
+    const h = makeHarness();
+    const c = makeController(h);
+    const wv = makeWebview();
+    c.controller.registerWebview(wv.wv);
+    await connect(c);
+    h.queue.push(ev("mcp.status.changed", { server: "playwright" }));
+    await settle();
+    expect(wv.last("catalogStale")).toEqual({ type: "catalogStale", what: "mcp" });
+  });
+});
+
+describe("ChatController: background", () => {
+  it("backgroundTools: POST …/background for the webview's session", async () => {
+    const h = makeHarness();
+    const c = makeController(h);
+    const wv = await sendInConnected(c);
+    wv.send({ type: "backgroundTools" });
+    await settle();
+    expect(h.backgroundFetch).toHaveBeenCalledTimes(1);
+    const [url, init] = h.backgroundFetch.mock.calls[0] as [string, RequestInit];
+    expect(url).toMatch(/\/api\/session\/ses_new\/background$/);
+    expect(init.method).toBe("POST");
+    expect(c.notified).toEqual([]);
+  });
+
+  it("server error becomes a notification", async () => {
+    const h = makeHarness();
+    h.backgroundFetch.mockResolvedValueOnce(
+      new Response(JSON.stringify({ _tag: "NotFoundError", message: "gone" }), {
+        status: 404,
+        headers: { "Content-Type": "application/json" }
+      })
+    );
+    const c = makeController(h);
+    const wv = await sendInConnected(c);
+    wv.send({ type: "backgroundTools" });
+    await settle();
+    expect(c.notified.length).toBe(1);
+  });
+});
+
+describe("ChatController: waiting messages (inbox)", () => {
+  it("cancelQueued: DELETE …/inbox/{id}; the cancelled event removes the message", async () => {
+    const h = makeHarness();
+    const c = makeController(h);
+    const wv = await sendInConnected(c);
+    h.queue.push(ev("session.status", { sessionID: "ses_new", status: { type: "busy" } }));
+    h.queue.push(
+      ev("session.inbox.enqueued", {
+        inboxID: "msg_q",
+        sessionID: "ses_new",
+        item: { type: "user", payload: { text: "later" }, delivery: "queue" }
+      })
+    );
+    await settle();
+    const added = wv.received.find((m) => m.type === "messageAdded" && m.message.id === "msg_q");
+    expect(added && added.type === "messageAdded" ? added.message.queued : undefined).toBe("queue");
+    wv.send({ type: "cancelQueued", messageID: "msg_q" });
+    await settle();
+    const del = h.inboxFetch.mock.calls.find(
+      ([, init]) => (init as RequestInit | undefined)?.method === "DELETE"
+    ) as [string, RequestInit] | undefined;
+    expect(del?.[0]).toMatch(/\/api\/session\/ses_new\/inbox\/msg_q$/);
+    h.queue.push(ev("session.inbox.cancelled", { sessionID: "ses_new", inboxID: "msg_q" }));
+    await settle();
+    expect(wv.last("messageRemoved")).toEqual({
+      type: "messageRemoved",
+      sessionID: "ses_new",
+      messageID: "msg_q"
+    });
+  });
+
+  it("history load shows messages still waiting in the inbox", async () => {
+    const h = makeHarness();
+    h.inboxFetch.mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify({
+            data: [
+              {
+                id: "msg_w",
+                sessionID: "ses_a",
+                type: "user",
+                delivery: "steer",
+                payload: { text: "waiting" },
+                time: { created: 99999999999999 }
+              }
+            ]
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+    );
+    const c = makeController(h);
+    const wv = makeWebview();
+    c.controller.registerWebview(wv.wv);
+    await connect(c);
+    wv.send({ type: "switchSession", sessionID: "ses_a" });
+    await settle(8);
+    const cs = wv.last("chatState");
+    const m = cs && cs.type === "chatState" ? cs.messages.find((x) => x.id === "msg_w") : undefined;
+    expect(m).toMatchObject({ role: "user", text: "waiting", queued: "steer" });
+  });
+});
+
+describe("ChatController: providers", () => {
+  it("listProviders marks providers with models in the catalog as usable", async () => {
+    const h = makeHarness();
+    const c = makeController(h);
+    c.controller.registerWebview(makeWebview().wv);
+    await connect(c);
+    const list = await c.controller.listProviders();
+    // MODEL_INFO belongs to "openai" → usable, sorted before "zeta".
+    expect(list.map((p) => [p.id, p.hasModels])).toEqual([
+      ["openai", true],
+      ["zeta", false]
+    ]);
+  });
+
+  it("credential/integration events reload models and mark the providers tab stale", async () => {
+    const h = makeHarness();
+    const c = makeController(h, { catalogRefreshDelayMs: 20 });
+    const wv = makeWebview();
+    c.controller.registerWebview(wv.wv);
+    await connect(c);
+    const before = h.modelList.mock.calls.length;
+    h.queue.push(ev("credential.updated", {}));
+    await settle();
+    expect(wv.last("catalogStale")).toEqual({ type: "catalogStale", what: "providers" });
+    await tick(80);
+    expect(h.modelList.mock.calls.length).toBeGreaterThan(before);
   });
 });

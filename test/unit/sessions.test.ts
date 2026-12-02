@@ -1171,3 +1171,72 @@ describe("SessionService", () => {
     await expect(svc(api, 15).getSession("s1")).rejects.toMatchObject({ code: "unreachable" });
   });
 });
+
+describe("SessionService: providers, inbox, background (direct routes)", () => {
+  const base = "http://127.0.0.1:4096";
+  const call = (fn: ReturnType<typeof vi.fn>, n = 0): [string, RequestInit] =>
+    fn.mock.calls[n] as [string, RequestInit];
+
+  it("listIntegrations: GET /api/integration with the location", async () => {
+    const f = mockFetch(200, { data: [] });
+    await svc(makeApi().api).listIntegrations({ directory: "/w/p" });
+    const [url, init] = call(f);
+    expect(url.startsWith(base + "/api/integration?")).toBe(true);
+    expect(decodeURIComponent(url)).toContain("location[directory]=/w/p");
+    expect(init.method).toBe("GET");
+  });
+
+  it("connectKey / startOAuth / completeOAuth / cancelOAuth / deleteCredential", async () => {
+    const s = svc(makeApi().api);
+    let f = mockFetch(200, {});
+    await s.connectKey("open ai", "sk-1");
+    expect(call(f)[0]).toBe(base + "/api/integration/open%20ai/connect/key");
+    expect(call(f)[1].method).toBe("POST");
+    expect(JSON.parse(String(call(f)[1].body))).toEqual({ key: "sk-1" });
+
+    f = mockFetch(200, {
+      data: { attemptID: "a1", url: "https://x", instructions: "", mode: "auto" }
+    });
+    expect(await s.startOAuth("openai", "m1")).toMatchObject({ data: { attemptID: "a1" } });
+    expect(call(f)[0]).toBe(base + "/api/integration/openai/connect/oauth");
+    expect(JSON.parse(String(call(f)[1].body))).toEqual({ methodID: "m1" });
+
+    f = mockFetch(200, { data: { status: "pending" } });
+    await s.oauthStatus("openai", "a1");
+    expect(call(f)[0]).toBe(base + "/api/integration/openai/connect/oauth/a1");
+
+    f = mockFetch(200, {});
+    await s.completeOAuth("openai", "a1", "CODE");
+    expect(call(f)[0]).toBe(base + "/api/integration/openai/connect/oauth/a1/complete");
+    expect(JSON.parse(String(call(f)[1].body))).toEqual({ code: "CODE" });
+
+    f = mockFetch(200, {});
+    await s.cancelOAuth("openai", "a1");
+    expect(call(f)[1].method).toBe("DELETE");
+
+    f = mockFetch(200, {});
+    await s.deleteCredential("cred_1");
+    expect(call(f)[0]).toBe(base + "/api/credential/cred_1");
+    expect(call(f)[1].method).toBe("DELETE");
+  });
+
+  it("listInbox / cancelInbox / backgroundTools", async () => {
+    const s = svc(makeApi().api);
+    let f = mockFetch(200, { data: [] });
+    await s.listInbox("ses_1");
+    expect(call(f)[0]).toBe(base + "/api/session/ses_1/inbox");
+    f = mockFetch(200, {});
+    await s.cancelInbox("ses_1", "msg_2");
+    expect(call(f)[0]).toBe(base + "/api/session/ses_1/inbox/msg_2");
+    expect(call(f)[1].method).toBe("DELETE");
+    f = mockFetch(200, {});
+    await s.backgroundTools("ses_1");
+    expect(call(f)[0]).toBe(base + "/api/session/ses_1/background");
+    expect(call(f)[1].method).toBe("POST");
+  });
+
+  it("server errors are thrown", async () => {
+    mockFetch(404, { _tag: "IntegrationNotFoundError", integrationID: "x", message: "nope" });
+    await expect(svc(makeApi().api).connectKey("x", "k")).rejects.toThrow();
+  });
+});

@@ -68,10 +68,14 @@ package `opencode-ai` still install 1.x.
   again.
 - **Statistics** – chats, prompts, tokens, cost, daily activity, tool
   reliability and models over 7 days, 30 days or all time.
+- **Providers** – sign in to model providers from the settings menu: paste
+  an API key or sign in in the browser; remove stored sign-ins. When the
+  server reports a newer OpenCode, one click updates it.
 - **Send while it works** – type while the agent is busy: _Send now_ steers
   the running work, _Queue_ (`Alt+Enter`) waits until it is done, _Stop and
   send_ interrupts first (right-click the Send button). The same button stops
-  the answer when the input is empty.
+  the answer when the input is empty. A message that has not reached the
+  agent yet shows _Waiting_ / _Queued_ – the × takes it back.
 - **Changes** – every file a chat has changed, with +/− counts; one click
   opens VS Code's diff editor (before this chat ↔ now). Each edit in the chat
   shows its own coloured diff too.
@@ -81,7 +85,9 @@ package `opencode-ai` still install 1.x.
   running in the background (subagents, also nested, and shell jobs – also
   after the main answer ended), interrupted agents, requests waiting for your
   approval and the task progress. Click to open the list; stop or continue
-  agents from there (also via **OpenCode Chat: Background Tasks**).
+  agents from there (also via **OpenCode Chat: Background Tasks**). A long
+  shell command can be sent **to background** while it runs – the agent
+  continues right away.
 - **Subagents & tasks** – live cards for subagents with their real status
   (running, finished, failed, stopped – also after a reload); open or stop
   them. The agent's to-do list shows as a checklist; turn it on or off in the

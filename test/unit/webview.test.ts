@@ -11,6 +11,7 @@
  */
 import { expect, it, vi } from "vitest";
 import { GAUGE_CIRCUMFERENCE } from "../../src/webview/render";
+import { STALE_DEBOUNCE_MS } from "../../src/webview/catalogModal";
 
 const posts: unknown[] = [];
 
@@ -198,11 +199,11 @@ it("settings menu: gear opens it, an entry posts the message", async () => {
   gear.click();
   const before = posts.length;
   const items = Array.from(menu.querySelectorAll<HTMLElement>(".settings-item"));
-  // Skills, agents, MCP servers, permissions, statistics, task list, then the server entries.
-  expect(items.length).toBe(10);
+  // Skills, agents, MCP servers, providers, permissions, statistics, task list, then the server entries.
+  expect(items.length).toBe(11);
   // Task list stays hidden until the extension reports its state.
-  expect(items[5]!.hidden).toBe(true);
-  items[6]!.click();
+  expect(items[6]!.hidden).toBe(true);
+  items[7]!.click();
   expect(menu.hidden).toBe(true);
   expect(posts.slice(before).some((p) => (p as { type?: string })?.type === "restartServer")).toBe(
     true
@@ -211,10 +212,10 @@ it("settings menu: gear opens it, an entry posts the message", async () => {
   // State "off" → visible, unchecked; click turns it on.
   window.dispatchEvent(new MessageEvent("message", { data: { type: "features", todo: false } }));
   await new Promise((r) => setTimeout(r, 10));
-  expect(items[5]!.hidden).toBe(false);
-  expect(items[5]!.getAttribute("aria-checked")).toBe("false");
+  expect(items[6]!.hidden).toBe(false);
+  expect(items[6]!.getAttribute("aria-checked")).toBe("false");
   gear.click();
-  items[5]!.click();
+  items[6]!.click();
   expect(posts).toContainEqual({ type: "setTodo", enabled: true });
 });
 
@@ -913,6 +914,161 @@ it("manage modal: skills tab – search, use, create", async () => {
     }
   });
   expect(overlay.hidden).toBe(true);
+});
+
+it("catalog: catalogStale reloads the open tab (debounced), other tabs not", async () => {
+  window.dispatchEvent(new MessageEvent("message", { data: { type: "showCatalog", what: "mcp" } }));
+  posts.length = 0;
+  for (let i = 0; i < 3; i++) {
+    window.dispatchEvent(
+      new MessageEvent("message", { data: { type: "catalogStale", what: "mcp" } })
+    );
+  }
+  window.dispatchEvent(
+    new MessageEvent("message", { data: { type: "catalogStale", what: "skills" } })
+  );
+  expect(posts).toEqual([]);
+  await new Promise((r) => setTimeout(r, STALE_DEBOUNCE_MS + 50));
+  // (Earlier imports left several app instances – each open modal reloads once.)
+  expect(posts.length).toBeGreaterThan(0);
+  expect(
+    posts.every((p) => JSON.stringify(p) === JSON.stringify({ type: "openCatalog", what: "mcp" }))
+  ).toBe(true);
+  document.querySelector<HTMLButtonElement>(".cm-close")?.click();
+});
+
+it("catalog: providers tab – search, API key, OAuth, terminal, sign-in box", async () => {
+  const overlay = document.querySelector<HTMLElement>(".cm-overlay")!;
+  window.dispatchEvent(
+    new MessageEvent("message", { data: { type: "showCatalog", what: "providers" } })
+  );
+  expect(posts).toContainEqual({ type: "openCatalog", what: "providers" });
+  const providers = [
+    {
+      id: "anthropic",
+      name: "Anthropic",
+      credentials: [{ id: "cred_1", label: "work", method: "key" }],
+      envNames: ["ANTHROPIC_API_KEY"],
+      hasModels: true,
+      methods: [{ kind: "key" }]
+    },
+    {
+      id: "openai",
+      name: "OpenAI",
+      credentials: [],
+      envNames: ["OPENAI_API_KEY"],
+      hasModels: false,
+      methods: [
+        { kind: "key" },
+        { kind: "oauth", id: "chatgpt", label: "Sign in with ChatGPT" },
+        { kind: "terminal", label: "Codex device code" }
+      ]
+    },
+    ...Array.from({ length: 40 }, (_, i) => ({
+      id: "p" + i,
+      name: "Provider " + i,
+      credentials: [],
+      envNames: [],
+      hasModels: false,
+      methods: [{ kind: "key" }]
+    }))
+  ];
+  const deliver = (extra: Record<string, unknown> = {}): void => {
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        data: {
+          type: "catalog",
+          data: { what: "providers", hasWorkspace: true, providers, ...extra }
+        }
+      })
+    );
+  };
+  deliver();
+  const dialog = overlay.querySelector(".cm-dialog")!;
+  const rows = (): HTMLElement[] =>
+    Array.from(dialog.querySelectorAll<HTMLElement>(".cm-provider"));
+  // Without a search: first page plus the "more" hint.
+  expect(rows().length).toBe(30);
+  expect(dialog.textContent).toContain("12 more");
+  expect(rows()[0]!.textContent).toContain("Signed in");
+  expect(rows()[0]!.textContent).toContain("work");
+
+  // Search narrows the list.
+  const search = dialog.querySelector<HTMLInputElement>('[data-cm="provider-search"]')!;
+  search.value = "open";
+  search.dispatchEvent(new Event("input"));
+  expect(rows().map((r) => r.querySelector(".cm-name")?.textContent)).toEqual(["OpenAI"]);
+  const openai = rows()[0]!;
+  expect(openai.textContent).toContain("Or set OPENAI_API_KEY");
+
+  // API key: the field opens, submit sends the key and clears the field.
+  posts.length = 0;
+  Array.from(openai.querySelectorAll<HTMLButtonElement>("button"))
+    .find((b) => b.textContent === "API key")!
+    .click();
+  const key = dialog.querySelector<HTMLInputElement>('[data-cm="provider-key"]')!;
+  expect(key.type).toBe("password");
+  key.value = "sk-test";
+  key.closest("form")!.dispatchEvent(new Event("submit", { cancelable: true }));
+  expect(posts).toContainEqual({
+    type: "catalogAction",
+    action: { kind: "providerKey", providerID: "openai", key: "sk-test" }
+  });
+  expect(key.value).toBe("");
+
+  // OAuth and terminal buttons.
+  const btn = (label: string): HTMLButtonElement =>
+    Array.from(rows()[0]!.querySelectorAll<HTMLButtonElement>("button")).find(
+      (b) => b.textContent === label
+    )!;
+  btn("Sign in with ChatGPT").click();
+  expect(posts).toContainEqual({
+    type: "catalogAction",
+    action: { kind: "providerOAuth", providerID: "openai", methodID: "chatgpt" }
+  });
+  btn("Sign in in terminal…").click();
+  expect(posts).toContainEqual({ type: "catalogAction", action: { kind: "providerTerminal" } });
+
+  // Remove a stored sign-in.
+  // (The API key toggle re-rendered the pane – fresh search field.)
+  const search2 = dialog.querySelector<HTMLInputElement>('[data-cm="provider-search"]')!;
+  search2.value = "anthro";
+  search2.dispatchEvent(new Event("input"));
+  rows()[0]!.querySelector<HTMLButtonElement>(".cm-cred button")!.click();
+  expect(posts).toContainEqual({
+    type: "catalogAction",
+    action: { kind: "providerDisconnect", credentialID: "cred_1" }
+  });
+
+  // Running sign-in with code entry.
+  deliver({
+    providerAuth: {
+      providerID: "openai",
+      attemptID: "att_1",
+      url: "https://auth.example/x",
+      instructions: "Enter the code shown",
+      mode: "code",
+      status: "pending"
+    }
+  });
+  const box = dialog.querySelector<HTMLElement>(".cm-auth")!;
+  expect(box.textContent).toContain("Enter the code shown");
+  expect(box.querySelector<HTMLAnchorElement>("a")!.href).toBe("https://auth.example/x");
+  const code = box.querySelector<HTMLInputElement>('[data-cm="provider-code"]')!;
+  code.value = "AB-12";
+  code.closest("form")!.dispatchEvent(new Event("submit", { cancelable: true }));
+  expect(posts).toContainEqual({
+    type: "catalogAction",
+    action: { kind: "providerOAuthCode", providerID: "openai", attemptID: "att_1", code: "AB-12" }
+  });
+  Array.from(box.querySelectorAll<HTMLButtonElement>("button"))
+    .find((b) => b.textContent === "Cancel")!
+    .click();
+  expect(posts).toContainEqual({
+    type: "catalogAction",
+    action: { kind: "providerOAuthCancel", providerID: "openai", attemptID: "att_1" }
+  });
+  document.querySelector<HTMLButtonElement>(".cm-close")?.click();
 });
 
 it("catalog: permissions tab lists rules per action and removes one", async () => {
@@ -1637,6 +1793,28 @@ it("usage: context row and session usage row from chatState", async () => {
   expect(usageTip.textContent).toContain("Tokens: 250k");
   expect(usageTip.textContent).toContain("Cost: $1.2345");
   expect(usageTip.textContent).toContain("150k of 200k tokens (75%)");
+
+  // Live server totals (`session.usage.updated`, incl. title generation)
+  // raise the session row; totals of another session are ignored.
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: { type: "sessionTotals", sessionID: "ses_x", totals: { cost: 9, tokens: 900000 } }
+    })
+  );
+  expect(usageRow.textContent).toContain("250k");
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: { type: "sessionTotals", sessionID: "ses_1", totals: { cost: 2.5, tokens: 300000 } }
+    })
+  );
+  expect(usageRow.textContent).toContain("300k");
+  expect(usageRow.textContent).toContain("$2.5");
+  // Back to the message sums for the rest of this test.
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: { type: "sessionTotals", sessionID: "ses_1", totals: { cost: 0, tokens: 0 } }
+    })
+  );
 
   // Ring gauge: at 75 % → warn color, arc 75 % full.
   const ring = contextTip.querySelector(".context-ring") as HTMLButtonElement;
@@ -3248,4 +3426,105 @@ it("pinned prompt: latest user message above the top edge, previous one once it 
   box.scrollTop = 500;
   pin.querySelector<HTMLButtonElement>(".pinned-more")!.click();
   expect(box.scrollTop).toBe(500);
+});
+
+it("running shell tool: 'To background' button posts backgroundTools once", async () => {
+  vi.resetModules();
+  installVsCodeApi();
+  posts.length = 0;
+  document.body.innerHTML = '<div id="root"></div>';
+  document.documentElement.setAttribute("data-locale", "en");
+  await import("../../src/webview/webview");
+  const send = (data: unknown): void => {
+    window.dispatchEvent(new MessageEvent("message", { data }));
+  };
+  const tool = (id: string, toolName: string, toolStatus: string): unknown => ({
+    kind: "tool",
+    id,
+    toolName,
+    toolStatus,
+    toolSummary: "sleep 25"
+  });
+  send({ type: "connection", status: "connected" });
+  send({
+    type: "chatState",
+    sessionID: "ses_1",
+    messages: [
+      {
+        id: "a1",
+        sessionID: "ses_1",
+        role: "assistant",
+        timestamp: 1,
+        parts: [
+          tool("t1", "shell", "running"),
+          tool("t2", "shell", "success"),
+          tool("t3", "read", "running")
+        ]
+      }
+    ],
+    busy: true,
+    attachments: [],
+    permissions: [],
+    questions: [],
+    model: null,
+    models: [],
+    permissionMode: "ask"
+  });
+  await new Promise((r) => setTimeout(r, 10));
+  const buttons = document.querySelectorAll<HTMLButtonElement>(".tool-bg");
+  expect(buttons.length).toBe(1);
+  expect(buttons[0]!.textContent).toBe("To background");
+  const details = buttons[0]!.closest("details")!;
+  const wasOpen = details.open;
+  buttons[0]!.click();
+  expect(details.open).toBe(wasOpen);
+  expect(buttons[0]!.disabled).toBe(true);
+  expect(posts.filter((p) => JSON.stringify(p) === '{"type":"backgroundTools"}')).toHaveLength(1);
+});
+
+it("waiting message: badge + take back; delivered update removes the badge", async () => {
+  vi.resetModules();
+  installVsCodeApi();
+  posts.length = 0;
+  document.body.innerHTML = '<div id="root"></div>';
+  document.documentElement.setAttribute("data-locale", "en");
+  await import("../../src/webview/webview");
+  const send = (data: unknown): void => {
+    window.dispatchEvent(new MessageEvent("message", { data }));
+  };
+  const user = (queued?: string): unknown => ({
+    id: "msg_q",
+    sessionID: "ses_1",
+    role: "user",
+    timestamp: 1,
+    text: "later",
+    ...(queued ? { queued } : {})
+  });
+  send({ type: "connection", status: "connected" });
+  send({
+    type: "chatState",
+    sessionID: "ses_1",
+    messages: [user("queue")],
+    busy: true,
+    attachments: [],
+    permissions: [],
+    questions: [],
+    model: null,
+    models: [],
+    permissionMode: "ask"
+  });
+  await new Promise((r) => setTimeout(r, 10));
+  const node = (): HTMLElement => document.querySelector<HTMLElement>('.msg[data-id="msg_q"]')!;
+  expect(node().classList.contains("queued")).toBe(true);
+  expect(node().querySelector(".msg-queued")?.textContent).toBe("Queued");
+  const cancel = node().querySelector<HTMLButtonElement>(".msg-queued-cancel")!;
+  cancel.click();
+  expect(cancel.disabled).toBe(true);
+  expect(posts).toContainEqual({ type: "cancelQueued", messageID: "msg_q" });
+
+  send({ type: "messageUpdated", sessionID: "ses_1", message: user() });
+  await new Promise((r) => requestAnimationFrame(() => r(undefined)));
+  await new Promise((r) => setTimeout(r, 30));
+  expect(node().classList.contains("queued")).toBe(false);
+  expect(node().querySelector(".msg-queued")).toBeNull();
 });

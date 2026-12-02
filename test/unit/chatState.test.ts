@@ -776,3 +776,48 @@ describe("reduceChatEvent: compaction divider", () => {
     expect(messagesOf(r2.state)[0]?.id).toBe("compaction_live_9");
   });
 });
+
+describe("reduceChatEvent: waiting messages (server inbox)", () => {
+  const busy = (): ChatSessionState => ({ ...newSession(), busy: true, status: "busy" });
+  const queued = (delivery: "steer" | "queue", id = "msg_q"): ChatEvent => ({
+    kind: "prompted",
+    sessionID: "s",
+    messageID: id,
+    text: "later",
+    timestamp: 5,
+    delivery
+  });
+
+  it("sent while busy → queued until delivered", () => {
+    const r1 = apply(busy(), queued("queue"));
+    expect(r1.state.messages.get("msg_q")?.queued).toBe("queue");
+    const r2 = apply(r1.state, { kind: "inboxDelivered", sessionID: "s", inboxID: "msg_q" });
+    expect(r2.state.messages.get("msg_q")?.queued).toBeUndefined();
+    expect(r2.emitted).toEqual([
+      expect.objectContaining({
+        type: "messageUpdated",
+        message: expect.not.objectContaining({ queued: expect.anything() })
+      })
+    ]);
+  });
+
+  it("idle session: no badge (delivered within milliseconds)", () => {
+    const r = apply(newSession(), queued("steer"));
+    expect(r.state.messages.get("msg_q")?.queued).toBeUndefined();
+    // delivered for a message without badge: no update
+    const r2 = apply(r.state, { kind: "inboxDelivered", sessionID: "s", inboxID: "msg_q" });
+    expect(r2.emitted).toEqual([]);
+  });
+
+  it("cancelled → message removed", () => {
+    const r1 = apply(busy(), queued("steer"));
+    const r2 = apply(r1.state, { kind: "inboxCancelled", sessionID: "s", inboxID: "msg_q" });
+    expect(r2.state.messages.has("msg_q")).toBe(false);
+    expect(r2.state.messageOrder).not.toContain("msg_q");
+    expect(r2.emitted).toEqual([{ type: "messageRemoved", sessionID: "s", messageID: "msg_q" }]);
+    // unknown ID: nothing
+    expect(
+      apply(r2.state, { kind: "inboxCancelled", sessionID: "s", inboxID: "x" }).emitted
+    ).toEqual([]);
+  });
+});

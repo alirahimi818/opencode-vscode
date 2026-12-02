@@ -911,6 +911,103 @@ export class SessionService {
     return parsed.data;
   }
 
+  // ---- Providers / sign-in (`/api/integration`, live verified 2.4.3) ----
+
+  /** All integrations (model providers) with methods and stored sign-ins. */
+  async listIntegrations(location?: { directory: string }): Promise<unknown> {
+    const res = await this.call((signal) =>
+      this.getJson("/api/integration" + locationQuery(location), signal)
+    );
+    this.assertOk(res);
+    return res.data;
+  }
+
+  /** Stores an API key as a credential of the provider. */
+  async connectKey(integrationID: string, key: string): Promise<void> {
+    const path = `/api/integration/${encodeURIComponent(integrationID)}/connect/key`;
+    const res = await this.call((signal) => this.request("POST", path, { key }, signal));
+    this.ensureNoError(res);
+  }
+
+  /** Starts an OAuth sign-in → `{ data: { attemptID, url, instructions, mode } }`. */
+  async startOAuth(integrationID: string, methodID: string): Promise<unknown> {
+    const path = `/api/integration/${encodeURIComponent(integrationID)}/connect/oauth`;
+    const res = await this.call((signal) => this.postJson(path, { methodID }, signal));
+    this.assertOk(res);
+    return res.data;
+  }
+
+  private attemptPath(integrationID: string, attemptID: string): string {
+    return (
+      `/api/integration/${encodeURIComponent(integrationID)}/connect/oauth/` +
+      encodeURIComponent(attemptID)
+    );
+  }
+
+  /** Status of an OAuth attempt → `{ data: { status: pending|complete|failed } }`. */
+  async oauthStatus(integrationID: string, attemptID: string): Promise<unknown> {
+    const path = this.attemptPath(integrationID, attemptID);
+    const res = await this.call((signal) => this.getJson(path, signal));
+    this.assertOk(res);
+    return res.data;
+  }
+
+  /** Finishes an OAuth attempt of mode "code" with the pasted code. */
+  async completeOAuth(integrationID: string, attemptID: string, code: string): Promise<void> {
+    const path = this.attemptPath(integrationID, attemptID) + "/complete";
+    const res = await this.call((signal) => this.request("POST", path, { code }, signal));
+    this.ensureNoError(res);
+  }
+
+  /** Aborts an OAuth attempt. */
+  async cancelOAuth(integrationID: string, attemptID: string): Promise<void> {
+    const path = this.attemptPath(integrationID, attemptID);
+    const res = await this.call((signal) => this.request("DELETE", path, undefined, signal));
+    this.ensureNoError(res);
+  }
+
+  /** Removes a stored sign-in (`DELETE /api/credential/{id}`). */
+  async deleteCredential(credentialID: string): Promise<void> {
+    const path = `/api/credential/${encodeURIComponent(credentialID)}`;
+    const res = await this.call((signal) => this.request("DELETE", path, undefined, signal));
+    this.ensureNoError(res);
+  }
+
+  /**
+   * Items still waiting in the session's inbox (`GET /api/session/{id}/inbox`,
+   * live verified 2.4.3: `{ data: [{ id: "msg_…", type: "user", delivery,
+   * payload { text, files? }, time { created } }] }`).
+   */
+  async listInbox(sessionID: string): Promise<unknown> {
+    const path = `/api/session/${encodeURIComponent(sessionID)}/inbox`;
+    const res = await this.call((signal) => this.getJson(path, signal));
+    this.assertOk(res);
+    return res.data;
+  }
+
+  /**
+   * Takes a waiting message back (`DELETE …/inbox/{inboxID}`, 204; the server
+   * emits `session.inbox.cancelled`). Changing the delivery of a waiting
+   * "queue" item to "steer" is refused live (409) – not offered.
+   */
+  async cancelInbox(sessionID: string, inboxID: string): Promise<void> {
+    const path =
+      `/api/session/${encodeURIComponent(sessionID)}/inbox/` + encodeURIComponent(inboxID);
+    const res = await this.call((signal) => this.request("DELETE", path, undefined, signal));
+    this.ensureNoError(res);
+  }
+
+  /**
+   * Moves the session's running tool calls (shell) to the background
+   * (`POST /api/session/{id}/background`, live verified 2.4.3: 204; the
+   * command keeps running as a job, the agent continues right away).
+   */
+  async backgroundTools(sessionID: string): Promise<void> {
+    const path = `/api/session/${encodeURIComponent(sessionID)}/background`;
+    const res = await this.call((signal) => this.request("POST", path, {}, signal));
+    this.ensureNoError(res);
+  }
+
   /**
    * Saved permissions ("always allow") of the project at `location`
    * (`GET /api/permission/saved`, project from the location; live verified

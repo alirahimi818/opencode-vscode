@@ -28,9 +28,13 @@ import type {
   ToolFileDiff,
   SubagentResult,
   CompactionView,
+  SessionTotals,
   TodoItem,
   WebviewToExtension
 } from "../protocol";
+
+/** Tools the server can move to the background (live verified: shell). */
+const BACKGROUND_TOOLS = new Set(["shell", "bash"]);
 
 /** Entry of the "/" menu: server command, skill, or management action. */
 type SlashEntry =
@@ -239,6 +243,8 @@ export class ChatApp {
   private todoItem!: HTMLElement;
   private todoEnabled: boolean | undefined;
   private changesToggle!: HTMLElement;
+  /** Server totals per session (`session.usage.updated`, cumulative). */
+  private readonly totals = new Map<string, SessionTotals>();
   private changes: {
     sessionID: string;
     files: RevertFile[];
@@ -724,6 +730,9 @@ export class ChatApp {
       ),
       item("plug", t(this.locale, "tabMcp"), t(this.locale, "settingsMcpDesc"), () =>
         this.catalog?.open("mcp")
+      ),
+      item("lock", t(this.locale, "tabProviders"), t(this.locale, "settingsProvidersDesc"), () =>
+        this.catalog?.open("providers")
       ),
       item(
         "shield",
@@ -2354,7 +2363,9 @@ export class ChatApp {
         this.state.agent = raw.agent;
         this.state.revert = raw.revert;
         // The `usage` field of chatState is not adopted – renderUsage()
-        // computes it live from the messages (src/usage.ts).
+        // computes it live from the messages (src/usage.ts) plus the
+        // server totals (they include e.g. title generation).
+        if (raw.totals && raw.sessionID) this.totals.set(raw.sessionID, raw.totals);
         this.state.loading = false;
         this.state.errorBanner = null;
         this.setEditResendMode(false);
@@ -2384,6 +2395,13 @@ export class ChatApp {
         break;
       case "catalog":
         this.catalog?.update(raw.data);
+        break;
+      case "catalogStale":
+        this.catalog?.stale(raw.what);
+        break;
+      case "sessionTotals":
+        this.totals.set(raw.sessionID, raw.totals);
+        if (raw.sessionID === this.state.activeSessionID) this.renderUsage();
         break;
       case "showCatalog":
         this.catalog?.open(raw.what);
@@ -2632,7 +2650,12 @@ export class ChatApp {
   private renderUsage(): void {
     const usage =
       this.state.activeSessionID !== null
-        ? usageFor(this.state.messages, this.state.model, this.state.models)
+        ? usageFor(
+            this.state.messages,
+            this.state.model,
+            this.state.models,
+            this.totals.get(this.state.activeSessionID)
+          )
         : undefined;
     const show = usage !== undefined;
     const total = usage?.contextTotal;
@@ -3204,9 +3227,10 @@ export class ChatApp {
     isLastUser: boolean,
     isLastAssistant: boolean
   ): void {
-    wrap.classList.remove("user", "assistant", "system", "compaction");
+    wrap.classList.remove("user", "assistant", "system", "compaction", "queued");
     wrap.classList.add(msg.role);
     if (msg.compaction) wrap.classList.add("compaction");
+    if (msg.queued) wrap.classList.add("queued");
     wrap.dataset.id = msg.id;
     if (isLastUser || isLastAssistant) this.lastFlagged.add(msg.id);
     else this.lastFlagged.delete(msg.id);
@@ -3224,6 +3248,22 @@ export class ChatApp {
       )
     );
     meta.appendChild(el("span", "msg-time", formatTimestamp(msg.timestamp, this.locale)));
+    // Sent while busy and not yet handed to the model: badge + take back.
+    if (msg.role === "user" && msg.queued) {
+      const badge = el(
+        "span",
+        "msg-queued",
+        t(this.locale, msg.queued === "queue" ? "queuedBadgeQueue" : "queuedBadgeSteer")
+      );
+      badge.title = t(this.locale, msg.queued === "queue" ? "queuedHintQueue" : "queuedHintSteer");
+      meta.appendChild(badge);
+      const cancel = iconButton("x", t(this.locale, "cancelQueued"), () => {
+        cancel.disabled = true;
+        this.post({ type: "cancelQueued", messageID: msg.id });
+      });
+      cancel.classList.add("msg-queued-cancel");
+      meta.appendChild(cancel);
+    }
     if (msg.role === "assistant" && msg.model) meta.appendChild(el("span", "msg-model", msg.model));
     if (msg.role === "assistant") {
       const usage = formatUsage(msg.cost, msg.tokens, this.locale);
@@ -3411,6 +3451,21 @@ export class ChatApp {
     );
     if (status === "running") summary.appendChild(el("span", "spin"));
     summary.appendChild(el("span", "tool-name", part.toolName ?? t(this.locale, "toolLabel")));
+    // Long-running shell command: hand it over as a background job, the
+    // agent continues (POST …/background).
+    if (status === "running" && BACKGROUND_TOOLS.has(part.toolName ?? "")) {
+      const bg = el("button", "tool-bg", t(this.locale, "toolToBackground"));
+      bg.type = "button";
+      bg.title = t(this.locale, "toolToBackgroundTitle");
+      bg.addEventListener("click", (e) => {
+        // Inside <summary>: do not toggle the details.
+        e.preventDefault();
+        e.stopPropagation();
+        bg.disabled = true;
+        this.post({ type: "backgroundTools" });
+      });
+      summary.appendChild(bg);
+    }
     // Long summaries (e.g. JSON results) clamped to at most two lines;
     // the full text sits in the expandable area.
     const longSummary = (part.toolSummary?.length ?? 0) > 160;

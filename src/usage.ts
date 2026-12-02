@@ -4,7 +4,7 @@
  * every message change) so both always show the same values (vscode-free,
  * like i18n).
  */
-import type { ChatMessageView, ChatUsage, ModelChoice, ModelRef } from "./protocol";
+import type { ChatMessageView, ChatUsage, ModelChoice, ModelRef, SessionTotals } from "./protocol";
 import { parseModelRef } from "./modelref";
 
 /**
@@ -16,7 +16,8 @@ import { parseModelRef } from "./modelref";
 export function usageFor(
   messages: ChatMessageView[],
   modelRef: ModelRef | null,
-  models: ModelChoice[]
+  models: ModelChoice[],
+  totals?: SessionTotals
 ): ChatUsage {
   let contextUsed = 0;
   for (let i = messages.length - 1; i >= 0; i--) {
@@ -46,10 +47,13 @@ export function usageFor(
     const m = messages[i];
     if (m && m.role === "assistant" && m.model) choice = find(parseModelRef(m.model));
   }
+  // Server totals (`session.usage.updated` / Session.Info) also count title
+  // generation and compaction, which no message carries – the larger value
+  // wins (messages may be ahead while a step is still streaming).
   return {
     contextUsed,
     contextTotal: choice?.context,
-    sessionTokens,
-    sessionCost
+    sessionTokens: Math.max(sessionTokens, totals?.tokens ?? 0),
+    sessionCost: Math.max(sessionCost, totals?.cost ?? 0)
   };
 }

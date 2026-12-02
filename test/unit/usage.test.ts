@@ -44,4 +44,16 @@ describe("usageFor", () => {
   it("without any match the window stays unknown", () => {
     expect(usageFor(msgs, null, []).contextTotal).toBeUndefined();
   });
+
+  it("server totals raise tokens/cost (title generation), never lower them", () => {
+    expect(usageFor(msgs, null, MODELS, { cost: 0.03, tokens: 40000 })).toMatchObject({
+      sessionTokens: 40000,
+      sessionCost: 0.03
+    });
+    // Stale totals (older than the messages) do not shrink the live sums.
+    expect(usageFor(msgs, null, MODELS, { cost: 0.001, tokens: 10 })).toMatchObject({
+      sessionTokens: 29150,
+      sessionCost: 0.01
+    });
+  });
 });

@@ -93,7 +93,42 @@ export interface AgentView {
 }
 
 /** Tabs of the management modal. */
-export type CatalogTab = "skills" | "mcp" | "agents" | "permissions" | "stats";
+export type CatalogTab = "skills" | "mcp" | "agents" | "permissions" | "stats" | "providers";
+
+/**
+ * Sign-in method of a provider (server `Integration.Method`): API key, OAuth
+ * in the browser, or – for flows with extra questions (form), external or
+ * command methods – the terminal (`opencode auth login`).
+ */
+export type ProviderMethodView =
+  | { kind: "key"; label?: string }
+  | { kind: "oauth"; id: string; label: string }
+  | { kind: "terminal"; label: string };
+
+/** A model provider (server `Integration.Info`). */
+export interface ProviderView {
+  id: string;
+  name: string;
+  /** Stored sign-ins (credentials) – removable. */
+  credentials: { id: string; label: string; method: string; needsAuth?: string }[];
+  /** Environment variables the server reads the key from. */
+  envNames: string[];
+  /** Models of this provider are available (config, env or sign-in). */
+  hasModels: boolean;
+  methods: ProviderMethodView[];
+}
+
+/** Running OAuth sign-in (server attempt). */
+export interface ProviderAuthView {
+  providerID: string;
+  attemptID: string;
+  url: string;
+  instructions: string;
+  /** auto = the browser finishes it; code = paste the shown code here. */
+  mode: "auto" | "code";
+  status: "pending" | "failed";
+  message?: string;
+}
 
 /**
  * A saved permission ("always allow", server `PermissionSaved.Info`): the
@@ -154,6 +189,10 @@ export interface CatalogData {
   savedPermissions?: SavedPermissionView[];
   /** Usage statistics ("stats" tab). */
   stats?: StatsView;
+  /** Model providers ("providers" tab). */
+  providers?: ProviderView[];
+  /** Running OAuth sign-in ("providers" tab). */
+  providerAuth?: ProviderAuthView;
   /** Running action (text) – the modal shows a progress hint. */
   busy?: string;
   notice?: { text: string; kind: "info" | "error" };
@@ -197,6 +236,18 @@ export type CatalogAction =
     }
   /** Remove a saved permission (the server asks again). */
   | { kind: "deletePermission"; id: string }
+  /** Store an API key for a provider. */
+  | { kind: "providerKey"; providerID: string; key: string }
+  /** Start an OAuth sign-in (opens the browser). */
+  | { kind: "providerOAuth"; providerID: string; methodID: string }
+  /** Finish an OAuth sign-in with the code from the browser. */
+  | { kind: "providerOAuthCode"; providerID: string; attemptID: string; code: string }
+  /** Abort a running OAuth sign-in. */
+  | { kind: "providerOAuthCancel"; providerID: string; attemptID: string }
+  /** Remove a stored sign-in (credential). */
+  | { kind: "providerDisconnect"; credentialID: string }
+  /** Sign in in the terminal (`opencode auth login`). */
+  | { kind: "providerTerminal" }
   /** Load the statistics for another range. */
   | { kind: "statsRange"; range: StatsRange }
   /** Install a skill from the extension's library. */
@@ -295,6 +346,8 @@ function isJobView(x: unknown): x is JobView {
 
 /** Delivery mode of a message while a response is running. */
 export type SendDelivery = "steer" | "queue" | "interrupt";
+/** Delivery of a message waiting in the server inbox. */
+export type QueuedDelivery = "steer" | "queue";
 
 /** Status of a subagent (Jobs API or `Session.outcome`). */
 export type SubagentStatus = "running" | "completed" | "failed" | "cancelled";
@@ -470,6 +523,12 @@ export interface ChatMessageView {
   text?: string;
   parts?: ChatPart[];
   attachments?: AttachmentRef[];
+  /**
+   * role "user": still waiting in the server inbox (sent while busy) – "steer"
+   * goes in before the next model call, "queue" after the current work.
+   * Cleared by `session.inbox.delivered`; cancellable until then.
+   */
+  queued?: QueuedDelivery;
   agent?: string;
   model?: string;
   finish?: string;
@@ -551,6 +610,12 @@ export interface ChatErrorView {
  * separate REST call). `contextUsed` = input tokens of the last
  * assistant message; `sessionTokens`/`sessionCost` = session totals.
  */
+/** Running session totals from the server (cost in USD, tokens in+out+reasoning). */
+export interface SessionTotals {
+  cost: number;
+  tokens: number;
+}
+
 export interface ChatUsage {
   /** Tokens in the active context window (server value of the last step). */
   contextUsed: number;
@@ -578,6 +643,10 @@ export type WebviewToExtension =
   | { type: "exportSession"; sessionID: string }
   /** Archive (true) or restore (false) a chat. */
   | { type: "archiveSession"; sessionID: string; archived: boolean }
+  /** Take a waiting message (server inbox) back before it is delivered. */
+  | { type: "cancelQueued"; messageID: string }
+  /** Move the running shell command of the chat to the background (job). */
+  | { type: "backgroundTools" }
   /**
    * Forks the webview's chat into a new one and opens it there:
    * without `beforeMessageID` the whole history, otherwise everything
@@ -738,6 +807,8 @@ export type ExtensionToWebview =
       agent?: string;
       /** Usage status (context + session totals); absent without a session. */
       usage?: ChatUsage;
+      /** Server totals of the session (live via `sessionTotals`). */
+      totals?: SessionTotals;
       /** Pending rewind of the session (absent = none). */
       revert?: RevertView;
       /** Saved input draft for this chat (absent = empty). */
@@ -766,7 +837,11 @@ export type ExtensionToWebview =
   | { type: "focusInput" }
   | { type: "setInput"; text: string }
   | { type: "chatTabs"; tabs: PanelTabInfo[]; activeId: string }
-  | { type: "toast"; text: string; kind: "info" | "error" };
+  | { type: "toast"; text: string; kind: "info" | "error" }
+  /** Live session totals (`session.usage.updated`). */
+  | { type: "sessionTotals"; sessionID: string; totals: SessionTotals }
+  /** Server-side catalog changed – an open modal on that tab reloads. */
+  | { type: "catalogStale"; what: CatalogTab };
 
 // ---------------------------------------------------------------------------
 // Defensive decoding (extension side)
@@ -864,6 +939,10 @@ export function isWebviewMessage(x: unknown): x is WebviewToExtension {
       return isNonEmptyString(x.sessionID) && x.sessionID.startsWith("ses");
     case "exportSession":
       return isNonEmptyString(x.sessionID) && x.sessionID.startsWith("ses");
+    case "backgroundTools":
+      return true;
+    case "cancelQueued":
+      return isNonEmptyString(x.messageID) && x.messageID.startsWith("msg");
     case "archiveSession":
       return (
         isNonEmptyString(x.sessionID) &&
@@ -996,7 +1075,60 @@ const MCP_STATUS: ReadonlySet<string> = new Set([
 ]);
 
 function isCatalogTab(x: unknown): x is CatalogTab {
-  return x === "skills" || x === "mcp" || x === "agents" || x === "permissions" || x === "stats";
+  return (
+    x === "skills" ||
+    x === "mcp" ||
+    x === "agents" ||
+    x === "permissions" ||
+    x === "stats" ||
+    x === "providers"
+  );
+}
+
+function isProviderMethodView(x: unknown): x is ProviderMethodView {
+  if (!isRecord(x)) return false;
+  if (x.kind === "key") return isOptString(x.label);
+  if (x.kind === "oauth") return isNonEmptyString(x.id) && typeof x.label === "string";
+  return x.kind === "terminal" && typeof x.label === "string";
+}
+
+function isProviderView(x: unknown): x is ProviderView {
+  return (
+    isRecord(x) &&
+    isNonEmptyString(x.id) &&
+    typeof x.name === "string" &&
+    typeof x.hasModels === "boolean" &&
+    Array.isArray(x.envNames) &&
+    x.envNames.every((n) => typeof n === "string") &&
+    Array.isArray(x.methods) &&
+    x.methods.every(isProviderMethodView) &&
+    Array.isArray(x.credentials) &&
+    x.credentials.every(
+      (c) =>
+        isRecord(c) &&
+        isNonEmptyString(c.id) &&
+        typeof c.label === "string" &&
+        typeof c.method === "string" &&
+        isOptString(c.needsAuth)
+    )
+  );
+}
+
+function isProviderAuthView(x: unknown): x is ProviderAuthView {
+  return (
+    isRecord(x) &&
+    isNonEmptyString(x.providerID) &&
+    isNonEmptyString(x.attemptID) &&
+    typeof x.url === "string" &&
+    typeof x.instructions === "string" &&
+    (x.mode === "auto" || x.mode === "code") &&
+    (x.status === "pending" || x.status === "failed") &&
+    isOptString(x.message)
+  );
+}
+
+function isSessionTotals(x: unknown): x is SessionTotals {
+  return isRecord(x) && isNum(x.cost) && isNum(x.tokens);
 }
 
 function isStatsRange(x: unknown): x is StatsRange {
@@ -1070,6 +1202,20 @@ function isCatalogAction(x: unknown): x is CatalogAction {
       return isNonEmptyString(x.id);
     case "statsRange":
       return isStatsRange(x.range);
+    case "providerKey":
+      return isNonEmptyString(x.providerID) && isNonEmptyString(x.key);
+    case "providerOAuth":
+      return isNonEmptyString(x.providerID) && isNonEmptyString(x.methodID);
+    case "providerOAuthCode":
+      return (
+        isNonEmptyString(x.providerID) && isNonEmptyString(x.attemptID) && isNonEmptyString(x.code)
+      );
+    case "providerOAuthCancel":
+      return isNonEmptyString(x.providerID) && isNonEmptyString(x.attemptID);
+    case "providerDisconnect":
+      return isNonEmptyString(x.credentialID);
+    case "providerTerminal":
+      return true;
     case "installSkill":
     case "installAgent":
       return isNonEmptyString(x.id) && isScope(x.scope);
@@ -1155,6 +1301,13 @@ function isCatalogData(x: unknown): x is CatalogData {
     return false;
   }
   if (x.stats !== undefined && !isStatsView(x.stats)) return false;
+  if (
+    x.providers !== undefined &&
+    !(Array.isArray(x.providers) && x.providers.every(isProviderView))
+  ) {
+    return false;
+  }
+  if (x.providerAuth !== undefined && !isProviderAuthView(x.providerAuth)) return false;
   if (typeof x.hasWorkspace !== "boolean" || !isOptString(x.busy)) return false;
   if (x.skills !== undefined && !(Array.isArray(x.skills) && x.skills.every(isSkillItem))) {
     return false;
@@ -1262,6 +1415,7 @@ export function isExtensionMessage(x: unknown): x is ExtensionToWebview {
           x.permissionMode === "bypass") &&
         (x.agent === undefined || typeof x.agent === "string") &&
         (x.usage === undefined || isChatUsage(x.usage)) &&
+        (x.totals === undefined || isSessionTotals(x.totals)) &&
         (x.draft === undefined || typeof x.draft === "string")
       );
     case "promptHistory":
@@ -1345,6 +1499,10 @@ export function isExtensionMessage(x: unknown): x is ExtensionToWebview {
       );
     case "toast":
       return typeof x.text === "string" && (x.kind === "info" || x.kind === "error");
+    case "sessionTotals":
+      return isNonEmptyString(x.sessionID) && isSessionTotals(x.totals);
+    case "catalogStale":
+      return isCatalogTab(x.what);
     default:
       return false;
   }

@@ -8,7 +8,7 @@ import type {
 import type { ChatMessageView, ChatPart } from "../protocol";
 import { formatModelRef } from "../modelref";
 import { type Locale } from "../i18n";
-import { contentText, truncateText } from "./chatEvent";
+import { contentText, filesOf, truncateText } from "./chatEvent";
 import { filesToAttachments, summarizeToolInput } from "./chatState";
 import {
   childSessionOf,
@@ -201,4 +201,31 @@ function compactionToView(sessionID: string, m: SessionMessageCompaction): ChatM
       ...(status === "failed" && errMsg ? { error: errMsg } : {})
     }
   };
+}
+
+/**
+ * User messages still waiting in the server inbox (`GET …/inbox` body) as
+ * views with `queued` – they are not part of the history yet. Synthetic and
+ * other item types are left out.
+ */
+export function inboxToViews(sessionID: string, body: unknown, locale: Locale): ChatMessageView[] {
+  const isRec = (x: unknown): x is Record<string, unknown> =>
+    typeof x === "object" && x !== null && !Array.isArray(x);
+  const list = isRec(body) && Array.isArray(body.data) ? body.data : [];
+  const out: ChatMessageView[] = [];
+  for (const item of list) {
+    if (!isRec(item) || item.type !== "user" || typeof item.id !== "string") continue;
+    const payload = isRec(item.payload) ? item.payload : {};
+    const time = isRec(item.time) ? item.time : {};
+    out.push({
+      id: item.id,
+      sessionID,
+      role: "user",
+      timestamp: typeof time.created === "number" ? time.created : 0,
+      text: typeof payload.text === "string" ? payload.text : "",
+      attachments: filesToAttachments(filesOf(payload), locale),
+      queued: item.delivery === "queue" ? "queue" : "steer"
+    });
+  }
+  return out.sort((a, b) => a.timestamp - b.timestamp);
 }

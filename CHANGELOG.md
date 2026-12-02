@@ -26,6 +26,21 @@ project adheres to [Semantic Versioning](https://semver.org/).
   copy buttons: **Copy as Markdown** (the source, as before) and **Copy as
   plain text** (Markdown syntax removed; lists keep their bullets, tables
   become tab-separated, code stays verbatim).
+- **Providers:** Settings → **Providers** signs in to model providers right
+  in the chat: paste an API key, or sign in in the browser (OAuth – with a
+  code field where the provider shows one); flows with extra questions open
+  `opencode auth login` in a terminal. Stored sign-ins can be removed, and
+  providers whose models are already available are marked. The model list
+  refreshes on its own afterwards.
+- **Take back a waiting message:** A message sent while the agent is
+  working shows **Waiting** / **Queued** until OpenCode picks it up; the ×
+  next to it takes it back. Waiting messages survive a window reload.
+- **Move a command to the background:** A running shell command shows
+  **To background** – it keeps running as a background job and the agent
+  continues right away.
+- **Update notice:** When the server reports a newer OpenCode, a
+  notification offers **Update** (runs `opencode upgrade` in a terminal and
+  restarts the server once it is closed).
 
 ### Changed
 
@@ -33,6 +48,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
   the end of each message.
 - Copy buttons (messages and code blocks) briefly show a check mark after a
   click.
+- Session usage (tokens, cost) follows the server's running totals, so it
+  also counts title generation and compaction.
+- The MCP and Providers tabs refresh by themselves when a server connects,
+  fails or a sign-in changes.
 
 ### Fixed
 

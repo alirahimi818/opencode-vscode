@@ -858,6 +858,24 @@ html[dir="rtl"] .settings-wrap {
   color: var(--vscode-descriptionForeground);
 }
 
+/* Sent while busy, still in the server inbox: badge + take back. */
+.msg-queued {
+  font-size: 10px;
+  padding: 0 6px;
+  border-radius: 8px;
+  color: var(--vscode-badge-foreground);
+  background: var(--vscode-badge-background);
+}
+
+.msg-meta .msg-queued-cancel {
+  width: 18px;
+  height: 18px;
+}
+
+.msg.user.queued .msg-body {
+  opacity: 0.7;
+}
+
 .msg-usage {
   font-family: var(--oc-mono);
 }
@@ -2811,6 +2829,73 @@ textarea.cm-input {
   background: var(--vscode-badge-background);
 }
 
+/* ---- Providers / sign-in ---- */
+
+.cm-provider {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cm-provider .cm-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.cm-cred {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  -webkit-line-clamp: unset;
+}
+
+.cm-cred .icon-btn {
+  width: 20px;
+  height: 20px;
+}
+
+.cm-inline-form {
+  flex-direction: row;
+  align-items: center;
+  padding: 6px 8px;
+}
+
+.cm-inline-form .cm-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.cm-auth {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0;
+  padding: 10px;
+  border: 1px solid var(--vscode-focusBorder);
+  border-radius: var(--oc-radius-sm);
+}
+
+.cm-auth.failed {
+  border-color: var(--oc-err);
+}
+
+.cm-auth-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.cm-auth-text {
+  white-space: pre-wrap;
+  -webkit-line-clamp: unset;
+  user-select: text;
+}
+
+a.cm-btn {
+  text-decoration: none;
+}
+
 /* ---- Saved permissions ---- */
 
 .cm-resource {
@@ -3328,6 +3413,34 @@ textarea.cm-input {
 
 .settings-item[hidden] {
   display: none;
+}
+
+/* Running shell command → background job (button in the tool row). */
+.tool-summary .tool-bg {
+  flex: none;
+  margin-inline-start: auto;
+  padding: 1px 8px;
+  font: inherit;
+  font-size: 11px;
+  border: 1px solid var(--oc-panel-border);
+  border-radius: var(--oc-radius-sm);
+  color: var(--vscode-button-secondaryForeground, var(--vscode-foreground));
+  background: var(--vscode-button-secondaryBackground, transparent);
+  cursor: pointer;
+}
+
+.tool-summary .tool-bg:hover:not(:disabled) {
+  background: var(--vscode-button-secondaryHoverBackground, var(--vscode-toolbar-hoverBackground));
+}
+
+.tool-summary .tool-bg:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.tool-summary .tool-bg:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: 1px;
 }
 
 /* ---------- Diff of a tool change (edit/patch) ---------- */

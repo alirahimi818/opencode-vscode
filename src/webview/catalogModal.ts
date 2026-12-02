@@ -12,6 +12,8 @@ import type {
   LibrarySkillView,
   McpPresetView,
   McpServerView,
+  ProviderAuthView,
+  ProviderView,
   SavedPermissionView,
   SkillItem,
   StatsRange,
@@ -27,6 +29,10 @@ type Post = (msg: WebviewToExtension) => void;
 /** Same rules as src/chat/skillTemplate.ts / mcpConfig.ts (which use node:path). */
 const SKILL_NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const MCP_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+/** Providers shown without a search (the full list has several hundred). */
+const PROVIDER_PAGE = 30;
+/** Debounce for server change events (`catalogStale`). */
+export const STALE_DEBOUNCE_MS = 400;
 
 function button(label: string, onClick: () => void, cls = ""): HTMLButtonElement {
   const b = el("button", "cm-btn" + (cls ? " " + cls : ""), label);
@@ -65,14 +71,18 @@ export class CatalogModal {
   private readonly banner: HTMLElement;
   private readonly body: HTMLElement;
   private tab: Tab = "skills";
+  private staleTimer: ReturnType<typeof setTimeout> | undefined;
   /** Latest data per tab (null = loading). */
   private data: Record<Tab, CatalogData | null> = {
     skills: null,
     mcp: null,
     agents: null,
     permissions: null,
-    stats: null
+    stats: null,
+    providers: null
   };
+  /** Provider whose API key field is open. */
+  private keyFormFor: string | null = null;
   private query = "";
   private formOpen = false;
   /** MCP server whose removal is awaiting confirmation. */
@@ -110,6 +120,7 @@ export class CatalogModal {
       ["skills", t(locale, "tabSkills"), "sparkle"],
       ["agents", t(locale, "tabAgents"), "chat"],
       ["mcp", t(locale, "tabMcp"), "plug"],
+      ["providers", t(locale, "tabProviders"), "lock"],
       ["permissions", t(locale, "tabPermissions"), "shield"],
       ["stats", t(locale, "tabStats"), "chart"]
     ] as const) {
@@ -148,6 +159,7 @@ export class CatalogModal {
       this.formOpen = false;
       this.query = "";
       this.confirmRemove = null;
+      this.keyFormFor = null;
     }
     this.tab = tab;
     this.post({ type: "openCatalog", what: tab });
@@ -161,6 +173,19 @@ export class CatalogModal {
     this.formOpen = false;
     this.confirmRemove = null;
     this.returnFocus?.focus();
+  }
+
+  /**
+   * The server reports a change (e.g. `mcp.status.changed`): if that tab is
+   * open, fresh data is requested – debounced, events come in bursts.
+   */
+  stale(what: Tab): void {
+    if (!this.isOpen || this.tab !== what) return;
+    if (this.staleTimer !== undefined) clearTimeout(this.staleTimer);
+    this.staleTimer = setTimeout(() => {
+      this.staleTimer = undefined;
+      if (this.isOpen && this.tab === what) this.post({ type: "openCatalog", what });
+    }, STALE_DEBOUNCE_MS);
   }
 
   update(data: CatalogData): void {
@@ -186,11 +211,13 @@ export class CatalogModal {
         ? this.renderSkills(data)
         : this.tab === "agents"
           ? this.renderAgents(data)
-          : this.tab === "permissions"
-            ? this.renderPermissions(data)
-            : this.tab === "stats"
-              ? this.renderStats(data)
-              : this.renderMcp(data)
+          : this.tab === "providers"
+            ? this.renderProviders(data)
+            : this.tab === "permissions"
+              ? this.renderPermissions(data)
+              : this.tab === "stats"
+                ? this.renderStats(data)
+                : this.renderMcp(data)
     );
     if (focusedName) {
       this.body.querySelector<HTMLElement>(`[data-cm="${focusedName}"]`)?.focus();
@@ -627,6 +654,201 @@ export class CatalogModal {
       buttons
     );
     return form;
+  }
+
+  // ---- Providers / sign-in ----------------------------------------------
+
+  private renderProviders(data: CatalogData | null): HTMLElement {
+    const L = this.locale;
+    const root = el("div", "cm-pane");
+    const bar = el("div", "cm-toolbar");
+    const search = el("input", "cm-input cm-search");
+    search.type = "search";
+    search.placeholder = t(L, "providerSearch");
+    search.setAttribute("aria-label", t(L, "providerSearch"));
+    search.setAttribute("data-cm", "provider-search");
+    search.value = this.query;
+    search.addEventListener("input", () => {
+      this.query = search.value;
+      this.renderProviderList(list, data);
+    });
+    bar.appendChild(search);
+    root.appendChild(bar);
+    root.appendChild(el("div", "cm-hint", t(L, "providersIntro")));
+    if (data?.providerAuth) root.appendChild(this.providerAuthBox(data.providerAuth));
+    const list = el("div", "cm-list");
+    this.renderProviderList(list, data);
+    root.appendChild(list);
+    return root;
+  }
+
+  private renderProviderList(list: HTMLElement, data: CatalogData | null): void {
+    const L = this.locale;
+    list.replaceChildren();
+    if (!data) return;
+    const q = this.query.trim().toLowerCase();
+    const all = data.providers ?? [];
+    const hits =
+      q.length === 0
+        ? all
+        : all.filter((p) => p.name.toLowerCase().includes(q) || p.id.toLowerCase().includes(q));
+    if (hits.length === 0) {
+      list.appendChild(el("div", "cm-empty", t(L, "providersEmpty")));
+      return;
+    }
+    // Without a search: signed-in/usable ones plus the first others –
+    // the full list has several hundred entries.
+    const shown = q.length === 0 ? hits.slice(0, Math.max(PROVIDER_PAGE, this.usable(all))) : hits;
+    for (const p of shown) list.appendChild(this.providerRow(p, Boolean(data.busy)));
+    if (shown.length < hits.length) {
+      list.appendChild(
+        el("div", "cm-empty", t(L, "providersMore", { count: String(hits.length - shown.length) }))
+      );
+    }
+  }
+
+  private usable(all: ProviderView[]): number {
+    return all.filter((p) => p.credentials.length > 0 || p.hasModels).length;
+  }
+
+  private providerRow(p: ProviderView, busy: boolean): HTMLElement {
+    const L = this.locale;
+    const wrap = el("div", "cm-provider");
+    const row = el("div", "cm-row");
+    const main = el("div", "cm-main");
+    const title = el("div", "cm-title");
+    title.append(icon("lock", 12), el("span", "cm-name", p.name));
+    if (p.credentials.length > 0) {
+      title.appendChild(el("span", "cm-badge cm-badge-active", t(L, "providerSignedIn")));
+    } else if (p.hasModels) {
+      const b = el("span", "cm-badge", t(L, "providerAvailable"));
+      b.title = t(L, "providerAvailableHint");
+      title.appendChild(b);
+    }
+    main.appendChild(title);
+    for (const c of p.credentials) {
+      const line = el("div", "cm-desc cm-cred");
+      line.append(el("span", undefined, c.label || c.method));
+      if (c.needsAuth) {
+        line.appendChild(
+          el("span", "cm-err-text", " · " + t(L, "providerNeedsAuth", { reason: c.needsAuth }))
+        );
+      }
+      const del = iconButton("trash", t(L, "providerDisconnect"), () =>
+        this.send({ kind: "providerDisconnect", credentialID: c.id })
+      );
+      del.disabled = busy;
+      line.appendChild(del);
+      main.appendChild(line);
+    }
+    if (p.envNames.length > 0 && p.credentials.length === 0) {
+      main.appendChild(
+        el("div", "cm-desc", t(L, "providerEnvHint", { names: p.envNames.join(", ") }))
+      );
+    }
+    const actions = el("div", "cm-actions");
+    for (const m of p.methods) {
+      if (m.kind === "key") {
+        const b = button(t(L, "providerApiKey"), () => {
+          this.keyFormFor = this.keyFormFor === p.id ? null : p.id;
+          this.render();
+          this.body.querySelector<HTMLElement>('[data-cm="provider-key"]')?.focus();
+        });
+        b.disabled = busy;
+        actions.appendChild(b);
+      } else if (m.kind === "oauth") {
+        const b = button(m.label, () =>
+          this.send({ kind: "providerOAuth", providerID: p.id, methodID: m.id })
+        );
+        b.disabled = busy;
+        actions.appendChild(b);
+      } else {
+        const b = button(t(L, "providerTerminal"), () => this.send({ kind: "providerTerminal" }));
+        b.title = t(L, "providerTerminalHint", { label: m.label });
+        actions.appendChild(b);
+      }
+    }
+    row.append(main, actions);
+    wrap.appendChild(row);
+    if (this.keyFormFor === p.id) wrap.appendChild(this.providerKeyForm(p, busy));
+    return wrap;
+  }
+
+  private providerKeyForm(p: ProviderView, busy: boolean): HTMLElement {
+    const L = this.locale;
+    const form = el("form", "cm-form cm-inline-form");
+    const input = el("input", "cm-input");
+    input.type = "password";
+    input.autocomplete = "off";
+    input.spellcheck = false;
+    input.placeholder = t(L, "providerKeyPlaceholder");
+    input.setAttribute("aria-label", t(L, "providerApiKey") + " – " + p.name);
+    input.setAttribute("data-cm", "provider-key");
+    const save = button(t(L, "providerSave"), () => undefined, "primary");
+    save.type = "submit";
+    save.disabled = busy;
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const key = input.value.trim();
+      if (!key) return;
+      // The key leaves the field right away (never kept in the view state).
+      input.value = "";
+      this.keyFormFor = null;
+      this.send({ kind: "providerKey", providerID: p.id, key });
+    });
+    form.append(input, save);
+    return form;
+  }
+
+  private providerAuthBox(a: ProviderAuthView): HTMLElement {
+    const L = this.locale;
+    const box = el("div", "cm-auth" + (a.status === "failed" ? " failed" : ""));
+    const cancel = (): void =>
+      this.send({ kind: "providerOAuthCancel", providerID: a.providerID, attemptID: a.attemptID });
+    if (a.status === "failed") {
+      box.appendChild(
+        el("div", "cm-err-text", t(L, "providerAuthFailed", { reason: a.message ?? "" }))
+      );
+      box.appendChild(button(t(L, "close"), cancel));
+      return box;
+    }
+    const head = el("div", "cm-auth-head");
+    head.append(el("span", "cm-spinner"), el("span", undefined, t(L, "providerAuthWaiting")));
+    box.appendChild(head);
+    if (a.instructions) box.appendChild(el("div", "cm-desc cm-auth-text", a.instructions));
+    const actions = el("div", "cm-actions");
+    if (/^https?:\/\//i.test(a.url)) {
+      const link = el("a", "cm-btn", t(L, "providerAuthReopen"));
+      link.href = a.url;
+      actions.appendChild(link);
+    }
+    actions.appendChild(button(t(L, "cancel"), cancel));
+    if (a.mode === "code") {
+      const form = el("form", "cm-form cm-inline-form");
+      const input = el("input", "cm-input");
+      input.autocomplete = "off";
+      input.spellcheck = false;
+      input.placeholder = t(L, "providerAuthCodeLabel");
+      input.setAttribute("aria-label", t(L, "providerAuthCodeLabel"));
+      input.setAttribute("data-cm", "provider-code");
+      const submit = button(t(L, "providerAuthSubmit"), () => undefined, "primary");
+      submit.type = "submit";
+      form.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const code = input.value.trim();
+        if (!code) return;
+        this.send({
+          kind: "providerOAuthCode",
+          providerID: a.providerID,
+          attemptID: a.attemptID,
+          code
+        });
+      });
+      form.append(input, submit);
+      box.appendChild(form);
+    }
+    box.appendChild(actions);
+    return box;
   }
 
   // ---- Saved permissions -------------------------------------------------

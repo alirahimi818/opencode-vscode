@@ -12,6 +12,7 @@ import type {
   QuestionInfo,
   QuestionOption,
   JobView,
+  QueuedDelivery,
   SubagentStatus,
   ToolFileDiff
 } from "../protocol";
@@ -49,7 +50,17 @@ export type ChatEvent =
    * only the location and an empty `data` – they are a "reload" signal, not
    * the new list itself.
    */
-  | { kind: "catalogChanged"; what: "agents" | "models" | "commands" | "skills" }
+  | {
+      kind: "catalogChanged";
+      what: "agents" | "models" | "commands" | "skills" | "mcp" | "providers";
+    }
+  /**
+   * Running session totals (`session.usage.updated`, live verified 2.4.3:
+   * cumulative cost/tokens incl. title generation and compaction).
+   */
+  | { kind: "usageTotals"; sessionID: string; cost: number; tokens: number }
+  /** A newer OpenCode is available (`installation.update-available`). */
+  | { kind: "updateAvailable"; version: string }
   | { kind: "busyStatus"; sessionID: string; status: ChatBusyStatus }
   | { kind: "idle"; sessionID: string }
   | { kind: "sessionError"; sessionID?: string; name: string; message: string; retryable: boolean }
@@ -60,7 +71,13 @@ export type ChatEvent =
       text: string;
       files?: MessageFile[];
       timestamp: number;
+      /** Inbox delivery (`item.delivery`, 2.4.3). */
+      delivery?: QueuedDelivery;
     }
+  /** Inbox item handed to the model (`session.inbox.delivered`). */
+  | { kind: "inboxDelivered"; sessionID: string; inboxID: string }
+  /** Inbox item taken back (`session.inbox.cancelled`). */
+  | { kind: "inboxCancelled"; sessionID: string; inboxID: string }
   | {
       kind: "stepStarted";
       sessionID: string;
@@ -456,7 +473,7 @@ function outputPathsOf(content: unknown): string[] | undefined {
   return out.length > 0 ? out : undefined;
 }
 
-function filesOf(payload: Record<string, unknown> | undefined): MessageFile[] | undefined {
+export function filesOf(payload: Record<string, unknown> | undefined): MessageFile[] | undefined {
   if (!payload || !Array.isArray(payload.files)) return undefined;
   // Both forms possible: {uri} (input echo) and {data, mime} (stored).
   const files = payload.files.filter(
@@ -522,6 +539,29 @@ export function toChatEvent(ev: V2Event, locale: Locale = "de"): ChatEvent | nul
       if (!data || !isStr(data.sessionID) || !isStr(data.agent)) return null;
       return { kind: "agentSwitched", sessionID: data.sessionID, agent: data.agent };
     }
+    case "mcp.status.changed":
+    case "mcp.resources.changed":
+      return { kind: "catalogChanged", what: "mcp" };
+    // Sign-in stored/removed/switched (live 2.4.3 event names).
+    case "integration.updated":
+    case "credential.updated":
+    case "credential.switched":
+    case "provider.updated":
+      return { kind: "catalogChanged", what: "providers" };
+    case "session.usage.updated": {
+      if (!data || !isStr(data.sessionID) || !isNum(data.cost)) return null;
+      const tk = isRecord(data.tokens) ? data.tokens : {};
+      return {
+        kind: "usageTotals",
+        sessionID: data.sessionID,
+        cost: data.cost,
+        tokens: num(tk.input) + num(tk.output) + num(tk.reasoning)
+      };
+    }
+    case "installation.update-available":
+      return data && isStr(data.version) && data.version.length > 0
+        ? { kind: "updateAvailable", version: data.version }
+        : null;
     case "agent.updated":
     case "model.updated":
     case "skill.updated":
@@ -657,9 +697,20 @@ export function toChatEvent(ev: V2Event, locale: Locale = "de"): ChatEvent | nul
         messageID: data.inboxID,
         text: isStr(payload.text) ? payload.text : "",
         files: filesOf(payload),
-        timestamp: created
+        timestamp: created,
+        ...(item.delivery === "steer" || item.delivery === "queue"
+          ? { delivery: item.delivery }
+          : {})
       };
     }
+    case "session.inbox.delivered":
+    case "session.inbox.cancelled":
+      if (!data || !isStr(data.sessionID) || !isStr(data.inboxID)) return null;
+      return {
+        kind: type === "session.inbox.delivered" ? "inboxDelivered" : "inboxCancelled",
+        sessionID: data.sessionID,
+        inboxID: data.inboxID
+      };
     case "session.step.started":
     case "session.next.step.started": {
       if (!data || !isStr(data.sessionID) || !isStr(data.assistantMessageID)) return null;

@@ -25,10 +25,25 @@ const validMessages: WebviewToExtension[] = [
   { type: "archiveSession", sessionID: "ses_abc", archived: false },
   { type: "forkSession" },
   { type: "exportSession", sessionID: "ses_abc" },
+  { type: "backgroundTools" },
+  { type: "cancelQueued", messageID: "msg_abc" },
   { type: "openCatalog", what: "permissions" },
   { type: "openCatalog", what: "stats" },
   { type: "catalogAction", action: { kind: "deletePermission", id: "psv_1" } },
   { type: "catalogAction", action: { kind: "statsRange", range: "7d" } },
+  { type: "openCatalog", what: "providers" },
+  { type: "catalogAction", action: { kind: "providerKey", providerID: "openai", key: "sk" } },
+  { type: "catalogAction", action: { kind: "providerOAuth", providerID: "openai", methodID: "m" } },
+  {
+    type: "catalogAction",
+    action: { kind: "providerOAuthCode", providerID: "openai", attemptID: "a", code: "c" }
+  },
+  {
+    type: "catalogAction",
+    action: { kind: "providerOAuthCancel", providerID: "openai", attemptID: "a" }
+  },
+  { type: "catalogAction", action: { kind: "providerDisconnect", credentialID: "cred_1" } },
+  { type: "catalogAction", action: { kind: "providerTerminal" } },
   { type: "forkSession", beforeMessageID: "msg_1" },
   { type: "forkSession", beforeMessageID: "msg_1", prefill: "Hi" },
   {
@@ -169,10 +184,15 @@ describe("isWebviewMessage – rejected messages", () => {
     { type: "renameSession", sessionID: "ses_1" },
     { type: "archiveSession", sessionID: "ses_1" },
     { type: "archiveSession", sessionID: "x", archived: true },
+    { type: "cancelQueued" },
+    { type: "cancelQueued", messageID: "evil" },
     { type: "forkSession", beforeMessageID: "" },
     { type: "exportSession", sessionID: "x" },
     { type: "catalogAction", action: { kind: "deletePermission", id: "" } },
     { type: "catalogAction", action: { kind: "statsRange", range: "year" } },
+    { type: "catalogAction", action: { kind: "providerKey", providerID: "openai", key: "" } },
+    { type: "catalogAction", action: { kind: "providerOAuth", providerID: "openai" } },
+    { type: "catalogAction", action: { kind: "providerDisconnect" } },
     { type: "forkSession", beforeMessageID: "inbox_1" },
     { type: "forkSession", prefill: 5 },
     { type: "setSessionScope", scope: "archive" },
@@ -438,7 +458,34 @@ const validExtensionMessages: ExtensionToWebview[] = [
     activeId: "tab-2"
   },
   { type: "toast", text: "Copied", kind: "info" },
-  { type: "toast", text: "Error", kind: "error" }
+  { type: "toast", text: "Error", kind: "error" },
+  { type: "sessionTotals", sessionID: "ses_1", totals: { cost: 0.5, tokens: 1200 } },
+  { type: "catalogStale", what: "mcp" },
+  {
+    type: "catalog",
+    data: {
+      what: "providers",
+      hasWorkspace: false,
+      providers: [
+        {
+          id: "openai",
+          name: "OpenAI",
+          credentials: [{ id: "c1", label: "", method: "key", needsAuth: "expired" }],
+          envNames: ["OPENAI_API_KEY"],
+          hasModels: true,
+          methods: [{ kind: "key" }, { kind: "oauth", id: "m", label: "Sign in" }]
+        }
+      ],
+      providerAuth: {
+        providerID: "openai",
+        attemptID: "a",
+        url: "https://x",
+        instructions: "",
+        mode: "auto",
+        status: "pending"
+      }
+    }
+  }
 ];
 
 describe("isExtensionMessage – valid messages", () => {
@@ -459,6 +506,28 @@ describe("isExtensionMessage – rejected messages", () => {
     {},
     { type: "connection" },
     { type: "connection", status: "bogus" },
+    { type: "sessionTotals", sessionID: "ses_1", totals: { cost: "1", tokens: 2 } },
+    { type: "sessionTotals", totals: { cost: 1, tokens: 2 } },
+    { type: "catalogStale", what: "bogus" },
+    {
+      type: "catalog",
+      data: { what: "providers", hasWorkspace: true, providers: [{ id: "x", name: "X" }] }
+    },
+    {
+      type: "catalog",
+      data: {
+        what: "providers",
+        hasWorkspace: true,
+        providerAuth: {
+          providerID: "x",
+          attemptID: "a",
+          url: "",
+          instructions: "",
+          mode: "weird",
+          status: "pending"
+        }
+      }
+    },
     { type: "setupIssue" },
     { type: "setupIssue", issue: { kind: "cli-missing" } },
     { type: "setupIssue", issue: { kind: "cli-outdated" } },

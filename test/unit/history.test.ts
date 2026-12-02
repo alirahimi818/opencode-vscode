@@ -5,7 +5,7 @@ import type {
   SessionMessageShell,
   SessionMessageUser
 } from "@opencode-ai/sdk/v2/types";
-import { messagesToViews } from "../../src/chat/history";
+import { inboxToViews, messagesToViews } from "../../src/chat/history";
 
 const userMsg = (over: Partial<SessionMessageUser> = {}): SessionMessage => ({
   id: "u1",
@@ -285,5 +285,44 @@ describe("messagesToViews", () => {
       assistantMsg({ error: { type: "unknown", message: "Broken" } })
     ]);
     expect(views[0]?.error).toEqual({ message: "Broken", retryable: false });
+  });
+});
+
+describe("inboxToViews", () => {
+  it("waiting user items become queued views (oldest first); others are skipped", () => {
+    const body = {
+      data: [
+        {
+          id: "msg_b",
+          sessionID: "s",
+          type: "user",
+          delivery: "queue",
+          payload: { text: "second" },
+          time: { created: 20 }
+        },
+        {
+          id: "msg_a",
+          sessionID: "s",
+          type: "user",
+          delivery: "steer",
+          payload: { text: "first", files: [{ uri: "file:///w/a.ts", name: "a.ts" }] },
+          time: { created: 10 }
+        },
+        { id: "msg_s", type: "synthetic", delivery: "steer", payload: { text: "x" } },
+        { type: "user", payload: { text: "no id" } }
+      ]
+    };
+    const views = inboxToViews("s", body, "en");
+    expect(views.map((v) => [v.id, v.queued, v.text])).toEqual([
+      ["msg_a", "steer", "first"],
+      ["msg_b", "queue", "second"]
+    ]);
+    expect(views[0]!.attachments).toHaveLength(1);
+    expect(views[0]!.role).toBe("user");
+  });
+
+  it("tolerates broken bodies", () => {
+    expect(inboxToViews("s", null, "en")).toEqual([]);
+    expect(inboxToViews("s", { data: {} }, "en")).toEqual([]);
   });
 });

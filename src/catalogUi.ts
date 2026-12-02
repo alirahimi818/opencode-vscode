@@ -39,6 +39,7 @@ import type {
   CatalogData,
   CatalogTab,
   McpServerView,
+  ProviderAuthView,
   StatsRange
 } from "./protocol";
 import {
@@ -53,12 +54,34 @@ export interface CatalogDeps {
   locale: Locale;
   /** Command for "opencode" (for `opencode mcp auth` in the terminal). */
   serverCommand: () => Promise<string>;
+  /** `opencode auth login` in a terminal (sign-in flows with questions). */
+  login?: () => void | Promise<void>;
+  /** Opens a URL in the browser (OAuth sign-in). */
+  openUrl?: (url: string) => void | Promise<void>;
 }
 
 type Scope = "project" | "global";
 
 /** Range of the statistics tab (kept while the window lives). */
 let statsRange: StatsRange = "30d";
+
+/** Running OAuth sign-in of the providers tab (one at a time). */
+let oauth: ProviderAuthView | undefined;
+let oauthTimer: ReturnType<typeof setInterval> | undefined;
+/** Poll interval and maximum duration of an OAuth sign-in in the browser. */
+export const OAUTH_POLL_MS = 2000;
+const OAUTH_MAX_MS = 10 * 60 * 1000;
+
+function stopOAuthPolling(): void {
+  if (oauthTimer !== undefined) clearInterval(oauthTimer);
+  oauthTimer = undefined;
+}
+
+/** Forgets a running sign-in (tests, server switch). */
+export function resetProviderAuth(): void {
+  stopOAuthPolling();
+  oauth = undefined;
+}
 type Notice = CatalogData["notice"];
 
 async function exists(file: string): Promise<boolean> {
@@ -152,7 +175,18 @@ export async function sendCatalog(
   extra: { busy?: string; notice?: Notice } = {}
 ): Promise<void> {
   const data: CatalogData = { what, hasWorkspace: workspaceDir(deps) !== undefined, ...extra };
-  if (what === "permissions") {
+  if (what === "providers") {
+    try {
+      data.providers = await deps.controller.listProviders();
+    } catch (err) {
+      data.providers = [];
+      data.notice ??= {
+        kind: "error",
+        text: t(deps.locale, "catalogLoadError", { error: errorText(err) })
+      };
+    }
+    if (oauth) data.providerAuth = oauth;
+  } else if (what === "permissions") {
     try {
       data.savedPermissions = await deps.controller.listSavedPermissions();
     } catch (err) {
@@ -256,6 +290,43 @@ export async function runCatalogAction(
         statsRange = action.range;
         await sendCatalog(deps, "stats", target);
         return;
+      case "providerKey":
+        await sendCatalog(deps, "providers", target, { busy: t(locale, "providerSaving") });
+        await deps.controller.connectProviderKey(action.providerID, action.key.trim());
+        await sendCatalog(deps, "providers", target, {
+          notice: { kind: "info", text: t(locale, "providerConnected") }
+        });
+        return;
+      case "providerOAuth":
+        await startOAuth(deps, action.providerID, action.methodID, target);
+        return;
+      case "providerOAuthCode": {
+        await sendCatalog(deps, "providers", target, { busy: t(locale, "providerSaving") });
+        await deps.controller.completeProviderOAuth(
+          action.providerID,
+          action.attemptID,
+          action.code.trim()
+        );
+        resetProviderAuth();
+        await sendCatalog(deps, "providers", target, {
+          notice: { kind: "info", text: t(locale, "providerConnected") }
+        });
+        return;
+      }
+      case "providerOAuthCancel":
+        resetProviderAuth();
+        await deps.controller
+          .cancelProviderOAuth(action.providerID, action.attemptID)
+          .catch(() => undefined);
+        await sendCatalog(deps, "providers", target);
+        return;
+      case "providerDisconnect":
+        await deps.controller.disconnectProvider(action.credentialID);
+        await sendCatalog(deps, "providers", target);
+        return;
+      case "providerTerminal":
+        await deps.login?.();
+        return;
     }
   } catch (err) {
     const what: CatalogTab =
@@ -267,9 +338,11 @@ export async function runCatalogAction(
           ? "mcp"
           : action.kind === "deletePermission"
             ? "permissions"
-            : action.kind === "statsRange"
-              ? "stats"
-              : "agents";
+            : action.kind.startsWith("provider")
+              ? "providers"
+              : action.kind === "statsRange"
+                ? "stats"
+                : "agents";
     await sendCatalog(deps, what, target, {
       notice: { kind: "error", text: t(locale, "mcpActionError", { error: errorText(err) }) }
     });
@@ -584,4 +657,65 @@ async function waitForStatus(
     notice = { kind: "error", text: `${name}: ${last.error ?? last.status}` };
   }
   await sendCatalog(deps, "mcp", target, notice ? { notice } : {});
+}
+
+/**
+ * OAuth sign-in: the server creates an attempt with a URL; it opens in the
+ * browser. Mode "auto" finishes there (polled here), mode "code" shows a
+ * code the user pastes into the modal.
+ */
+async function startOAuth(
+  deps: CatalogDeps,
+  providerID: string,
+  methodID: string,
+  target?: WebviewLike
+): Promise<void> {
+  const { controller, locale } = deps;
+  if (oauth) {
+    const prev = oauth;
+    resetProviderAuth();
+    await controller.cancelProviderOAuth(prev.providerID, prev.attemptID).catch(() => undefined);
+  }
+  const attempt = await controller.startProviderOAuth(providerID, methodID);
+  if (!attempt) throw new Error(t(locale, "errUnknownServer"));
+  oauth = attempt;
+  await deps.openUrl?.(attempt.url);
+  await sendCatalog(deps, "providers", target);
+  if (attempt.mode !== "auto") return;
+  const started = Date.now();
+  let polling = false;
+  oauthTimer = setInterval(() => {
+    if (polling || oauth?.attemptID !== attempt.attemptID) return;
+    polling = true;
+    void (async () => {
+      try {
+        if (Date.now() - started > OAUTH_MAX_MS) {
+          resetProviderAuth();
+          await controller
+            .cancelProviderOAuth(providerID, attempt.attemptID)
+            .catch(() => undefined);
+          await sendCatalog(deps, "providers", target, {
+            notice: { kind: "error", text: t(locale, "providerAuthTimeout") }
+          });
+          return;
+        }
+        const st = await controller.providerOAuthStatus(providerID, attempt.attemptID);
+        if (oauth?.attemptID !== attempt.attemptID || st.status === "pending") return;
+        stopOAuthPolling();
+        if (st.status === "complete") {
+          oauth = undefined;
+          await sendCatalog(deps, "providers", target, {
+            notice: { kind: "info", text: t(locale, "providerConnected") }
+          });
+        } else {
+          oauth = { ...attempt, status: "failed", ...(st.message ? { message: st.message } : {}) };
+          await sendCatalog(deps, "providers", target);
+        }
+      } catch {
+        // Transient (network) – the next tick tries again.
+      } finally {
+        polling = false;
+      }
+    })();
+  }, OAUTH_POLL_MS);
 }

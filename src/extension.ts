@@ -98,6 +98,18 @@ export function activate(context: vscode.ExtensionContext): void {
     // Search bar open → Esc closes the search instead of stopping the answer.
     (open) => void vscode.commands.executeCommand("setContext", "opencodeChat.searchOpen", open)
   );
+  // Server reports a newer OpenCode: offer `opencode upgrade` in a terminal,
+  // the server restarts once the terminal is closed.
+  actions.offerUpdate = async (version) => {
+    const choice = await vscode.window.showInformationMessage(
+      t(locale, "updateAvailable", { version }),
+      t(locale, "updateNow")
+    );
+    if (choice !== t(locale, "updateNow")) return;
+    if (await setup.runUpdate(() => restartServerCommand())) {
+      void vscode.window.showInformationMessage(t(locale, "updateStarted"));
+    }
+  };
 
   /** Dependencies of the management modal (skills / MCP, src/catalogUi.ts). */
   function catalogDeps(): CatalogDeps {
@@ -108,6 +120,10 @@ export function activate(context: vscode.ExtensionContext): void {
       serverCommand: async () => {
         const cli = await setup.cliCommand();
         return cli && !/\s/.test(cli) ? cli : (await config.get()).serverCommand;
+      },
+      login: () => setup.runAction("login"),
+      openUrl: async (url) => {
+        await vscode.env.openExternal(vscode.Uri.parse(url));
       }
     };
   }

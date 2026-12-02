@@ -71,11 +71,16 @@ npm-Paket `opencode-ai` installieren noch 1.x.
   mit _Immer_ erlaubt hast – entfernst du eine Regel, fragt OpenCode wieder.
 - **Statistik** – Chats, Prompts, Tokens, Kosten, Aktivität pro Tag,
   Zuverlässigkeit der Werkzeuge und Modelle über 7 Tage, 30 Tage oder gesamt.
+- **Anbieter** – im Einstellungsmenü bei Modell-Anbietern anmelden:
+  API-Schlüssel einfügen oder im Browser anmelden; gespeicherte Anmeldungen
+  entfernen. Meldet der Server eine neuere OpenCode-Version, aktualisiert ein
+  Klick sie.
 - **Senden, während er arbeitet** – tippe, während der Agent beschäftigt ist:
   _Jetzt senden_ steuert die laufende Arbeit, _Einreihen_ (`Alt+Enter`)
   wartet, bis sie fertig ist, _Stoppen und senden_ bricht vorher ab
   (Rechtsklick auf Senden). Derselbe Button stoppt die Antwort, wenn das
-  Eingabefeld leer ist.
+  Eingabefeld leer ist. Eine Nachricht, die noch nicht beim Agenten ist,
+  zeigt _Wartet_ / _In der Warteschlange_ – das × nimmt sie zurück.
 - **Zurückspulen** – Dateien auf den Stand einer früheren Nachricht
   zurücksetzen und von dort weitermachen; mit einem Klick rückgängig oder
   bestätigt.
@@ -87,6 +92,8 @@ npm-Paket `opencode-ai` installieren noch 1.x.
   der Hauptantwort), unterbrochene Agenten, Anfragen, die auf deine Freigabe
   warten, und den Fortschritt der Aufgabenliste. Klick öffnet die Liste; dort
   stoppen oder fortsetzen (auch per **OpenCode Chat: Hintergrund-Aufgaben**).
+  Ein langer Shell-Befehl lässt sich während er läuft **in den Hintergrund**
+  schicken – der Agent macht sofort weiter.
 - **Subagenten & Aufgaben** – Live-Karten für Subagenten mit echtem Status
   (läuft, fertig, fehlgeschlagen, abgebrochen – auch nach einem Reload);
   öffnen oder stoppen. Die Aufgabenliste des Agenten erscheint als
