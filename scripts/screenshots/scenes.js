@@ -14,6 +14,8 @@
     d.setHours(h, m, 0, 0);
     return d.getTime();
   };
+  /** Minutes ago (chat list shows "x min ago" / a time). */
+  const ago = (min) => Date.now() - min * 60000;
   const $ = (sel) => document.querySelector(sel);
   const input = () => $("textarea.chat-input");
   const type = (el, value) => {
@@ -46,11 +48,28 @@
   ];
   const MODEL = { providerID: "openrouter", id: "qwen/qwen3-coder", variant: "medium" };
 
+  const WT = "/home/me/.local/share/opencode/worktree/shop";
   const SESSIONS = [
-    { id: SES, title: "Signup form validation", updatedAt: at(14, 52), location: "/home/me/shop" },
-    { id: "ses_b", title: "Fix flaky checkout e2e test", updatedAt: at(11, 3) },
-    { id: "ses_c", title: "Migrate config loader to zod", updatedAt: at(9, 40) }
+    { id: SES, title: "Signup form validation", updatedAt: ago(2), location: "/home/me/shop" },
+    {
+      id: "ses_wt1",
+      title: "Upgrade to React 19",
+      updatedAt: ago(9),
+      location: `${WT}/react-19`,
+      worktree: "react-19",
+      busy: true
+    },
+    {
+      id: "ses_wt2",
+      title: "Dark mode for the checkout",
+      updatedAt: ago(74),
+      location: `${WT}/dark-mode`,
+      worktree: "dark-mode"
+    },
+    { id: "ses_b", title: "Fix flaky checkout e2e test", updatedAt: ago(230) },
+    { id: "ses_c", title: "Migrate config loader to zod", updatedAt: ago(1500) }
   ];
+  const BRANCH = { current: "main", default: "main" };
 
   const usage = {
     contextUsed: 41200,
@@ -99,6 +118,7 @@
       models: MODELS,
       permissionMode: "auto",
       usage,
+      branch: BRANCH,
       ...extra
     });
   }
@@ -135,8 +155,17 @@
       model: MODEL,
       models: MODELS,
       permissionMode: "auto",
+      branch: BRANCH,
       ...extra
     });
+  }
+
+  /** Management modal on one tab with its data. */
+  function catalog(what, data) {
+    send({ type: "connection", status: "connected" });
+    emptyChat();
+    send({ type: "showCatalog", what });
+    send({ type: "catalog", data: { what, hasWorkspace: true, ...data } });
   }
 
   const SIGNUP_PATCH = [
@@ -680,6 +709,229 @@
       await wait(400);
     },
 
+    /** Chat list: worktree chats with badges, "New chat in worktree" form open. */
+    async sessions() {
+      await SCENES.chat();
+      await wait();
+      $('button[aria-label="Show/hide chat list"]').click();
+      await wait();
+      $(".session-worktree-new").click();
+      send({ type: "branches", branches: ["main", "feat/payments", "origin/main"] });
+      await wait();
+      const [name, branch] = Array.from(document.querySelectorAll(".worktree-form input"));
+      type(name, "payments-api");
+      type(branch, "feat/payments");
+      name.blur();
+      branch.blur();
+    },
+
+    /** A chat working in its own worktree: chip next to the input + its branch. */
+    async worktree() {
+      base();
+      send({
+        type: "sessionList",
+        sessions: SESSIONS,
+        activeID: "ses_wt1",
+        scope: "project",
+        projectAvailable: true
+      });
+      chatState(
+        [
+          user("msg_u1", 14, 30, "Upgrade the app to React 19 and fix whatever breaks."),
+          assistant(
+            "msg_a1",
+            14,
+            31,
+            [
+              tool("t1", "bash", "npm install react@19 react-dom@19"),
+              tool("t2", "edit", "src/main.tsx"),
+              tool("t3", "edit", "src/components/Modal.tsx"),
+              text(
+                "x1",
+                "Switched to `createRoot`, replaced the removed `ReactDOM.render` calls and moved `forwardRef` components to the new `ref` prop. Running the tests in this worktree now – your main checkout stays untouched."
+              )
+            ],
+            { streaming: true }
+          )
+        ],
+        {
+          busy: true,
+          worktree: { name: "react-19", directory: `${WT}/react-19` },
+          branch: { current: "react-19", default: "main" }
+        }
+      );
+    },
+
+    /** Messages typed while the agent works: queued, with "take back". */
+    async queue() {
+      base();
+      chatState(
+        [
+          user("msg_u1", 14, 50, "Add input validation to the signup form and write tests for it."),
+          assistant(
+            "msg_a1",
+            14,
+            52,
+            [
+              tool("t1", "read", "src/signup.ts"),
+              tool("t2", "edit", "src/validation.ts"),
+              text("x1", "Validation helpers are in place – writing the tests now.")
+            ],
+            { streaming: true }
+          ),
+          user("msg_q1", 14, 53, "Also check that the password isn't the same as the email.", {
+            queued: "queue"
+          })
+        ],
+        { busy: true }
+      );
+      await wait();
+      type(input(), "Use vitest, not jest");
+      $(".send-btn, button.send")?.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true })
+      );
+    },
+
+    /** Rules for one chat (settings menu → Chat rules). */
+    async rules() {
+      catalog("instructions", {
+        rules: [
+          {
+            key: "tests-first",
+            text: "Write a failing test before every fix and run the suite after each change.",
+            json: false
+          },
+          {
+            key: "no-migrations",
+            text: "Don't touch anything under db/migrations – ask instead.",
+            json: false
+          }
+        ]
+      });
+    },
+
+    /** Model providers: keys, browser sign-in, switching between keys. */
+    async providers() {
+      catalog("providers", {
+        providers: [
+          {
+            id: "openrouter",
+            name: "OpenRouter",
+            credentials: [
+              { id: "c1", label: "Work", method: "api", active: true },
+              { id: "c2", label: "Private", method: "api", active: false }
+            ],
+            envNames: ["OPENROUTER_API_KEY"],
+            hasModels: true,
+            methods: [{ kind: "key" }]
+          },
+          {
+            id: "anthropic",
+            name: "Anthropic",
+            credentials: [{ id: "c3", label: "Claude Pro/Max", method: "oauth", active: true }],
+            envNames: ["ANTHROPIC_API_KEY"],
+            hasModels: true,
+            methods: [{ kind: "oauth", id: "claude", label: "Claude Pro/Max" }, { kind: "key" }]
+          },
+          {
+            id: "ollama",
+            name: "Ollama (local)",
+            credentials: [],
+            envNames: [],
+            hasModels: true,
+            methods: []
+          },
+          {
+            id: "openai",
+            name: "OpenAI",
+            credentials: [],
+            envNames: ["OPENAI_API_KEY"],
+            hasModels: false,
+            methods: [{ kind: "oauth", id: "chatgpt", label: "ChatGPT Plus/Pro" }, { kind: "key" }]
+          },
+          {
+            id: "google",
+            name: "Google",
+            credentials: [],
+            envNames: ["GEMINI_API_KEY"],
+            hasModels: false,
+            methods: [{ kind: "key" }]
+          }
+        ]
+      });
+    },
+
+    /** Statistics with OpenCode plan limits. */
+    async stats() {
+      const day = 86400000;
+      const activity = Array.from({ length: 30 }, (_, i) => {
+        const d = new Date(Date.now() - (29 - i) * day);
+        const wave = [0, 12, 30, 44, 18, 0, 6, 52, 61, 38, 24, 0, 0, 33, 47, 70, 58, 21, 9, 0];
+        return { date: d.toISOString().slice(0, 10), steps: wave[i % wave.length] };
+      });
+      catalog("stats", {
+        stats: {
+          range: "30d",
+          from: Date.now() - 30 * day,
+          to: Date.now(),
+          sessions: 64,
+          subagents: 118,
+          prompts: 412,
+          steps: 3874,
+          activeDays: 22,
+          streak: 6,
+          cost: 38.42,
+          tokens: { input: 61200000, output: 1840000, reasoning: 420000, cacheRead: 48900000 },
+          activity,
+          tools: {
+            calls: 5210,
+            failed: 87,
+            usage: [
+              { name: "read", calls: 1904, failed: 3 },
+              { name: "edit", calls: 1288, failed: 41 },
+              { name: "bash", calls: 1012, failed: 38 },
+              { name: "grep", calls: 621, failed: 0 },
+              { name: "task", calls: 118, failed: 5 }
+            ]
+          },
+          models: [
+            { model: "openrouter/qwen3-coder", steps: 2210, cost: 12.8, tokens: 39100000 },
+            { model: "anthropic/claude-sonnet", steps: 1402, cost: 25.62, tokens: 22400000 },
+            { model: "ollama/qwen2.5-coder:14b", steps: 262, cost: 0, tokens: 1900000 }
+          ]
+        },
+        planLimits: {
+          workspace: "Personal",
+          usageURL: "https://opencode.ai",
+          meters: [
+            { period: "rolling", percent: 34, limited: false, resetsAt: Date.now() + 3 * 3600000 },
+            { period: "weekly", percent: 71, limited: false, resetsAt: Date.now() + 4 * day },
+            { period: "monthly", percent: 48, limited: false, resetsAt: Date.now() + 17 * day }
+          ],
+          budgets: []
+        }
+      });
+    },
+
+    /** Everything allowed with "Always" in this project. */
+    async permissions() {
+      catalog("permissions", {
+        savedPermissions: [
+          { id: "p1", action: "shell", resource: "npm test *", updatedAt: Date.now() - 3600000 },
+          { id: "p2", action: "shell", resource: "npx vitest *", updatedAt: Date.now() - 7200000 },
+          { id: "p3", action: "shell", resource: "git status", updatedAt: Date.now() - 86400000 },
+          { id: "p4", action: "edit", resource: "src/**", updatedAt: Date.now() - 2 * 86400000 },
+          { id: "p5", action: "edit", resource: "test/**", updatedAt: Date.now() - 2 * 86400000 },
+          {
+            id: "p6",
+            action: "webfetch",
+            resource: "https://react.dev/*",
+            updatedAt: Date.now() - 4 * 86400000
+          }
+        ]
+      });
+    },
+
     /** Setup banner: OpenCode missing, one click to install. */
     async setup() {
       send({ type: "connection", status: "unreachable", detail: "ECONNREFUSED" });
@@ -707,7 +959,14 @@
     changes: 640,
     "tool-diff": 720,
     search: 640,
-    setup: 700
+    setup: 700,
+    sessions: 640,
+    worktree: 640,
+    queue: 800,
+    rules: 560,
+    providers: 430,
+    stats: 900,
+    permissions: 560
   };
 
   const name = new URLSearchParams(location.search).get("scene") || "chat";

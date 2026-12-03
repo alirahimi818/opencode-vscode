@@ -2,8 +2,8 @@
   "name": "vscode-opencode-chat",
   "displayName": "OpenCode Agent Chat",
   "icon": "media/icon.png",
-  "description": "Independent VS Code chat for OpenCode: streaming answers, subagents and background tasks, MCP tools, skills, diffs, rewind and permission control. Sets OpenCode up for you on Windows, WSL, Linux and macOS.",
-  "version": "1.4.0",
+  "description": "Independent VS Code chat for OpenCode: streaming answers, subagents and background tasks, parallel chats in git worktrees, MCP tools, skills, diffs, rewind and permission control. Sign in to any model provider and get OpenCode set up for you on Windows, WSL, Linux and macOS.",
+  "version": "1.4.1",
   "publisher": "twos",
   "license": "MIT",
   "repository": {
@@ -37,6 +37,9 @@
     "copilot alternative",
     "code review",
     "refactor",
+    "git worktree",
+    "skills",
+    "gemini",
     "wsl"
   ],
   "main": "./dist/extension.js",

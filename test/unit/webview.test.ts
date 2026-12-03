@@ -3794,6 +3794,26 @@ it("branch chip follows chatState/gitBranch; worktree form suggests branches and
   send({ type: "gitBranch" });
   await flush();
   expect(chip.hidden).toBe(true);
+  // Worktree on a branch of the same name: the worktree chip already says it.
+  send({
+    type: "chatState",
+    sessionID: "ses_wt",
+    messages: [],
+    busy: false,
+    attachments: [],
+    permissions: [],
+    questions: [],
+    model: null,
+    models: [],
+    permissionMode: "ask",
+    worktree: { name: "react-19", directory: "/wt/react-19" },
+    branch: { current: "react-19", default: "main" }
+  });
+  await flush();
+  expect(chip.hidden).toBe(true);
+  send({ type: "gitBranch", branch: { current: "fix/modal", default: "main" } });
+  await flush();
+  expect(chip.hidden).toBe(false);
 
   send({
     type: "sessionList",

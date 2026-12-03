@@ -20,3 +20,5 @@ opencode.json
 .playwright-mcp/**
 *.png
 media/screenshots/**
+HANDOFF.md
+.opencode/**

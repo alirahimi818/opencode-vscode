@@ -1,17 +1,18 @@
 # OpenCode Agent Chat
 
-Ein VS-Code-Chat für [OpenCode](https://opencode.ai): Chat mit
-Streaming-Antworten, Subagenten, die im Hintergrund arbeiten, MCP-Werkzeuge und
-Skills, jede Änderung als Diff und Zurückspulen bei Bedarf. Funktioniert mit
-jedem Modell, das OpenCode unterstützt (Claude, GPT, lokale LLMs über Ollama
-oder LiteLLM, …) – unter Windows, WSL, Linux und macOS.
+Ein VS-Code-Chat für [OpenCode](https://opencode.ai): Streaming-Antworten,
+Subagenten und Hintergrund-Arbeit, parallele Chats in eigenen Git-Worktrees,
+MCP-Werkzeuge und Skills, jede Änderung als Diff – und Zurückspulen bei Bedarf.
+Melde dich direkt im Chat bei jedem Anbieter an, den OpenCode unterstützt
+(Claude, GPT, Gemini, lokale Modelle über Ollama oder LiteLLM, …). Richtet
+OpenCode für dich ein – unter Windows, WSL, Linux und macOS.
 
 Ein unabhängiges Projekt, nicht vom OpenCode-Team. Ich baue es, weil ich
 OpenCode täglich nutze und dafür einen richtigen Chat in VS Code haben wollte.
 
 > **English:** [README.md](README.md)
 
-![Chat in der VS-Code-Seitenleiste](media/screenshots/chat.png)
+<img src="media/screenshots/chat.png" alt="Chat in der VS-Code-Seitenleiste" width="460">
 
 ## Installation
 
@@ -51,98 +52,138 @@ npm-Paket `opencode-ai` installieren noch 1.x.
 
 ## Was du bekommst
 
-- **Chat** in der Seitenleiste oder als Editor-Tab – Markdown, hervorgehobener
-  Code mit Kopieren / Einfügen / Öffnen, jede Nachricht als Markdown oder
-  reiner Text kopieren, Stoppen, Neu generieren,
-  Bearbeiten und erneut senden.
-- **Kontext** – aktive Datei und Auswahl werden automatisch angehängt,
-  weitere Dateien per Büroklammer. Ein Ring zeigt die Auslastung des
-  Kontextfensters, mit **Sitzung kompaktieren** per Klick.
-- **Sitzungen** – dieselben Sitzungen wie in OpenCode selbst: suchen,
-  umbenennen, archivieren, exportieren (vollständiges JSON-Protokoll
-  oder Markdown), löschen; gefiltert auf das aktuelle Projekt, alle
-  oder das Archiv. Einen Chat ab jeder Nachricht **abzweigen**, um eine andere
-  Richtung auszuprobieren.
-- **Worktrees** – einen Chat in einem eigenen Git-Worktree des Projekts
-  starten (optional auf einem bestehenden Branch), damit parallele Agenten
-  sich nicht gegenseitig Dateien überschreiben; den Worktree-Ordner aus der
-  Chat-Liste öffnen oder entfernen. Der aktuelle Git-Branch steht neben dem
-  Eingabefeld.
-- **Chat-Regeln** – Anweisungen nur für einen Chat („nur Tests schreiben“,
-  „Migrationen nicht anfassen“), im Einstellungsmenü gesetzt, ohne
-  `AGENTS.md` zu ändern.
-- **Berechtigungen & Fragen** – _Fragen_ (Dateiänderungen und
-  Shell-Befehle brauchen dein OK), _Auto_ (Dateiänderungen erlaubt) oder
-  _Bypass_ – als Regeln des OpenCode-Servers gesetzt, auch für Subagenten.
-  Anfragen von Hintergrund-Agenten erscheinen im Haupt-Chat.
-  **Berechtigungen** im Einstellungsmenü zeigt alles, was du in diesem Projekt
-  mit _Immer_ erlaubt hast – entfernst du eine Regel, fragt OpenCode wieder.
+### Ein Chat, der zeigt, was er tut
+
+Streaming-Antworten mit Markdown und hervorgehobenem Code (kopieren, an der
+Cursor-Position einfügen, als Datei öffnen). Jeder Werkzeugaufruf ist eine
+Zeile zum Aufklappen – jede Änderung zeigt ihren eigenen farbigen Diff. Die
+Aufgabenliste des Agenten erscheint als Checkliste, und die Zeile über dem
+Eingabefeld zeigt, was noch läuft.
+
+- **Aktive Datei und Auswahl** werden automatisch angehängt, weitere Dateien per
+  Büroklammer. Ein Ring zeigt die Auslastung des Kontextfensters, mit
+  **Session kompaktieren** per Klick.
+- Jede Nachricht als Markdown oder reinen Text **kopieren**, eine Antwort **neu
+  generieren**, deinen Prompt **bearbeiten und erneut senden** oder den Chat ab
+  jeder Nachricht **abzweigen**, um eine andere Richtung auszuprobieren.
+- Dein **Git-Branch** steht neben dem Kontext-Ring und folgt Branch-Wechseln
+  live.
+
+<img src="media/screenshots/tool-diff.png" alt="Diff einer Änderung direkt im Chat" width="460">
+
+### Parallel arbeiten
+
+- **Subagenten** bekommen Live-Karten mit ihrem echten Status – läuft, fertig,
+  fehlgeschlagen oder gestoppt, auch nach einem Neuladen. Ihren Chat öffnen
+  oder sie stoppen.
+- **Hintergrund-Arbeit** – Subagenten (auch verschachtelt) und Shell-Jobs laufen
+  nach der Hauptantwort weiter; die Liste zeigt sie mit Laufzeit, stoppt oder
+  setzt sie fort, und ein langer Shell-Befehl lässt sich während der Ausführung
+  **in den Hintergrund** schicken.
+- **Git-Worktrees** – einen Chat in einer eigenen Kopie des Projekts starten
+  (optional auf einem bestehenden Branch). Mehrere Agenten arbeiten gleichzeitig,
+  ohne sich gegenseitig Dateien zu überschreiben; der Worktree-Chip öffnet den
+  Ordner in einem neuen Fenster.
+
+| Subagenten                                            | Hintergrund-Aufgaben                                      |
+| ----------------------------------------------------- | --------------------------------------------------------- |
+| ![Subagenten-Karten](media/screenshots/subagents.png) | ![Hintergrund-Aufgaben](media/screenshots/background.png) |
+| **Neuer Chat im Worktree**                            | **Ein Chat in seinem Worktree**                           |
+| ![Worktree-Chats](media/screenshots/sessions.png)     | ![Worktree-Chip](media/screenshots/worktree.png)          |
+
+### Steuern, während er arbeitet
+
+Tippe, während der Agent beschäftigt ist: **Jetzt senden** steuert die laufende
+Arbeit, **Einreihen** (`Alt+Enter`) wartet, bis sie fertig ist, **Stoppen und
+senden** bricht vorher ab (Rechtsklick auf Senden). Eine Nachricht, die den
+Agenten noch nicht erreicht hat, zeigt _In der Warteschlange_ – das × holt sie
+zurück. Derselbe Button stoppt die Antwort, wenn das Eingabefeld leer ist.
+
+<img src="media/screenshots/queue.png" alt="Eingereihte Nachricht und Sendeoptionen" width="460">
+
+### Prüfen und rückgängig machen
+
+- **Änderungen** – jede Datei, die der Chat geändert hat, mit +/−-Zählern; ein
+  Klick öffnet den Diff-Editor von VS Code (vor diesem Chat ↔ jetzt).
+- **Zurückspulen** – Dateien auf jede frühere Nachricht zurücksetzen und von
+  dort weitermachen. Rückgängig machen oder bestätigen per Klick.
+- **Berechtigungen** – _Fragen_ (Dateiänderungen und Shell-Befehle brauchen dein
+  OK), _Auto_ (Dateiänderungen erlaubt) oder _Bypass_, als Regeln des
+  OpenCode-Servers gesetzt, auch für Subagenten. Anfragen von
+  Hintergrund-Agenten erscheinen im Haupt-Chat.
+
+| Änderungen in diesem Chat                         | Zurückspulen                                       |
+| ------------------------------------------------- | -------------------------------------------------- |
+| ![Änderungs-Panel](media/screenshots/changes.png) | ![Zurückspul-Leiste](media/screenshots/rewind.png) |
+
+### Nach deinem Geschmack
+
+All das steckt im Einstellungsmenü (⚙) des Chats.
+
+- **Skills** – jeder Skill, den OpenCode kennt (auch `~/.claude/skills`), steht
+  im `/`-Menü. Fertige Skills per Klick installieren (Code-Review, Tests,
+  Debugging, Commit-Nachrichten, PR-Beschreibungen, Refactoring, Sicherheits-
+  und Barrierefreiheits-Review, Performance, Doku, …), eigene aus einer Vorlage
+  anlegen oder vom Agenten schreiben lassen.
+- **Agenten** – den Haupt-Agenten wechseln, Subagenten per `@` erwähnen, eigene
+  Agenten anlegen oder fertige installieren (Reviewer, Sicherheits-Auditor und
+  Architekt – alle nur lesend –, Test-Schreiber, Debugger, Refactorer,
+  Doku-Schreiber).
+- **MCP-Server** – empfohlene Server per Klick hinzufügen (Playwright, Chrome
+  DevTools, Context7, DeepWiki, GitHub-Codesuche, Microsoft Learn, Sequential
+  Thinking; mit Anmeldung: Sentry, Linear, Atlassian, Notion, Stripe, Vercel)
+  oder jeden anderen. Live-Status sehen, verbinden, deaktivieren oder entfernen;
+  Browser-Server laufen ohne Fenster, bis du auf **Browser anzeigen** klickst.
+- **Chat-Regeln** – Anweisungen nur für einen Chat („erst einen fehlschlagenden
+  Test schreiben“, „Migrationen nicht anfassen“), ohne `AGENTS.md` zu ändern.
+  Der Agent befolgt sie ab seinem nächsten Schritt.
+
+| Skills im `/`-Menü                                          | Empfohlene Skills                           |
+| ----------------------------------------------------------- | ------------------------------------------- |
+| ![Skills im Slash-Menü](media/screenshots/slash-skills.png) | ![Skills-Tab](media/screenshots/skills.png) |
+| **Agenten**                                                 | **MCP-Server**                              |
+| ![Agenten-Tab](media/screenshots/agents.png)                | ![MCP-Server](media/screenshots/mcp.png)    |
+| **Chat-Regeln**                                             |                                             |
+| ![Chat-Regeln](media/screenshots/rules.png)                 |                                             |
+
+### Modelle, Anmeldung und Verbrauch
+
+- **Anbieter** – direkt im Chat bei Modell-Anbietern anmelden: API-Schlüssel
+  einfügen oder im Browser anmelden (Claude Pro/Max, ChatGPT Plus/Pro, …).
+  Mehrere Schlüssel pro Anbieter (z. B. Arbeit und privat) behalten und mit
+  **Verwenden** wechseln.
 - **Statistik** – Chats, Prompts, Tokens, Kosten, Aktivität pro Tag,
   Zuverlässigkeit der Werkzeuge und Modelle über 7 Tage, 30 Tage oder gesamt.
-- **Anbieter** – im Einstellungsmenü bei Modell-Anbietern anmelden:
-  API-Schlüssel einfügen oder im Browser anmelden; zwischen mehreren
-  Schlüsseln wechseln oder sie entfernen. Mit einem OpenCode-Konto zeigt die
-  **Statistik** auch die Plan-Limits. Meldet der Server eine neuere OpenCode-Version, aktualisiert ein
-  Klick sie.
-- **Senden, während er arbeitet** – tippe, während der Agent beschäftigt ist:
-  _Jetzt senden_ steuert die laufende Arbeit, _Einreihen_ (`Alt+Enter`)
-  wartet, bis sie fertig ist, _Stoppen und senden_ bricht vorher ab
-  (Rechtsklick auf Senden). Derselbe Button stoppt die Antwort, wenn das
-  Eingabefeld leer ist. Eine Nachricht, die noch nicht beim Agenten ist,
-  zeigt _Wartet_ / _In der Warteschlange_ – das × nimmt sie zurück.
-- **Zurückspulen** – Dateien auf den Stand einer früheren Nachricht
-  zurücksetzen und von dort weitermachen; mit einem Klick rückgängig oder
-  bestätigt.
-- **Änderungen** – alle Dateien, die ein Chat geändert hat, mit +/−; ein
-  Klick öffnet den Diff-Editor von VS Code (vor diesem Chat ↔ jetzt). Jede
-  Änderung im Chat zeigt zusätzlich ihren eigenen farbigen Diff.
-- **Hintergrund** – die Zeile über der Eingabe zeigt, was noch im Hintergrund
-  läuft (Subagenten, auch verschachtelt, und Shell-Jobs – auch nach dem Ende
-  der Hauptantwort), unterbrochene Agenten, Anfragen, die auf deine Freigabe
-  warten, und den Fortschritt der Aufgabenliste. Klick öffnet die Liste; dort
-  stoppen oder fortsetzen (auch per **OpenCode Chat: Hintergrund-Aufgaben**).
-  Ein langer Shell-Befehl lässt sich während er läuft **in den Hintergrund**
-  schicken – der Agent macht sofort weiter.
-- **Subagenten & Aufgaben** – Live-Karten für Subagenten mit echtem Status
-  (läuft, fertig, fehlgeschlagen, abgebrochen – auch nach einem Reload);
-  öffnen oder stoppen. Die Aufgabenliste des Agenten erscheint als
-  Checkliste; im Einstellungen-Menü (⚙ → _Aufgabenliste des Agenten_) ein-
-  und ausschaltbar.
-- **Skills** – alle Skills, die OpenCode kennt (auch `~/.claude/skills`),
-  im `/`-Menü. Fertige Skills mit einem Klick installieren (Code-Review,
-  Tests, Debugging, Kommentar-Disziplin, Commit-Messages, PR-Beschreibungen,
-  Refactoring, Codebase-Tour, Security- und Barrierefreiheits-Review,
-  Performance, Doku, Dependency-Updates), eigene aus einer Vorlage anlegen oder vom
-  Agenten schreiben lassen.
-- **Agenten** – primären Agenten wechseln, Subagenten per `@` ansprechen,
-  eigene Agenten anlegen oder fertige installieren (Reviewer, Security-Auditor
-  und Architekt – alle nur lesend –, Test-Writer, Debugger, Refactorer,
-  Doku-Writer).
-- **MCP-Server** – empfohlene Server mit einem Klick hinzufügen (Playwright,
-  Chrome DevTools, Context7, DeepWiki, GitHub-Code-Suche, Microsoft Learn,
-  Sequential Thinking; mit Anmeldung: Sentry, Linear, Atlassian, Notion,
-  Stripe, Vercel) oder beliebige andere, Live-Status sehen,
-  verbinden, deaktivieren oder entfernen. Browser-Server laufen ohne Fenster;
-  **Browser anzeigen** schaltet um. Gespeichert in `opencode.json`.
-- **Komfort** – der Prompt, an dem gerade gearbeitet wird, bleibt beim Scrollen
-  oben angeheftet (Klick springt zurück), im Chat suchen (`Strg+F`), nicht gesendete Entwürfe pro Chat,
-  `↑`/`↓`-Prompt-Verlauf, schnell auch bei sehr langen Chats, Oberfläche auf
-  Deutsch und Englisch, vollwertiges Rechts-nach-links-Layout, dein
-  VS-Code-Theme.
+  Mit einem OpenCode-Konto auch deine Plan-Limits und wann sie zurückgesetzt
+  werden.
+- **Gespeicherte Berechtigungen** – alles, was du in diesem Projekt mit _Immer_
+  erlaubt hast; entfernst du eine Regel, fragt OpenCode wieder.
+- Funktioniert mit jedem Modell, das OpenCode unterstützt – Claude, GPT, Gemini,
+  Qwen, lokale Modelle über Ollama oder LiteLLM. Meldet der Server eine neuere
+  OpenCode-Version, aktualisiert ein Klick sie.
 
-| Subagenten                                                  | Zurückspulen                                              |
-| ----------------------------------------------------------- | --------------------------------------------------------- |
-| ![Subagenten-Karten](media/screenshots/subagents.png)       | ![Leiste beim Zurückspulen](media/screenshots/rewind.png) |
-| **Skills im `/`-Menü**                                      | **Empfohlene Skills** (Einstellungen ⚙)                   |
-| ![Skills im Slash-Menü](media/screenshots/slash-skills.png) | ![Skills-Tab](media/screenshots/skills.png)               |
-| **Empfohlene MCP-Server**                                   | **Agenten**                                               |
-| ![MCP-Server](media/screenshots/mcp.png)                    | ![Agenten-Tab](media/screenshots/agents.png)              |
-| **Änderungen in diesem Chat**                               | **Diff jeder Änderung**                                   |
-| ![Änderungs-Panel](media/screenshots/changes.png)           | ![Diff einer Änderung](media/screenshots/tool-diff.png)   |
-| **Im Chat suchen** (`Strg+F`)                               | **Ersteinrichtung**                                       |
-| ![Suchleiste](media/screenshots/search.png)                 | ![Einrichtungs-Banner](media/screenshots/setup.png)       |
-| **Hintergrund-Aufgaben**                                    |                                                           |
-| ![Hintergrund-Aufgaben](media/screenshots/background.png)   |                                                           |
+| Anbieter                                                          | Statistik und Plan-Limits                 |
+| ----------------------------------------------------------------- | ----------------------------------------- |
+| ![Anbieter-Tab](media/screenshots/providers.png)                  | ![Statistik](media/screenshots/stats.png) |
+| **Gespeicherte Berechtigungen**                                   |                                           |
+| ![Gespeicherte Berechtigungen](media/screenshots/permissions.png) |                                           |
+
+### Sessions und Komfort
+
+- **Dieselben Sessions wie OpenCode selbst**: suchen, umbenennen, archivieren,
+  exportieren (vollständiges JSON-Transkript oder Markdown), löschen; gefiltert
+  auf dieses Projekt, alle Projekte oder das Archiv.
+- Der Prompt, an dem gearbeitet wird, bleibt beim Scrollen oben **angeheftet**;
+  **Suche im Chat** (`Ctrl+F`); nicht gesendete Entwürfe pro Chat; `↑`/`↓`
+  Prompt-Verlauf; schnell auch bei sehr langen Chats.
+- Deutsche und englische Oberfläche, erstklassiges **Rechts-nach-links**-Layout
+  (Persisch, Arabisch), dein VS-Code-Theme.
+- **Ersteinrichtung** – OpenCode fehlt, ist zu alt oder hat kein Modell? Der Chat
+  sagt es und behebt es per Klick.
+
+| Suche im Chat (`Ctrl+F`)                    | Ersteinrichtung                                     |
+| ------------------------------------------- | --------------------------------------------------- |
+| ![Suchleiste](media/screenshots/search.png) | ![Einrichtungs-Banner](media/screenshots/setup.png) |
 
 ## Einstellungen
 

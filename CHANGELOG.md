@@ -4,6 +4,17 @@ All notable changes to this project are documented in this file. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.4.1] – 2026-12-03
+
+### Changed
+
+- The README and Marketplace page show every feature with fresh screenshots:
+  worktrees, chat rules, providers, statistics, saved permissions and queued
+  messages are new.
+- The git branch now sits to the right of the context ring. In a worktree
+  whose branch has the same name, only the worktree chip is shown, and in a
+  narrow sidebar the branch name no longer shrinks down to its icon.
+
 ## [1.4.0] – 2026-12-03
 
 ### Added

@@ -698,12 +698,12 @@ export class ChatApp {
       if (wt) this.post({ type: "openWorktree", directory: wt.directory });
     });
     composerActions.appendChild(this.worktreeChip);
-    // Git branch of the chat's folder (display only).
+    // Ring gauge behind the model pill.
+    composerActions.appendChild(this.contextTipWrap);
+    // Git branch of the chat's folder (display only), right of the gauge.
     this.branchChip = el("span", "branch-chip");
     this.branchChip.hidden = true;
     composerActions.appendChild(this.branchChip);
-    // Ring gauge behind the model pill.
-    composerActions.appendChild(this.contextTipWrap);
     composerActions.appendChild(actionsSpacer);
     // Permission mode right next to send: it determines what may happen on send
     // without a confirmation prompt.
@@ -3151,8 +3151,10 @@ export class ChatApp {
 
   private renderBranchChip(): void {
     const b = this.state.branch;
-    this.branchChip.hidden = !b?.current;
-    if (!b?.current) return;
+    // A worktree on a branch of its own name: the worktree chip says it already.
+    const same = b?.current !== undefined && b.current === this.state.worktree?.name;
+    this.branchChip.hidden = !b?.current || same;
+    if (!b?.current || same) return;
     this.branchChip.replaceChildren(icon("branch", 12), el("span", undefined, b.current));
     const tip =
       b.default && b.default !== b.current
