@@ -31,7 +31,8 @@ import type {
   SessionTotals,
   TodoItem,
   WebviewToExtension,
-  WorktreeView
+  WorktreeView,
+  GitBranchView
 } from "../protocol";
 import { WORKTREE_NAME } from "../protocol";
 
@@ -105,6 +106,8 @@ interface WebviewState {
   revert?: RevertView;
   /** The open chat runs in a git worktree. */
   worktree?: WorktreeView;
+  /** Git branch of the open chat's folder (absent = no git / detached). */
+  branch?: GitBranchView;
   /** Available slash commands of the server (command menu of the input). */
   commands: CommandItem[];
   /** Skills of the server (in the "/" menu; selecting one attaches a skill chip). */
@@ -160,6 +163,19 @@ const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 /** Upper limit for files from the system file dialog (20 MB per file). */
 const MAX_LOCAL_FILE_BYTES = 20 * 1024 * 1024;
 
+/** `.spin` rotation period (webview.css `oc-rotate`). */
+const SPIN_MS = 800;
+
+/**
+ * Spinner whose rotation follows the clock: a spinner rebuilt by a re-render
+ * continues where the old one was instead of jumping back to the start.
+ */
+function spinner(): HTMLElement {
+  const s = el("span", "spin");
+  s.style.animationDelay = `-${Math.round(performance.now() % SPIN_MS)}ms`;
+  return s;
+}
+
 export class ChatApp {
   private readonly api: WebviewApi;
   private readonly state: WebviewState = {
@@ -200,6 +216,13 @@ export class ChatApp {
   private jobs: JobView[] = [];
   private jobsModal: HTMLElement | null = null;
   private jobsTimer: ReturnType<typeof setInterval> | null = null;
+  /** List area of the open jobs modal (the frame with title and × stays). */
+  private jobsBody: HTMLElement | null = null;
+  /** What the list was last built from – unchanged → only the times tick. */
+  private jobsSignature = "";
+  /** Mouse button held in the modal: rebuild after release (no lost clicks). */
+  private jobsPressed = false;
+  private jobsPending = false;
   /** "Finished" section expanded; subagents with expanded commands. */
   private jobsShowFinished = false;
   private readonly jobsExpanded = new Set<string>();
@@ -248,6 +271,9 @@ export class ChatApp {
   private todoEnabled: boolean | undefined;
   private changesToggle!: HTMLElement;
   private worktreeChip!: HTMLButtonElement;
+  private branchChip!: HTMLElement;
+  /** Branch names for the worktree form (`branches`, loaded when it opens). */
+  private branchList?: HTMLDataListElement;
   private worktreeToggle!: HTMLButtonElement;
   private worktreeForm!: HTMLFormElement;
   private worktreeFormOpen = false;
@@ -672,6 +698,10 @@ export class ChatApp {
       if (wt) this.post({ type: "openWorktree", directory: wt.directory });
     });
     composerActions.appendChild(this.worktreeChip);
+    // Git branch of the chat's folder (display only).
+    this.branchChip = el("span", "branch-chip");
+    this.branchChip.hidden = true;
+    composerActions.appendChild(this.branchChip);
     // Ring gauge behind the model pill.
     composerActions.appendChild(this.contextTipWrap);
     composerActions.appendChild(actionsSpacer);
@@ -1949,7 +1979,7 @@ export class ChatApp {
     if (working) {
       const w = el("span", "float-working");
       w.setAttribute("role", "status");
-      w.append(el("span", "spin"), el("span", "working-text", t(L, "working")));
+      w.append(spinner(), el("span", "working-text", t(L, "working")));
       bar.appendChild(w);
     }
     if (waiting > 0) {
@@ -2045,12 +2075,38 @@ export class ChatApp {
         this.closeJobsModal();
       }
     });
+    overlay.addEventListener("pointerdown", () => {
+      this.jobsPressed = true;
+    });
+    const release = (): void => {
+      if (!this.jobsPressed) return;
+      this.jobsPressed = false;
+      if (this.jobsPending) {
+        this.jobsPending = false;
+        // After the click handler of the pressed button has run.
+        setTimeout(() => this.fillJobsModal(), 0);
+      }
+    };
+    overlay.addEventListener("pointerup", release);
+    overlay.addEventListener("pointercancel", release);
+    overlay.addEventListener("pointerleave", release);
+    // Frame built once: title and × are never replaced.
+    const box = el("div", "jobs-box");
+    const head = el("div", "jobs-head");
+    head.appendChild(el("span", "jobs-title", t(this.locale, "jobsTitle")));
+    const close = iconButton("x", t(this.locale, "jobsClose"), () => this.closeJobsModal());
+    head.appendChild(close);
+    const body = el("div", "jobs-body");
+    box.append(head, body);
+    overlay.appendChild(box);
     this.jobsModal = overlay;
+    this.jobsBody = body;
+    this.jobsSignature = "";
     this.root?.appendChild(overlay);
     this.fillJobsModal();
-    overlay.querySelector<HTMLElement>("button")?.focus();
-    // Refresh the runtime display every second while the modal is open.
-    this.jobsTimer = setInterval(() => this.fillJobsModal(), 1000);
+    close.focus();
+    // Only the running times tick every second; the list is rebuilt on changes.
+    this.jobsTimer = setInterval(() => this.tickJobTimes(), 1000);
   }
 
   private closeJobsModal(): void {
@@ -2058,6 +2114,9 @@ export class ChatApp {
     this.jobsTimer = null;
     this.jobsModal?.remove();
     this.jobsModal = null;
+    this.jobsBody = null;
+    this.jobsPressed = false;
+    this.jobsPending = false;
     this.input.focus();
   }
 
@@ -2069,15 +2128,38 @@ export class ChatApp {
    */
   private fillJobsModal(): void {
     const overlay = this.jobsModal;
-    if (!overlay) return;
+    const body = this.jobsBody;
+    if (!overlay || !body) return;
     const L = this.locale;
-    const box = el("div", "jobs-box");
-    const head = el("div", "jobs-head");
-    head.appendChild(el("span", "jobs-title", t(L, "jobsTitle")));
-    head.appendChild(iconButton("x", t(L, "jobsClose"), () => this.closeJobsModal()));
-    box.appendChild(head);
-
     const jobs = this.chatJobs();
+    // Same content as last time (events come in bursts): leave the DOM alone
+    // so buttons stay clickable and focus/hover/scroll stay where they are.
+    const signature = JSON.stringify([
+      jobs.map((j) => [
+        j.id,
+        j.kind,
+        j.status,
+        j.sessionID,
+        j.childSessionID,
+        j.agent,
+        j.description,
+        j.title,
+        j.command
+      ]),
+      this.state.permissions.filter((p) => !p.autoApproved).map((p) => p.sessionID),
+      this.jobsShowFinished,
+      [...this.jobsExpanded]
+    ]);
+    if (signature === this.jobsSignature) {
+      this.tickJobTimes();
+      return;
+    }
+    if (this.jobsPressed) {
+      this.jobsPending = true;
+      return;
+    }
+    this.jobsSignature = signature;
+    const box = el("div", "jobs-content");
     const agents = jobs.filter((j) => j.kind === "subagent");
     const agentSessions = new Set(
       agents.flatMap((j) => (j.childSessionID ? [j.childSessionID] : []))
@@ -2105,6 +2187,7 @@ export class ChatApp {
     if (finished.length > 0) {
       const toggle = el("button", "jobs-section");
       toggle.type = "button";
+      toggle.dataset.key = "finished";
       toggle.setAttribute("aria-expanded", String(this.jobsShowFinished));
       toggle.append(
         icon("chevron-down", 12),
@@ -2122,9 +2205,30 @@ export class ChatApp {
         box.appendChild(done);
       }
     }
-    const focused = overlay.contains(document.activeElement);
-    overlay.replaceChildren(box);
-    if (focused) box.querySelector<HTMLElement>("button")?.focus();
+    // Focus stays on the same button (by key) – not on the × or the first one.
+    // (Scrolling is on .jobs-box, which is kept, so the position stays too.)
+    const active = document.activeElement;
+    const focusKey =
+      active instanceof HTMLElement && body.contains(active) ? active.dataset.key : undefined;
+    body.replaceChildren(box);
+    if (focusKey) {
+      const again = Array.from(body.querySelectorAll<HTMLElement>("[data-key]")).find(
+        (b) => b.dataset.key === focusKey
+      );
+      (again ?? overlay.querySelector<HTMLElement>(".jobs-head button"))?.focus();
+    }
+  }
+
+  /** Running times of the open modal, updated in place (no rebuild). */
+  private tickJobTimes(): void {
+    const body = this.jobsBody;
+    if (!body) return;
+    for (const s of Array.from(body.querySelectorAll<HTMLElement>(".jobs-status[data-started]"))) {
+      const started = Number(s.dataset.started);
+      s.textContent = t(this.locale, "jobsStatusRunning", {
+        time: formatElapsed(Date.now() - started)
+      });
+    }
   }
 
   /** One row (+ optionally the subagent's commands indented below). */
@@ -2138,7 +2242,7 @@ export class ChatApp {
     const li = el("li", "jobs-row " + j.status + (nested ? " nested" : ""));
     li.appendChild(
       j.status === "running"
-        ? el("span", "spin")
+        ? spinner()
         : icon(j.kind === "shell" ? "terminal" : "agents", nested ? 12 : 14)
     );
     const main = el("div", "jobs-main");
@@ -2166,13 +2270,18 @@ export class ChatApp {
                 ? "jobsStatusCancelled"
                 : "jobsStatusFailed"
           );
-    main.appendChild(el("span", "jobs-status", status));
+    const statusEl = el("span", "jobs-status", status);
+    if (!waiting && j.status === "running") {
+      statusEl.dataset.started = String(j.started ?? Date.now());
+    }
+    main.appendChild(statusEl);
     li.appendChild(main);
     const actions = el("div", "jobs-actions");
     const child = j.childSessionID;
     const btn = (label: string, msg: WebviewToExtension, title?: string): void => {
       const b = el("button", "cm-btn ghost", label);
       b.type = "button";
+      b.dataset.key = `${msg.type}:${j.id}`;
       if (title) b.title = title;
       b.addEventListener("click", () => this.post(msg));
       actions.appendChild(b);
@@ -2201,6 +2310,7 @@ export class ChatApp {
     const sub = el("li", "jobs-sub");
     const toggle = el("button", "jobs-sub-toggle");
     toggle.type = "button";
+    toggle.dataset.key = `commands:${child}`;
     toggle.setAttribute("aria-expanded", String(open));
     toggle.append(
       icon("chevron-down", 11),
@@ -2406,6 +2516,8 @@ export class ChatApp {
         this.state.revert = raw.revert;
         this.state.worktree = raw.worktree;
         this.renderWorktreeChip();
+        this.state.branch = raw.branch;
+        this.renderBranchChip();
         // The `usage` field of chatState is not adopted – renderUsage()
         // computes it live from the messages (src/usage.ts) plus the
         // server totals (they include e.g. title generation).
@@ -2442,6 +2554,19 @@ export class ChatApp {
         break;
       case "catalogStale":
         this.catalog?.stale(raw.what);
+        break;
+      case "gitBranch":
+        this.state.branch = raw.branch;
+        this.renderBranchChip();
+        break;
+      case "branches":
+        this.branchList?.replaceChildren(
+          ...raw.branches.map((b) => {
+            const o = document.createElement("option");
+            o.value = b;
+            return o;
+          })
+        );
         break;
       case "worktreeDirty":
         this.dirtyWorktree = raw.directory;
@@ -3024,14 +3149,31 @@ export class ChatApp {
     this.worktreeChip.setAttribute("aria-label", tip);
   }
 
+  private renderBranchChip(): void {
+    const b = this.state.branch;
+    this.branchChip.hidden = !b?.current;
+    if (!b?.current) return;
+    this.branchChip.replaceChildren(icon("branch", 12), el("span", undefined, b.current));
+    const tip =
+      b.default && b.default !== b.current
+        ? t(this.locale, "branchTipDefault", { branch: b.current, default: b.default })
+        : t(this.locale, "branchTip", { branch: b.current });
+    this.branchChip.title = tip;
+    this.branchChip.setAttribute("aria-label", tip);
+  }
+
   /** Inline form "New chat in worktree" (name + optional existing branch). */
   private renderWorktreeForm(): void {
     const L = this.locale;
     this.worktreeToggle.hidden = !this.state.projectAvailable;
     this.worktreeToggle.setAttribute("aria-expanded", String(this.worktreeFormOpen));
     const form = this.worktreeForm;
+    const wasOpen = !form.hidden;
     form.hidden = !this.worktreeFormOpen || !this.state.projectAvailable;
     if (form.hidden) return;
+    // Already open: keep it (every chat-list update lands here – rebuilding
+    // would wipe what is being typed).
+    if (wasOpen && form.childElementCount > 0) return;
     form.replaceChildren();
     const name = document.createElement("input");
     name.className = "cm-input";
@@ -3045,6 +3187,12 @@ export class ChatApp {
     branch.setAttribute("aria-label", t(L, "worktreeBranchPlaceholder"));
     branch.autocomplete = "off";
     branch.spellcheck = false;
+    // Only existing branches work – suggest them (`listBranches`).
+    const branchList = document.createElement("datalist");
+    branchList.id = "worktree-branches";
+    branch.setAttribute("list", branchList.id);
+    this.branchList = branchList;
+    this.post({ type: "listBranches" });
     const error = el("div", "worktree-error");
     error.hidden = true;
     const create = el("button", "cm-btn primary", t(L, "worktreeCreate"));
@@ -3063,10 +3211,11 @@ export class ChatApp {
       create.textContent = t(L, "worktreeCreating");
       this.post({ type: "newWorktreeChat", name: n, ...(b ? { branch: b } : {}) });
       this.worktreeFormOpen = false;
+      form.hidden = true;
       this.closeSessions();
     };
     const row = el("div", "worktree-form-row");
-    row.append(name, branch, create);
+    row.append(name, branch, branchList, create);
     form.append(el("div", "worktree-hint", t(L, "worktreeHint")), row, error);
   }
 
@@ -3605,7 +3754,7 @@ export class ChatApp {
           ? icon("check", 13)
           : icon("alert", 13)
     );
-    if (status === "running") summary.appendChild(el("span", "spin"));
+    if (status === "running") summary.appendChild(spinner());
     summary.appendChild(el("span", "tool-name", part.toolName ?? t(this.locale, "toolLabel")));
     // Long-running shell command: hand it over as a background job, the
     // agent continues (POST …/background).
@@ -3733,7 +3882,7 @@ export class ChatApp {
     const head = el("div", "subagent-head");
     head.appendChild(
       state === "running"
-        ? el("span", "spin")
+        ? spinner()
         : icon(state === "done" ? "check" : state === "cancelled" ? "stop" : "alert", 13)
     );
     head.appendChild(el("span", "subagent-agent", sa.agent));
@@ -3901,7 +4050,7 @@ export class ChatApp {
     this.applyOpenState(det, part.id, part.streaming === true);
     const summary = el("summary", "tool-summary");
     summary.appendChild(icon("terminal", 13));
-    if (running) summary.appendChild(el("span", "spin"));
+    if (running) summary.appendChild(spinner());
     summary.appendChild(el("span", "tool-name cmd", "$ " + (part.command ?? "")));
     det.appendChild(summary);
     if (part.output) det.appendChild(el("pre", "shell-output", part.output));

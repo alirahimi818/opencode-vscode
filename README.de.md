@@ -66,7 +66,8 @@ npm-Paket `opencode-ai` installieren noch 1.x.
 - **Worktrees** – einen Chat in einem eigenen Git-Worktree des Projekts
   starten (optional auf einem bestehenden Branch), damit parallele Agenten
   sich nicht gegenseitig Dateien überschreiben; den Worktree-Ordner aus der
-  Chat-Liste öffnen oder entfernen.
+  Chat-Liste öffnen oder entfernen. Der aktuelle Git-Branch steht neben dem
+  Eingabefeld.
 - **Chat-Regeln** – Anweisungen nur für einen Chat („nur Tests schreiben“,
   „Migrationen nicht anfassen“), im Einstellungsmenü gesetzt, ohne
   `AGENTS.md` zu ändern.

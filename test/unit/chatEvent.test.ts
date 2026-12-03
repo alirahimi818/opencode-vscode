@@ -1352,6 +1352,21 @@ describe("toChatEvent: usage totals, updates, MCP status (2.4.3)", () => {
     expect(toChatEvent(ev("installation.update-available", { version: "" }))).toBeNull();
   });
 
+  it("maps vcs.branch.updated with the folder from the location (no branch = detached)", () => {
+    const at = (data: unknown, location?: unknown): V2Event =>
+      ({ id: "evt_1", type: "vcs.branch.updated", data, location }) as unknown as V2Event;
+    expect(toChatEvent(at({ branch: "feat" }, { directory: "/w/proj" }))).toEqual({
+      kind: "vcsBranch",
+      directory: "/w/proj",
+      branch: "feat"
+    });
+    expect(toChatEvent(at({}, { directory: "/w/proj" }))).toEqual({
+      kind: "vcsBranch",
+      directory: "/w/proj"
+    });
+    expect(toChatEvent(at({ branch: "feat" }))).toBeNull();
+  });
+
   it("maps mcp.status.changed and mcp.resources.changed to catalogChanged (mcp)", () => {
     for (const type of ["mcp.status.changed", "mcp.resources.changed"]) {
       expect(toChatEvent(ev(type, { server: "playwright" }))).toEqual({

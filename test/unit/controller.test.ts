@@ -218,6 +218,9 @@ interface Harness {
   /** Chat rules (`…/instructions/entries`); `rules` = sessionID → key → value. */
   rulesFetch: ReturnType<typeof vi.fn>;
   rules: Map<string, Map<string, unknown>>;
+  /** `/api/vcs` + `/api/vcs/branch`; `vcs` = folder → current branch (absent = no git). */
+  vcsFetch: ReturnType<typeof vi.fn>;
+  vcs: Map<string, string>;
   integrationFetch: ReturnType<typeof vi.fn>;
   /** Jobs API (`/api/experimental/job…`, server 2.4.3): list + cancel. */
   jobFetch: ReturnType<typeof vi.fn>;
@@ -362,6 +365,18 @@ function makeHarness(options: { includeWorkspace?: boolean } = {}): Harness {
     if (i >= 0) worktrees.splice(i, 1);
     return new Response(null, { status: 204 });
   });
+  const vcs = new Map<string, string>([["/w/proj", "main"]]);
+  const vcsFetch = vi.fn(async (url: string) => {
+    const dir = new URL(url).searchParams.get("location[directory]") ?? "";
+    if (/\/api\/vcs\/branch/.test(url)) {
+      return json({ location: { directory: dir }, data: vcs.has(dir) ? ["main", "feat"] : [] });
+    }
+    const current = vcs.get(dir);
+    return json({
+      location: { directory: dir },
+      data: current ? { provider: "git", branch: { current, default: "main" } } : { branch: {} }
+    });
+  });
   const rules = new Map<string, Map<string, unknown>>();
   const rulesFetch = vi.fn(async (url: string, init?: RequestInit) => {
     const m = /\/session\/([^/]+)\/instructions\/entries(?:\/([^/?]+))?/.exec(url);
@@ -448,6 +463,7 @@ function makeHarness(options: { includeWorkspace?: boolean } = {}): Harness {
     if (/\/api\/session\/[^/]+\/inbox(\/|$)/.test(url)) return inboxFetch(url, init);
     if (/\/instructions\/entries(\/|\?|$)/.test(url)) return rulesFetch(url, init);
     if (/\/api\/(location|worktree)(\?|\/|$)/.test(url)) return worktreeFetch(url, init);
+    if (/\/api\/vcs(\?|\/|$)/.test(url)) return vcsFetch(url);
     if (/\/api\/integration(\?|\/|$)/.test(url)) return integrationFetch(url, init);
     if (/\/api\/experimental\/session\/[^/]+\/export$/.test(url)) {
       return new Response(
@@ -573,6 +589,8 @@ function makeHarness(options: { includeWorkspace?: boolean } = {}): Harness {
     worktrees,
     rulesFetch,
     rules,
+    vcsFetch,
+    vcs,
     integrationFetch,
     jobFetch,
     revertFetch,
@@ -4040,5 +4058,92 @@ describe("ChatController: chat rules", () => {
     h.queue.push(ev("session.instructions.updated", { sessionID: "ses_new" }));
     await settle();
     expect(wv.last("catalogStale")).toEqual({ type: "catalogStale", what: "instructions" });
+  });
+});
+
+describe("ChatController: git branch", () => {
+  const vcsEv = (directory: string, branch?: string): V2Event =>
+    ({
+      id: "evt_vcs",
+      type: "vcs.branch.updated",
+      location: { directory },
+      data: branch ? { branch } : {}
+    }) as unknown as V2Event;
+
+  it("the branch of the chat's folder is looked up once and arrives as gitBranch", async () => {
+    const h = makeHarness();
+    const c = makeController(h);
+    const wv = makeWebview();
+    c.controller.registerWebview(wv.wv);
+    await connect(c);
+    wv.send({ type: "ready" });
+    await settle();
+    expect(wv.last("gitBranch")).toEqual({
+      type: "gitBranch",
+      branch: { current: "main", default: "main" }
+    });
+    // Known now: the next chatState carries it, without asking again.
+    const calls = h.vcsFetch.mock.calls.length;
+    wv.send({ type: "newSession" });
+    await settle();
+    const cs = wv.last("chatState");
+    expect(cs && cs.type === "chatState" ? cs.branch : undefined).toEqual({
+      current: "main",
+      default: "main"
+    });
+    expect(h.vcsFetch.mock.calls.length).toBe(calls);
+  });
+
+  it("vcs.branch.updated updates webviews in that folder only; detached hides it", async () => {
+    const h = makeHarness();
+    const c = makeController(h);
+    const wv = makeWebview();
+    c.controller.registerWebview(wv.wv);
+    await connect(c);
+    wv.send({ type: "ready" });
+    await settle();
+    const before = wv.received.filter((m) => m.type === "gitBranch").length;
+    h.queue.push(vcsEv("/elsewhere", "dev"));
+    await settle();
+    expect(wv.received.filter((m) => m.type === "gitBranch").length).toBe(before);
+    h.queue.push(vcsEv("/w/proj", "feat"));
+    await settle();
+    expect(wv.last("gitBranch")).toEqual({
+      type: "gitBranch",
+      branch: { current: "feat", default: "main" }
+    });
+    h.queue.push(vcsEv("/w/proj"));
+    await settle();
+    expect(wv.last("gitBranch")).toEqual({ type: "gitBranch" });
+  });
+
+  it("a folder without git shows nothing and is not asked again right away", async () => {
+    const h = makeHarness();
+    h.vcs.clear();
+    const c = makeController(h);
+    const wv = makeWebview();
+    c.controller.registerWebview(wv.wv);
+    await connect(c);
+    wv.send({ type: "ready" });
+    await settle();
+    wv.send({ type: "newSession" });
+    await settle();
+    expect(wv.last("gitBranch")).toBeUndefined();
+    const cs = wv.last("chatState");
+    expect(cs && cs.type === "chatState" ? cs.branch : "x").toBeUndefined();
+    expect(h.vcsFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("listBranches answers with the project's branches", async () => {
+    const h = makeHarness();
+    const c = makeController(h);
+    const wv = makeWebview();
+    c.controller.registerWebview(wv.wv);
+    await connect(c);
+    wv.send({ type: "ready" });
+    await settle();
+    wv.send({ type: "listBranches" });
+    await settle();
+    expect(wv.last("branches")).toEqual({ type: "branches", branches: ["main", "feat"] });
   });
 });

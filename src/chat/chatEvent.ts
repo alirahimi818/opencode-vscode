@@ -61,6 +61,11 @@ export type ChatEvent =
   | { kind: "usageTotals"; sessionID: string; cost: number; tokens: number }
   /** A newer OpenCode is available (`installation.update-available`). */
   | { kind: "updateAvailable"; version: string }
+  /**
+   * Git branch of a folder changed (`vcs.branch.updated`, live 2.4.3; also
+   * sent when the server first loads a folder). No branch = detached HEAD.
+   */
+  | { kind: "vcsBranch"; directory: string; branch?: string }
   | { kind: "busyStatus"; sessionID: string; status: ChatBusyStatus }
   | { kind: "idle"; sessionID: string }
   | { kind: "sessionError"; sessionID?: string; name: string; message: string; retryable: boolean }
@@ -559,6 +564,12 @@ export function toChatEvent(ev: V2Event, locale: Locale = "de"): ChatEvent | nul
         cost: data.cost,
         tokens: num(tk.input) + num(tk.output) + num(tk.reasoning)
       };
+    }
+    case "vcs.branch.updated": {
+      const loc = isRecord(rec.location) ? rec.location : null;
+      if (!loc || !isStr(loc.directory) || loc.directory.length === 0) return null;
+      const branch = data && isStr(data.branch) && data.branch.length > 0 ? data.branch : undefined;
+      return { kind: "vcsBranch", directory: loc.directory, ...(branch ? { branch } : {}) };
     }
     case "installation.update-available":
       return data && isStr(data.version) && data.version.length > 0

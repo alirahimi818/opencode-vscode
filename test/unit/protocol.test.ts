@@ -39,6 +39,7 @@ const validMessages: WebviewToExtension[] = [
   { type: "removeWorktree", directory: "/data/opencode/worktree/p/feature-x" },
   { type: "removeWorktree", directory: "/data/opencode/worktree/p/feature-x", force: true },
   { type: "openWorktree", directory: "/data/opencode/worktree/p/feature-x" },
+  { type: "listBranches" },
   { type: "openCatalog", what: "providers" },
   { type: "catalogAction", action: { kind: "providerKey", providerID: "openai", key: "sk" } },
   { type: "catalogAction", action: { kind: "providerOAuth", providerID: "openai", methodID: "m" } },
@@ -187,6 +188,7 @@ describe("isWebviewMessage – rejected messages", () => {
     { type: "removeWorktree", directory: "" },
     { type: "removeWorktree", directory: "/x", force: "yes" },
     { type: "openWorktree" },
+    { type: "listBranches", extra: 1 },
     { type: "catalogAction", action: { kind: "rulePut", key: "Upper", text: "x" } },
     { type: "catalogAction", action: { kind: "rulePut", key: "-x", text: "x" } },
     { type: "catalogAction", action: { kind: "rulePut", key: "ok", text: 1 } },
@@ -489,6 +491,10 @@ const validExtensionMessages: ExtensionToWebview[] = [
   { type: "catalogStale", what: "mcp" },
   { type: "catalogStale", what: "instructions" },
   { type: "worktreeDirty", directory: "/data/opencode/worktree/p/x" },
+  { type: "gitBranch" },
+  { type: "gitBranch", branch: { current: "feat", default: "main" } },
+  { type: "branches", branches: [] },
+  { type: "branches", branches: ["main", "origin/main"] },
   {
     type: "catalog",
     data: {
@@ -562,6 +568,10 @@ describe("isExtensionMessage – rejected messages", () => {
     { type: "sessionTotals", totals: { cost: 1, tokens: 2 } },
     { type: "catalogStale", what: "bogus" },
     { type: "worktreeDirty" },
+    { type: "gitBranch", branch: { current: "" } },
+    { type: "gitBranch", branch: "main" },
+    { type: "branches", branches: ["main", ""] },
+    { type: "branches" },
     { type: "catalog", data: { what: "instructions", hasWorkspace: true, rules: [{ key: "x" }] } },
     {
       type: "catalog",

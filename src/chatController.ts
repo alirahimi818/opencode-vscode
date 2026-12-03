@@ -14,6 +14,7 @@ import type {
   ChatRuleView,
   PlanLimitsView,
   WorktreeView,
+  GitBranchView,
   ProviderAuthView,
   ProviderView,
   AgentView,
@@ -381,6 +382,10 @@ export class ChatController {
   private readonly sessionStates = new Map<string, ChatSessionState>();
   /** Server totals per session (Session.Info / `session.usage.updated`). */
   private readonly sessionTotals = new Map<string, SessionTotals>();
+  /** Folder → git branch (`/api/vcs`, live via `vcs.branch.updated`). */
+  private readonly gitBranches = new Map<string, GitBranchView>();
+  /** Folder → time of the last branch lookup (no repeated lookups for non-git folders). */
+  private readonly gitBranchTried = new Map<string, number>();
   /** OpenCode versions already offered as an update (this window). */
   private readonly updateOffered = new Set<string>();
   private readonly lastEventAt = new Map<string, number>();
@@ -929,6 +934,7 @@ export class ChatController {
         ? { revert: toRevertView(this.reverts.get(sessionID)) }
         : {}),
       ...this.worktreeField(sessionID),
+      ...this.branchField(sessionID),
       ...(this.draftOf(key) !== undefined ? { draft: this.draftOf(key) } : {})
     };
   }
@@ -1271,6 +1277,15 @@ export class ChatController {
           this.postTo(wv, { type: "sessionTotals", sessionID: ev.sessionID, totals });
         }
       }
+      return;
+    }
+    if (ev.kind === "vcsBranch") {
+      const known = this.gitBranches.get(ev.directory);
+      const next: GitBranchView = {
+        ...(ev.branch ? { current: ev.branch } : {}),
+        ...(known?.default ? { default: known.default } : {})
+      };
+      this.setGitBranch(ev.directory, next);
       return;
     }
     if (ev.kind === "updateAvailable") {
@@ -2601,6 +2616,70 @@ export class ChatController {
     void this.refreshSessions();
   }
 
+  // ---- Git branch ------------------------------------------------------------
+
+  /** Folder a chat works in: its location, an empty chat the workspace. */
+  private chatDirectory(sessionID: string | null): string | undefined {
+    return sessionID ? this.sessionDirectory(sessionID) : this.getWorkspace?.()?.path;
+  }
+
+  /**
+   * Known branch of the chat's folder. Unknown → looked up in the background
+   * (at most every 30 s per folder; the answer arrives as `gitBranch`).
+   */
+  private branchField(sessionID: string | null): { branch?: GitBranchView } {
+    const dir = this.chatDirectory(sessionID);
+    if (!dir) return {};
+    const known = this.gitBranches.get(dir);
+    if (known) return known.current ? { branch: known } : {};
+    // Not connected yet: ask after connecting (the next chatState).
+    if (!this.sessions) return {};
+    const last = this.gitBranchTried.get(dir);
+    if (last === undefined || Date.now() - last > 30_000) {
+      this.gitBranchTried.set(dir, Date.now());
+      void this.loadGitBranch(dir);
+    }
+    return {};
+  }
+
+  private async loadGitBranch(dir: string): Promise<void> {
+    const s = this.sessions;
+    if (!s) return;
+    try {
+      const info = await s.gitBranch({ directory: dir });
+      // `{}` = no git, detached or the server is still loading the folder;
+      // then the event fills it in (stays unknown otherwise).
+      if (info.current) this.setGitBranch(dir, info);
+    } catch {
+      // Older server without /api/vcs: no branch display.
+    }
+  }
+
+  /** Stores a folder's branch and tells the webviews whose chat works there. */
+  private setGitBranch(dir: string, info: GitBranchView): void {
+    const prev = this.gitBranches.get(dir);
+    if (prev && prev.current === info.current && prev.default === info.default) return;
+    this.gitBranches.set(dir, info);
+    for (const wv of this.webviews) {
+      const own = this.chatDirectory(this.sessionOf(wv));
+      if (own && samePath(own, dir)) {
+        this.postTo(wv, { type: "gitBranch", ...(info.current ? { branch: info } : {}) });
+      }
+    }
+  }
+
+  /** Branch names of the project (worktree form); empty without git or on errors. */
+  async listBranches(): Promise<string[]> {
+    const s = this.sessions;
+    const ws = this.getWorkspace?.()?.path;
+    if (!s || !ws) return [];
+    try {
+      return await s.listBranches({ directory: ws });
+    } catch {
+      return [];
+    }
+  }
+
   // ---- Chat rules (instruction entries of the webview's chat) --------------
 
   /** Rules of the webview's chat; undefined without a chat. */
@@ -3548,6 +3627,9 @@ export class ChatController {
         return;
       case "openWorktree":
         await this.actions.openFolder?.(msg.directory);
+        return;
+      case "listBranches":
+        if (target) this.postTo(target, { type: "branches", branches: await this.listBranches() });
         return;
       case "newSession":
         // Panel: "+" creates a new empty tab, otherwise a new global session.

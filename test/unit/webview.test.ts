@@ -3756,3 +3756,161 @@ it("worktrees: form validates the name, row badge removes (again with force), ch
   chip.click();
   expect(posts).toContainEqual({ type: "openWorktree", directory: WT });
 });
+
+it("branch chip follows chatState/gitBranch; worktree form suggests branches and keeps input", async () => {
+  vi.resetModules();
+  installVsCodeApi();
+  posts.length = 0;
+  document.body.innerHTML = '<div id="root"></div>';
+  document.documentElement.setAttribute("data-locale", "en");
+  await import("../../src/webview/webview");
+  const send = (data: unknown): void => {
+    window.dispatchEvent(new MessageEvent("message", { data }));
+  };
+  const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 10));
+  send({ type: "connection", status: "connected" });
+  send({
+    type: "chatState",
+    sessionID: "",
+    messages: [],
+    busy: false,
+    attachments: [],
+    permissions: [],
+    questions: [],
+    model: null,
+    models: [],
+    permissionMode: "ask",
+    branch: { current: "main", default: "main" }
+  });
+  await flush();
+  const chip = document.querySelector<HTMLElement>(".branch-chip")!;
+  expect(chip.hidden).toBe(false);
+  expect(chip.textContent).toBe("main");
+  expect(chip.title).toBe("Git branch: main");
+  send({ type: "gitBranch", branch: { current: "feat", default: "main" } });
+  await flush();
+  expect(chip.textContent).toBe("feat");
+  expect(chip.title).toBe("Git branch: feat (default branch: main)");
+  send({ type: "gitBranch" });
+  await flush();
+  expect(chip.hidden).toBe(true);
+
+  send({
+    type: "sessionList",
+    sessions: [],
+    activeID: null,
+    scope: "project",
+    projectAvailable: true
+  });
+  await flush();
+  posts.length = 0;
+  document.querySelector<HTMLButtonElement>(".session-worktree-new")!.click();
+  expect(posts).toEqual([{ type: "listBranches" }]);
+  send({ type: "branches", branches: ["main", "origin/main"] });
+  await flush();
+  const form = document.querySelector<HTMLFormElement>(".worktree-form")!;
+  const [name, branch] = Array.from(form.querySelectorAll<HTMLInputElement>("input"));
+  const list = document.getElementById(branch!.getAttribute("list")!)!;
+  expect(Array.from(list.querySelectorAll("option")).map((o) => o.value)).toEqual([
+    "main",
+    "origin/main"
+  ]);
+  // A list update while typing keeps the form (and asks for branches only once).
+  name!.value = "half-typ";
+  send({
+    type: "sessionList",
+    sessions: [],
+    activeID: null,
+    scope: "project",
+    projectAvailable: true
+  });
+  await flush();
+  expect(form.querySelector<HTMLInputElement>("input")!.value).toBe("half-typ");
+  expect(posts.filter((p) => (p as { type?: string }).type === "listBranches").length).toBe(1);
+});
+
+it("jobs modal: bursts of updates keep buttons, focus and spinners; rebuild waits for the click", async () => {
+  vi.resetModules();
+  installVsCodeApi();
+  posts.length = 0;
+  document.body.innerHTML = '<div id="root"></div>';
+  document.documentElement.setAttribute("data-locale", "en");
+  await import("../../src/webview/webview");
+  const send = (data: unknown): void => {
+    window.dispatchEvent(new MessageEvent("message", { data }));
+  };
+  const wait = (ms = 30): Promise<void> => new Promise((r) => setTimeout(r, ms));
+  send({ type: "connection", status: "connected" });
+  send({
+    type: "chatState",
+    sessionID: "ses_p",
+    messages: [],
+    busy: true,
+    attachments: [],
+    permissions: [],
+    questions: [],
+    model: null,
+    models: [],
+    permissionMode: "ask"
+  });
+  const agent = {
+    id: "ses_k1",
+    kind: "subagent",
+    sessionID: "ses_p",
+    childSessionID: "ses_k1",
+    status: "running",
+    agent: "General",
+    description: "Tests",
+    started: Date.now() - 5000
+  };
+  const shell = (id: string, status: string): unknown => ({
+    id,
+    kind: "shell",
+    sessionID: "ses_k1",
+    status,
+    command: "npm test",
+    started: Date.now() - 1000
+  });
+  send({ type: "jobs", jobs: [agent] });
+  await wait();
+  document.querySelector<HTMLButtonElement>(".float-bar .jobs-chip")!.click();
+  const modal = document.querySelector<HTMLElement>(".jobs-modal")!;
+  const close = modal.querySelector<HTMLButtonElement>(".jobs-head button")!;
+  expect(document.activeElement).toBe(close);
+  const stop = (): HTMLButtonElement =>
+    Array.from(modal.querySelectorAll<HTMLButtonElement>(".jobs-actions button")).find(
+      (b) => b.textContent === "Stop"
+    )!;
+  const stopBefore = stop();
+  const spinBefore = modal.querySelector(".jobs-row .spin");
+  expect((spinBefore as HTMLElement).style.animationDelay).toMatch(/^-\d+ms$/);
+
+  // Same content again (event burst): nothing is replaced.
+  stopBefore.focus();
+  for (let i = 0; i < 5; i++) send({ type: "jobs", jobs: [agent] });
+  await wait();
+  expect(stop()).toBe(stopBefore);
+  expect(modal.querySelector(".jobs-row .spin")).toBe(spinBefore);
+  expect(document.activeElement).toBe(stopBefore);
+
+  // Real change: the list is rebuilt, focus stays on "Stop" – not on the ×.
+  send({ type: "jobs", jobs: [agent, shell("j1", "running")] });
+  await wait();
+  expect(stop()).not.toBe(stopBefore);
+  expect(document.activeElement?.textContent).toBe("Stop");
+  expect(document.activeElement).not.toBe(close);
+  expect(modal.querySelector(".jobs-head button")).toBe(close);
+
+  // Mouse button held: the change waits until it is released.
+  const current = stop();
+  current.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+  send({ type: "jobs", jobs: [agent, shell("j1", "completed")] });
+  await wait();
+  expect(stop()).toBe(current);
+  current.dispatchEvent(new Event("pointerup", { bubbles: true }));
+  current.click();
+  expect(posts).toContainEqual({ type: "cancelJob", id: "ses_k1" });
+  await wait();
+  expect(modal.querySelector(".jobs-sub-toggle")?.textContent).toBe("1 command finished");
+  modal.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+});

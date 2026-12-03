@@ -194,6 +194,10 @@ export class CatalogModal {
   }
 
   update(data: CatalogData): void {
+    // Background refreshes (`stale`) usually bring the same data: then leave
+    // the DOM alone, so clicks, focus and scrolling are not disturbed.
+    const prev = this.data[data.what];
+    if (prev && JSON.stringify(prev) === JSON.stringify(data)) return;
     this.data[data.what] = data;
     if (this.isOpen && data.what === this.tab) this.render();
   }

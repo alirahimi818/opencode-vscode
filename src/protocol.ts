@@ -483,6 +483,13 @@ export interface WorktreeView {
   directory: string;
 }
 
+/** Git branch of the chat's folder (`current` absent = detached HEAD). */
+export interface GitBranchView {
+  current?: string;
+  /** The repository's default branch (e.g. main). */
+  default?: string;
+}
+
 export type ChatPartKind = "text" | "reasoning" | "tool" | "shell";
 
 /** A file restored by the rewind (`FileDiff.Info`). */
@@ -693,6 +700,8 @@ export type WebviewToExtension =
   | { type: "removeWorktree"; directory: string; force?: boolean }
   /** Open a worktree folder in a new VS Code window. */
   | { type: "openWorktree"; directory: string }
+  /** Branch names of the project (suggestions for the worktree form). */
+  | { type: "listBranches" }
   | { type: "newChatTab" }
   /** Activate a chat tab in the panel (right area). */
   | { type: "selectChatTab"; id: string }
@@ -873,6 +882,8 @@ export type ExtensionToWebview =
       totals?: SessionTotals;
       /** The chat runs in a git worktree (absent = the project folder). */
       worktree?: WorktreeView;
+      /** Git branch of the chat's folder (absent = not a git repository / unknown). */
+      branch?: GitBranchView;
       /** Pending rewind of the session (absent = none). */
       revert?: RevertView;
       /** Saved input draft for this chat (absent = empty). */
@@ -907,7 +918,11 @@ export type ExtensionToWebview =
   /** Server-side catalog changed – an open modal on that tab reloads. */
   | { type: "catalogStale"; what: CatalogTab }
   /** Removing a worktree needs force (uncommitted changes) – ask again. */
-  | { type: "worktreeDirty"; directory: string };
+  | { type: "worktreeDirty"; directory: string }
+  /** Git branch of the webview's chat changed (absent = none / detached). */
+  | { type: "gitBranch"; branch?: GitBranchView }
+  /** Answer to `listBranches`. */
+  | { type: "branches"; branches: string[] };
 
 // ---------------------------------------------------------------------------
 // Defensive decoding (extension side)
@@ -974,6 +989,7 @@ export function isWebviewMessage(x: unknown): x is WebviewToExtension {
     case "restartServer":
     case "setPassword":
     case "setServerUrl":
+    case "listBranches":
       return Object.keys(x).length <= 1;
     case "setupAction":
       return typeof x.action === "string" && SETUP_ACTIONS.has(x.action);
@@ -1157,6 +1173,14 @@ function isCatalogTab(x: unknown): x is CatalogTab {
     x === "stats" ||
     x === "providers" ||
     x === "instructions"
+  );
+}
+
+function isGitBranch(x: unknown): x is GitBranchView {
+  return (
+    isRecord(x) &&
+    (x.current === undefined || isNonEmptyString(x.current)) &&
+    (x.default === undefined || isNonEmptyString(x.default))
   );
 }
 
@@ -1559,6 +1583,7 @@ export function isExtensionMessage(x: unknown): x is ExtensionToWebview {
         (x.agent === undefined || typeof x.agent === "string") &&
         (x.usage === undefined || isChatUsage(x.usage)) &&
         (x.totals === undefined || isSessionTotals(x.totals)) &&
+        (x.branch === undefined || isGitBranch(x.branch)) &&
         (x.draft === undefined || typeof x.draft === "string")
       );
     case "promptHistory":
@@ -1648,6 +1673,10 @@ export function isExtensionMessage(x: unknown): x is ExtensionToWebview {
       return isCatalogTab(x.what);
     case "worktreeDirty":
       return isNonEmptyString(x.directory);
+    case "gitBranch":
+      return x.branch === undefined || isGitBranch(x.branch);
+    case "branches":
+      return Array.isArray(x.branches) && x.branches.every(isNonEmptyString);
     default:
       return false;
   }

@@ -3,7 +3,7 @@
   "displayName": "OpenCode Agent Chat",
   "icon": "media/icon.png",
   "description": "Independent VS Code chat for OpenCode: streaming answers, subagents and background tasks, MCP tools, skills, diffs, rewind and permission control. Sets OpenCode up for you on Windows, WSL, Linux and macOS.",
-  "version": "1.3.1",
+  "version": "1.4.0",
   "publisher": "twos",
   "license": "MIT",
   "repository": {

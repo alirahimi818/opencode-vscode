@@ -63,7 +63,7 @@ package `opencode-ai` still install 1.x.
 - **Worktrees** – start a chat in its own git worktree of the project
   (optionally on an existing branch), so parallel agents don't overwrite
   each other's files; open the worktree folder or remove it from the chat
-  list.
+  list. The current git branch shows next to the input.
 - **Chat rules** – instructions for one chat only ("only write tests",
   "don't touch the migrations"), set in the settings menu, without editing
   `AGENTS.md`.

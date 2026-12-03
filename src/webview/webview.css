@@ -3766,6 +3766,12 @@ mark.search-hit.current {
   background: rgba(0, 0, 0, 0.45);
 }
 
+/* Wrappers of the rebuilt list: layout as if the rows sat in .jobs-box. */
+.jobs-body,
+.jobs-content {
+  display: contents;
+}
+
 .jobs-box {
   display: flex;
   flex-direction: column;
@@ -4018,6 +4024,29 @@ mark.search-hit.current {
   outline-offset: 1px;
 }
 
+.branch-chip {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 120px;
+  padding: 1px 4px;
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground);
+}
+
+.branch-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.branch-chip svg {
+  flex: none;
+}
+
+.branch-chip[hidden],
 .worktree-chip[hidden],
 .session-worktree-new[hidden],
 .worktree-form[hidden] {

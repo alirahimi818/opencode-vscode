@@ -972,6 +972,40 @@ export class SessionService {
     throw worktreeError(res, this.baseUrl, this.locale);
   }
 
+  // ---- Git (`/api/vcs`, live verified 2.4.3) ----
+
+  /**
+   * Current and default branch of a folder. `{}` outside git, on a detached
+   * HEAD (fresh worktree) and while the server is still loading the folder
+   * (`vcs.branch.updated` follows then).
+   */
+  async gitBranch(location: {
+    directory: string;
+  }): Promise<{ current?: string; default?: string }> {
+    const res = await this.call((signal) =>
+      this.getJson("/api/vcs" + locationQuery(location), signal)
+    );
+    this.assertOk(res);
+    const body = res.data;
+    const data = isRecord(body) && isRecord(body.data) ? body.data : {};
+    const b = isRecord(data.branch) ? data.branch : {};
+    const out: { current?: string; default?: string } = {};
+    if (typeof b.current === "string" && b.current) out.current = b.current;
+    if (typeof b.default === "string" && b.default) out.default = b.default;
+    return out;
+  }
+
+  /** Branch names of a folder's repository (local and remote, e.g. `origin/main`). */
+  async listBranches(location: { directory: string }): Promise<string[]> {
+    const res = await this.call((signal) =>
+      this.getJson("/api/vcs/branch" + locationQuery(location), signal)
+    );
+    this.assertOk(res);
+    const body = res.data;
+    const list = isRecord(body) && Array.isArray(body.data) ? body.data : [];
+    return list.filter((b): b is string => typeof b === "string" && b.length > 0);
+  }
+
   // ---- Chat rules (instruction entries, live verified 2.4.3) ----
 
   private rulesPath(sessionID: string, key?: string): string {

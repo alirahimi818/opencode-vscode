@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project adheres to [Semantic Versioning](https://semver.org/).
 
-## [1.3.1] – 2026-12-02
+## [1.4.0] – 2026-12-03
 
 ### Added
 
@@ -55,7 +55,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
   other's files. Such chats show a worktree badge in the list and a chip
   next to the input that opens the folder in a new window; the worktree can
   be removed from the list (with a second confirmation if it has
-  uncommitted changes).
+  uncommitted changes). The branch field suggests the repository's
+  branches.
+- **Git branch:** The current branch of the chat's folder shows next to the
+  input and follows branch switches live.
 
 ### Changed
 
@@ -70,6 +73,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- The background agents window no longer rebuilds itself every second and on
+  every shell or agent event: buttons stay clickable, focus no longer jumps
+  to the close button, and loading spinners no longer restart. Management
+  tabs skip background refreshes that bring nothing new.
 - With OpenCode 2.4.x, the chat did not reload after compacting (the server
   renamed the event), and agent switches from other clients were not
   confirmed. Both event spellings are understood now; a failed compaction

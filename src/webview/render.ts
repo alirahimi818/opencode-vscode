@@ -66,6 +66,7 @@ const md = new Marked({ gfm: true, breaks: false });
 export type PostFn = (message: WebviewToExtension) => void;
 
 export type IconName =
+  | "branch"
   | "chat"
   | "plus"
   | "list"
@@ -189,6 +190,13 @@ const ICON_PATHS: Record<IconName, string[]> = {
     "M20 14h2",
     "M15 13v2",
     "M9 13v2"
+  ],
+  // Git branch
+  branch: [
+    "M6 3v12",
+    "M15 6a3 3 0 1 0 6 0a3 3 0 1 0-6 0",
+    "M3 18a3 3 0 1 0 6 0a3 3 0 1 0-6 0",
+    "M18 9a9 9 0 0 1-9 9"
   ],
   // Layers (search also in thinking/tools/diffs)
   layers: ["M12 2l10 5-10 5L2 7z", "M2 17l10 5 10-5", "M2 12l10 5 10-5"],
