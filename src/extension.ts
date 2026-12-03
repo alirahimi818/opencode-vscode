@@ -98,6 +98,15 @@ export function activate(context: vscode.ExtensionContext): void {
     // Search bar open → Esc closes the search instead of stopping the answer.
     (open) => void vscode.commands.executeCommand("setContext", "opencodeChat.searchOpen", open)
   );
+  // Worktree of a chat: open its folder in a new window. The workspace URI
+  // keeps scheme/authority (WSL/remote), only the path changes.
+  actions.openFolder = async (directory) => {
+    const base = vscode.workspace.workspaceFolders?.[0]?.uri;
+    const uri = base
+      ? base.with({ path: vscode.Uri.file(directory).path })
+      : vscode.Uri.file(directory);
+    await vscode.commands.executeCommand("vscode.openFolder", uri, { forceNewWindow: true });
+  };
   // Server reports a newer OpenCode: offer `opencode upgrade` in a terminal,
   // the server restarts once the terminal is closed.
   actions.offerUpdate = async (version) => {

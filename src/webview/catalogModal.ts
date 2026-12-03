@@ -8,6 +8,7 @@ import type {
   CatalogAction,
   CatalogData,
   CatalogTab,
+  ChatRuleView,
   LibraryAgentView,
   LibrarySkillView,
   McpPresetView,
@@ -23,6 +24,7 @@ import type {
 } from "../protocol";
 import { intlTag, t, type CatalogKey, type Locale } from "../i18n";
 import { el, icon, iconButton } from "./render";
+import { ruleKey } from "../chat/rules";
 
 type Tab = CatalogTab;
 type Post = (msg: WebviewToExtension) => void;
@@ -80,7 +82,8 @@ export class CatalogModal {
     agents: null,
     permissions: null,
     stats: null,
-    providers: null
+    providers: null,
+    instructions: null
   };
   /** Provider whose API key field is open. */
   private keyFormFor: string | null = null;
@@ -121,6 +124,7 @@ export class CatalogModal {
       ["skills", t(locale, "tabSkills"), "sparkle"],
       ["agents", t(locale, "tabAgents"), "chat"],
       ["mcp", t(locale, "tabMcp"), "plug"],
+      ["instructions", t(locale, "tabRules"), "list"],
       ["providers", t(locale, "tabProviders"), "lock"],
       ["permissions", t(locale, "tabPermissions"), "shield"],
       ["stats", t(locale, "tabStats"), "chart"]
@@ -212,13 +216,15 @@ export class CatalogModal {
         ? this.renderSkills(data)
         : this.tab === "agents"
           ? this.renderAgents(data)
-          : this.tab === "providers"
-            ? this.renderProviders(data)
-            : this.tab === "permissions"
-              ? this.renderPermissions(data)
-              : this.tab === "stats"
-                ? this.renderStats(data)
-                : this.renderMcp(data)
+          : this.tab === "instructions"
+            ? this.renderRules(data)
+            : this.tab === "providers"
+              ? this.renderProviders(data)
+              : this.tab === "permissions"
+                ? this.renderPermissions(data)
+                : this.tab === "stats"
+                  ? this.renderStats(data)
+                  : this.renderMcp(data)
     );
     if (focusedName) {
       this.body.querySelector<HTMLElement>(`[data-cm="${focusedName}"]`)?.focus();
@@ -654,6 +660,92 @@ export class CatalogModal {
       error,
       buttons
     );
+    return form;
+  }
+
+  // ---- Chat rules -------------------------------------------------------
+
+  private renderRules(data: CatalogData | null): HTMLElement {
+    const L = this.locale;
+    const root = el("div", "cm-pane");
+    root.appendChild(el("div", "cm-hint", t(L, "rulesIntro")));
+    if (!data) return root;
+    const rules = data.rules;
+    if (!rules) {
+      root.appendChild(el("div", "cm-empty", t(L, "rulesNoChat")));
+      return root;
+    }
+    const busy = Boolean(data.busy);
+    const list = el("div", "cm-list");
+    if (rules.length === 0) list.appendChild(el("div", "cm-empty", t(L, "rulesEmpty")));
+    for (const r of rules) list.appendChild(this.ruleCard(r, busy));
+    root.appendChild(list);
+    root.appendChild(this.ruleForm(new Set(rules.map((r) => r.key)), busy));
+    return root;
+  }
+
+  private ruleCard(r: ChatRuleView, busy: boolean): HTMLElement {
+    const L = this.locale;
+    const card = el("div", "cm-rule");
+    const head = el("div", "cm-title");
+    head.append(icon("list", 12), el("span", "cm-name", r.key));
+    if (r.json) head.appendChild(el("span", "cm-badge", t(L, "rulesJson")));
+    const actions = el("div", "cm-actions cm-rule-actions");
+    const text = el("textarea", "cm-input cm-rule-text");
+    text.value = r.text;
+    text.rows = Math.min(8, Math.max(2, r.text.split("\n").length));
+    text.setAttribute("aria-label", t(L, "rulesText") + " – " + r.key);
+    text.setAttribute("data-cm", "rule-" + r.key);
+    const save = button(
+      t(L, "rulesSave"),
+      () =>
+        this.send({
+          kind: "rulePut",
+          key: r.key,
+          text: text.value,
+          ...(r.json ? { json: true } : {})
+        }),
+      "primary"
+    );
+    save.disabled = true;
+    text.addEventListener("input", () => {
+      save.disabled = busy || text.value === r.text || text.value.trim().length === 0;
+    });
+    const del = iconButton("trash", t(L, "rulesDelete"), () =>
+      this.send({ kind: "ruleDelete", key: r.key })
+    );
+    del.disabled = busy;
+    actions.append(save, del);
+    head.appendChild(actions);
+    card.append(head, text);
+    return card;
+  }
+
+  private ruleForm(taken: ReadonlySet<string>, busy: boolean): HTMLElement {
+    const L = this.locale;
+    const form = el("form", "cm-form");
+    const name = el("input", "cm-input");
+    name.type = "text";
+    name.placeholder = t(L, "rulesNamePlaceholder");
+    name.setAttribute("data-cm", "rule-name");
+    const text = el("textarea", "cm-input cm-rule-text");
+    text.rows = 3;
+    text.placeholder = t(L, "rulesTextPlaceholder");
+    text.setAttribute("data-cm", "rule-new");
+    const add = button(t(L, "rulesAdd"), () => undefined, "primary");
+    add.type = "submit";
+    add.disabled = busy;
+    add.prepend(icon("plus", 13));
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const value = text.value.trim();
+      if (!value) {
+        text.focus();
+        return;
+      }
+      this.send({ kind: "rulePut", key: ruleKey(name.value, taken), text: value });
+    });
+    form.append(field(t(L, "rulesName"), name), field(t(L, "rulesText"), text), add);
     return form;
   }
 

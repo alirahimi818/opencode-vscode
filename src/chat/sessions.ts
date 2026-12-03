@@ -911,6 +911,97 @@ export class SessionService {
     return parsed.data;
   }
 
+  // ---- Worktrees (`/api/worktree`, live verified 2.4.3) ----
+
+  /** Project ID of a directory (`GET /api/location` → `{ project: { id } }`). */
+  async projectIDOf(location: { directory: string }): Promise<string | undefined> {
+    const res = await this.call((signal) =>
+      this.getJson("/api/location" + locationQuery(location), signal)
+    );
+    this.assertOk(res);
+    const d = res.data;
+    return isRecord(d) && isRecord(d.project) && typeof d.project.id === "string"
+      ? d.project.id
+      : undefined;
+  }
+
+  /** Saved worktrees of a project (incl. the main checkout): directories. */
+  async listWorktrees(projectID: string): Promise<string[]> {
+    const res = await this.call((signal) =>
+      this.getJson("/api/worktree?projectID=" + encodeURIComponent(projectID), signal)
+    );
+    this.assertOk(res);
+    const list = Array.isArray(res.data) ? res.data : [];
+    return list
+      .filter((w): w is { directory: string } => isRecord(w) && typeof w.directory === "string")
+      .map((w) => w.directory);
+  }
+
+  /**
+   * Creates a worktree (git: detached at the current commit, or `branch` =
+   * an **existing** branch checked out; a new name answers 400 "invalid
+   * reference"). Server places it under its data dir; returns the directory.
+   */
+  async createWorktree(projectID: string, name: string, branch?: string): Promise<string> {
+    const body: Record<string, string> = { projectID, name };
+    if (branch) body.branch = branch;
+    const res = await this.call((signal) => this.postJson("/api/worktree", body, signal));
+    if (res.error !== undefined) throw worktreeError(res, this.baseUrl, this.locale);
+    const d = res.data;
+    if (!isRecord(d) || typeof d.directory !== "string") {
+      throw new ChatServerError("unknown", t(this.locale, "errUnknownServer"));
+    }
+    return d.directory;
+  }
+
+  /**
+   * Removes a worktree. "dirty" = it has changes and needs `force` (server
+   * 400 `WorktreeError` with `data.forceRequired: true`).
+   */
+  async removeWorktree(
+    projectID: string,
+    directory: string,
+    force: boolean
+  ): Promise<"ok" | "dirty"> {
+    const res = await this.call((signal) =>
+      this.request("DELETE", "/api/worktree", { projectID, directory, force }, signal)
+    );
+    if (res.error === undefined) return "ok";
+    const e = res.error;
+    if (isRecord(e) && isRecord(e.data) && e.data.forceRequired === true) return "dirty";
+    throw worktreeError(res, this.baseUrl, this.locale);
+  }
+
+  // ---- Chat rules (instruction entries, live verified 2.4.3) ----
+
+  private rulesPath(sessionID: string, key?: string): string {
+    return (
+      `/api/experimental/session/${encodeURIComponent(sessionID)}/instructions/entries` +
+      (key === undefined ? "" : "/" + encodeURIComponent(key))
+    );
+  }
+
+  /** `{ data: [{ key, value }] }` – value is any JSON. */
+  async listRules(sessionID: string): Promise<unknown> {
+    const res = await this.call((signal) => this.getJson(this.rulesPath(sessionID), signal));
+    this.assertOk(res);
+    return res.data;
+  }
+
+  /** Adds/replaces an entry (204); the model sees it from the next step. */
+  async putRule(sessionID: string, key: string, value: unknown): Promise<void> {
+    const path = this.rulesPath(sessionID, key);
+    const res = await this.call((signal) => this.request("PUT", path, { value }, signal));
+    this.ensureNoError(res);
+  }
+
+  /** Removes an entry (204, also when it does not exist). */
+  async deleteRule(sessionID: string, key: string): Promise<void> {
+    const path = this.rulesPath(sessionID, key);
+    const res = await this.call((signal) => this.request("DELETE", path, undefined, signal));
+    this.ensureNoError(res);
+  }
+
   // ---- Providers / sign-in (`/api/integration`, live verified 2.4.3) ----
 
   /** All integrations (model providers) with methods and stored sign-ins. */
@@ -1412,4 +1503,18 @@ export function toMcpItems(raw: unknown): McpServerItem[] {
     out.push(item);
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** `WorktreeError` → its git message (`data.message`), otherwise the usual classification. */
+function worktreeError(res: SdkOkResult<unknown>, baseUrl: string, locale: Locale): Error {
+  const e = res.error;
+  if (
+    isRecord(e) &&
+    e._tag === "WorktreeError" &&
+    isRecord(e.data) &&
+    typeof e.data.message === "string"
+  ) {
+    return new ChatServerError("bad-request", e.data.message.replace(/^fatal:\s*/, ""));
+  }
+  return classifyError(res, baseUrl, locale);
 }

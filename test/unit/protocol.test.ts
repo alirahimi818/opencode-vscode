@@ -31,6 +31,14 @@ const validMessages: WebviewToExtension[] = [
   { type: "openCatalog", what: "stats" },
   { type: "catalogAction", action: { kind: "deletePermission", id: "psv_1" } },
   { type: "catalogAction", action: { kind: "statsRange", range: "7d" } },
+  { type: "catalogAction", action: { kind: "rulePut", key: "tests-only", text: "Only tests" } },
+  { type: "catalogAction", action: { kind: "rulePut", key: "cfg.v2", text: "{}", json: true } },
+  { type: "catalogAction", action: { kind: "ruleDelete", key: "tests-only" } },
+  { type: "newWorktreeChat", name: "feature-x" },
+  { type: "newWorktreeChat", name: "fix_1.2", branch: "main" },
+  { type: "removeWorktree", directory: "/data/opencode/worktree/p/feature-x" },
+  { type: "removeWorktree", directory: "/data/opencode/worktree/p/feature-x", force: true },
+  { type: "openWorktree", directory: "/data/opencode/worktree/p/feature-x" },
   { type: "openCatalog", what: "providers" },
   { type: "catalogAction", action: { kind: "providerKey", providerID: "openai", key: "sk" } },
   { type: "catalogAction", action: { kind: "providerOAuth", providerID: "openai", methodID: "m" } },
@@ -171,6 +179,18 @@ describe("isWebviewMessage – rejected messages", () => {
     { type: "setServerUrl", extra: true },
     { type: "setupAction" },
     { type: "setupAction", action: "rm -rf" },
+    { type: "newWorktreeChat", name: "../escape" },
+    { type: "newWorktreeChat", name: "a/b" },
+    { type: "newWorktreeChat", name: "-flag" },
+    { type: "newWorktreeChat", name: "" },
+    { type: "newWorktreeChat", name: "x", branch: "" },
+    { type: "removeWorktree", directory: "" },
+    { type: "removeWorktree", directory: "/x", force: "yes" },
+    { type: "openWorktree" },
+    { type: "catalogAction", action: { kind: "rulePut", key: "Upper", text: "x" } },
+    { type: "catalogAction", action: { kind: "rulePut", key: "-x", text: "x" } },
+    { type: "catalogAction", action: { kind: "rulePut", key: "ok", text: 1 } },
+    { type: "catalogAction", action: { kind: "ruleDelete", key: "a/b" } },
     { type: "webviewError" },
     { type: "webviewError", message: 42 },
     { type: "setSessionScope" },
@@ -467,6 +487,19 @@ const validExtensionMessages: ExtensionToWebview[] = [
   { type: "toast", text: "Error", kind: "error" },
   { type: "sessionTotals", sessionID: "ses_1", totals: { cost: 0.5, tokens: 1200 } },
   { type: "catalogStale", what: "mcp" },
+  { type: "catalogStale", what: "instructions" },
+  { type: "worktreeDirty", directory: "/data/opencode/worktree/p/x" },
+  {
+    type: "catalog",
+    data: {
+      what: "instructions",
+      hasWorkspace: true,
+      rules: [
+        { key: "tests-only", text: "Only tests", json: false },
+        { key: "cfg", text: "{}", json: true }
+      ]
+    }
+  },
   {
     type: "catalog",
     data: {
@@ -528,6 +561,8 @@ describe("isExtensionMessage – rejected messages", () => {
     { type: "sessionTotals", sessionID: "ses_1", totals: { cost: "1", tokens: 2 } },
     { type: "sessionTotals", totals: { cost: 1, tokens: 2 } },
     { type: "catalogStale", what: "bogus" },
+    { type: "worktreeDirty" },
+    { type: "catalog", data: { what: "instructions", hasWorkspace: true, rules: [{ key: "x" }] } },
     {
       type: "catalog",
       data: { what: "providers", hasWorkspace: true, providers: [{ id: "x", name: "X" }] }

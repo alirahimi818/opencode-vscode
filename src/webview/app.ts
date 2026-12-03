@@ -30,8 +30,10 @@ import type {
   CompactionView,
   SessionTotals,
   TodoItem,
-  WebviewToExtension
+  WebviewToExtension,
+  WorktreeView
 } from "../protocol";
+import { WORKTREE_NAME } from "../protocol";
 
 /** Tools the server can move to the background (live verified: shell). */
 const BACKGROUND_TOOLS = new Set(["shell", "bash"]);
@@ -101,6 +103,8 @@ interface WebviewState {
   agent?: string;
   /** Pending rewind of the session (bar + dimmed messages). */
   revert?: RevertView;
+  /** The open chat runs in a git worktree. */
+  worktree?: WorktreeView;
   /** Available slash commands of the server (command menu of the input). */
   commands: CommandItem[];
   /** Skills of the server (in the "/" menu; selecting one attaches a skill chip). */
@@ -243,6 +247,12 @@ export class ChatApp {
   private todoItem!: HTMLElement;
   private todoEnabled: boolean | undefined;
   private changesToggle!: HTMLElement;
+  private worktreeChip!: HTMLButtonElement;
+  private worktreeToggle!: HTMLButtonElement;
+  private worktreeForm!: HTMLFormElement;
+  private worktreeFormOpen = false;
+  /** Worktree whose removal needs force (server: uncommitted changes). */
+  private dirtyWorktree: string | null = null;
   /** Server totals per session (`session.usage.updated`, cumulative). */
   private readonly totals = new Map<string, SessionTotals>();
   private changes: {
@@ -464,7 +474,27 @@ export class ChatApp {
       });
       this.sessionScopeBar.appendChild(b);
     }
-    this.sessionPanel.append(this.sessionSearch, this.sessionScopeBar, this.sessionList);
+    this.worktreeToggle = el("button", "session-worktree-new");
+    this.worktreeToggle.type = "button";
+    this.worktreeToggle.append(
+      icon("layers", 13),
+      el("span", undefined, t(this.locale, "worktreeNew"))
+    );
+    this.worktreeToggle.hidden = true;
+    this.worktreeToggle.addEventListener("click", () => {
+      this.worktreeFormOpen = !this.worktreeFormOpen;
+      this.renderWorktreeForm();
+      if (this.worktreeFormOpen) this.worktreeForm.querySelector("input")?.focus();
+    });
+    this.worktreeForm = el("form", "worktree-form");
+    this.worktreeForm.hidden = true;
+    this.sessionPanel.append(
+      this.sessionSearch,
+      this.sessionScopeBar,
+      this.worktreeToggle,
+      this.worktreeForm,
+      this.sessionList
+    );
 
     this.changesPanel = el("section", "changes-panel");
     this.changesPanel.hidden = true;
@@ -633,6 +663,15 @@ export class ChatApp {
     this.slashBtn = iconButton("slash", t(this.locale, "openCommands"), () => this.openSlashMenu());
     composerActions.appendChild(this.slashBtn);
     composerActions.appendChild(this.modelPill);
+    // Worktree chip: the chat works in its own copy of the project.
+    this.worktreeChip = el("button", "worktree-chip");
+    this.worktreeChip.type = "button";
+    this.worktreeChip.hidden = true;
+    this.worktreeChip.addEventListener("click", () => {
+      const wt = this.state.worktree;
+      if (wt) this.post({ type: "openWorktree", directory: wt.directory });
+    });
+    composerActions.appendChild(this.worktreeChip);
     // Ring gauge behind the model pill.
     composerActions.appendChild(this.contextTipWrap);
     composerActions.appendChild(actionsSpacer);
@@ -730,6 +769,9 @@ export class ChatApp {
       ),
       item("plug", t(this.locale, "tabMcp"), t(this.locale, "settingsMcpDesc"), () =>
         this.catalog?.open("mcp")
+      ),
+      item("list", t(this.locale, "tabRules"), t(this.locale, "settingsRulesDesc"), () =>
+        this.catalog?.open("instructions")
       ),
       item("lock", t(this.locale, "tabProviders"), t(this.locale, "settingsProvidersDesc"), () =>
         this.catalog?.open("providers")
@@ -2362,6 +2404,8 @@ export class ChatApp {
         this.state.permissionMode = raw.permissionMode;
         this.state.agent = raw.agent;
         this.state.revert = raw.revert;
+        this.state.worktree = raw.worktree;
+        this.renderWorktreeChip();
         // The `usage` field of chatState is not adopted – renderUsage()
         // computes it live from the messages (src/usage.ts) plus the
         // server totals (they include e.g. title generation).
@@ -2398,6 +2442,10 @@ export class ChatApp {
         break;
       case "catalogStale":
         this.catalog?.stale(raw.what);
+        break;
+      case "worktreeDirty":
+        this.dirtyWorktree = raw.directory;
+        this.renderSessionList();
         break;
       case "sessionTotals":
         this.totals.set(raw.sessionID, raw.totals);
@@ -2965,9 +3013,97 @@ export class ChatApp {
     if (this.modelMenuOpen) this.renderModelMenu();
   }
 
+  private renderWorktreeChip(): void {
+    const wt = this.state.worktree;
+    this.worktreeChip.hidden = !wt;
+    if (!wt) return;
+    this.worktreeChip.replaceChildren(icon("layers", 12), el("span", undefined, wt.name));
+    const tip =
+      t(this.locale, "worktreeBadge", { name: wt.name }) + " – " + t(this.locale, "worktreeOpen");
+    this.worktreeChip.title = tip + "\n" + wt.directory;
+    this.worktreeChip.setAttribute("aria-label", tip);
+  }
+
+  /** Inline form "New chat in worktree" (name + optional existing branch). */
+  private renderWorktreeForm(): void {
+    const L = this.locale;
+    this.worktreeToggle.hidden = !this.state.projectAvailable;
+    this.worktreeToggle.setAttribute("aria-expanded", String(this.worktreeFormOpen));
+    const form = this.worktreeForm;
+    form.hidden = !this.worktreeFormOpen || !this.state.projectAvailable;
+    if (form.hidden) return;
+    form.replaceChildren();
+    const name = document.createElement("input");
+    name.className = "cm-input";
+    name.placeholder = t(L, "worktreeNamePlaceholder");
+    name.setAttribute("aria-label", t(L, "worktreeNameLabel"));
+    name.autocomplete = "off";
+    name.spellcheck = false;
+    const branch = document.createElement("input");
+    branch.className = "cm-input";
+    branch.placeholder = t(L, "worktreeBranchPlaceholder");
+    branch.setAttribute("aria-label", t(L, "worktreeBranchPlaceholder"));
+    branch.autocomplete = "off";
+    branch.spellcheck = false;
+    const error = el("div", "worktree-error");
+    error.hidden = true;
+    const create = el("button", "cm-btn primary", t(L, "worktreeCreate"));
+    create.type = "submit";
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      const n = name.value.trim();
+      if (!WORKTREE_NAME.test(n) || n.includes("..")) {
+        error.textContent = t(L, "worktreeNameInvalid");
+        error.hidden = false;
+        name.focus();
+        return;
+      }
+      const b = branch.value.trim();
+      create.disabled = true;
+      create.textContent = t(L, "worktreeCreating");
+      this.post({ type: "newWorktreeChat", name: n, ...(b ? { branch: b } : {}) });
+      this.worktreeFormOpen = false;
+      this.closeSessions();
+    };
+    const row = el("div", "worktree-form-row");
+    row.append(name, branch, create);
+    form.append(el("div", "worktree-hint", t(L, "worktreeHint")), row, error);
+  }
+
+  /** Inline confirm in a row: remove the chat's worktree (again with force if dirty). */
+  private confirmWorktreeRemoval(s: SessionSummary, row: HTMLElement, force: boolean): void {
+    if (!s.location || !s.worktree) return;
+    const directory = s.location;
+    row.dataset.confirming = "1";
+    const L = this.locale;
+    const text = el(
+      "span",
+      "session-confirm-text",
+      t(L, force ? "worktreeDirtyConfirm" : "worktreeRemoveConfirm", { name: s.worktree })
+    );
+    const yes = el("button", "cm-btn danger", t(L, "worktreeRemoveYes"));
+    yes.type = "button";
+    yes.addEventListener("click", (e) => {
+      e.stopPropagation();
+      yes.disabled = true;
+      this.dirtyWorktree = null;
+      this.post({ type: "removeWorktree", directory, ...(force ? { force: true } : {}) });
+    });
+    const no = el("button", "cm-btn ghost", t(L, "cancel"));
+    no.type = "button";
+    no.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.dirtyWorktree = null;
+      this.renderSessionList();
+    });
+    row.replaceChildren(text, yes, no);
+    no.focus();
+  }
+
   private renderSessionScope(): void {
     // Without a project only "All" and "Archived" make sense.
     this.sessionScopeBar.hidden = false;
+    this.renderWorktreeForm();
     for (const b of Array.from(this.sessionScopeBar.children) as HTMLElement[]) {
       if (b.dataset.scope === "project") b.hidden = !this.state.projectAvailable;
       const on = b.dataset.scope === this.state.sessionScope;
@@ -3032,10 +3168,23 @@ export class ChatApp {
       );
       row.append(titleEl);
       if (folderEl) row.append(folderEl);
+      let wtRemove: HTMLButtonElement | null = null;
+      if (s.worktree) {
+        const badge = el("span", "session-worktree");
+        badge.append(icon("layers", 11), el("span", undefined, s.worktree));
+        badge.title =
+          t(this.locale, "worktreeBadge", { name: s.worktree }) + "\n" + (s.location ?? "");
+        row.append(badge);
+        wtRemove = iconButton("x", t(this.locale, "worktreeRemove"), () =>
+          this.confirmWorktreeRemoval(s, row, false)
+        );
+      }
       const exportBtn = iconButton("download", t(this.locale, "exportChat"), () =>
         this.post({ type: "exportSession", sessionID: s.id })
       );
-      row.append(meta, tabBtn, rename, exportBtn, archive, del);
+      row.append(meta, tabBtn, rename, exportBtn, archive);
+      if (wtRemove) row.append(wtRemove);
+      row.append(del);
       row.addEventListener("click", (e) => {
         const target = e.target as Node;
         if (
@@ -3043,6 +3192,7 @@ export class ChatApp {
           tabBtn.contains(target) ||
           exportBtn.contains(target) ||
           archive.contains(target) ||
+          (wtRemove !== null && wtRemove.contains(target)) ||
           del.contains(target)
         ) {
           return;
@@ -3055,6 +3205,12 @@ export class ChatApp {
       });
       item.appendChild(row);
       list.appendChild(item);
+      // Removal refused (uncommitted changes): ask again with force – once,
+      // on the first chat of that worktree.
+      if (this.dirtyWorktree !== null && s.location === this.dirtyWorktree && s.worktree) {
+        this.confirmWorktreeRemoval(s, row, true);
+        this.dirtyWorktree = null;
+      }
     }
   }
 

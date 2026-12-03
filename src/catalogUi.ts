@@ -175,7 +175,18 @@ export async function sendCatalog(
   extra: { busy?: string; notice?: Notice } = {}
 ): Promise<void> {
   const data: CatalogData = { what, hasWorkspace: workspaceDir(deps) !== undefined, ...extra };
-  if (what === "providers") {
+  if (what === "instructions") {
+    try {
+      const rules = await deps.controller.listChatRules(target);
+      if (rules) data.rules = rules;
+    } catch (err) {
+      data.rules = [];
+      data.notice ??= {
+        kind: "error",
+        text: t(deps.locale, "catalogLoadError", { error: errorText(err) })
+      };
+    }
+  } else if (what === "providers") {
     try {
       data.providers = await deps.controller.listProviders();
     } catch (err) {
@@ -329,6 +340,16 @@ export async function runCatalogAction(
           .catch(() => undefined);
         await sendCatalog(deps, "providers", target);
         return;
+      case "rulePut":
+        await deps.controller.putChatRule(action.key, action.text, action.json === true, target);
+        await sendCatalog(deps, "instructions", target, {
+          notice: { kind: "info", text: t(locale, "rulesSaved") }
+        });
+        return;
+      case "ruleDelete":
+        await deps.controller.deleteChatRule(action.key, target);
+        await sendCatalog(deps, "instructions", target);
+        return;
       case "providerActivate":
         await deps.controller.activateProviderCredential(action.credentialID);
         await sendCatalog(deps, "providers", target);
@@ -353,9 +374,11 @@ export async function runCatalogAction(
             ? "permissions"
             : action.kind.startsWith("provider")
               ? "providers"
-              : action.kind === "statsRange"
-                ? "stats"
-                : "agents";
+              : action.kind.startsWith("rule")
+                ? "instructions"
+                : action.kind === "statsRange"
+                  ? "stats"
+                  : "agents";
     await sendCatalog(deps, what, target, {
       notice: { kind: "error", text: t(locale, "mcpActionError", { error: errorText(err) }) }
     });

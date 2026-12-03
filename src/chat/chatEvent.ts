@@ -52,7 +52,7 @@ export type ChatEvent =
    */
   | {
       kind: "catalogChanged";
-      what: "agents" | "models" | "commands" | "skills" | "mcp" | "providers";
+      what: "agents" | "models" | "commands" | "skills" | "mcp" | "providers" | "instructions";
     }
   /**
    * Running session totals (`session.usage.updated`, live verified 2.4.3:
@@ -542,6 +542,8 @@ export function toChatEvent(ev: V2Event, locale: Locale = "de"): ChatEvent | nul
     case "mcp.status.changed":
     case "mcp.resources.changed":
       return { kind: "catalogChanged", what: "mcp" };
+    case "session.instructions.updated":
+      return { kind: "catalogChanged", what: "instructions" };
     // Sign-in stored/removed/switched (live 2.4.3 event names).
     case "integration.updated":
     case "credential.updated":

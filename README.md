@@ -60,6 +60,13 @@ package `opencode-ai` still install 1.x.
   archive, export (complete JSON transcript or Markdown), delete; filtered
   to the current project, all projects or the archive. **Fork** a chat from any
   message to try another direction.
+- **Worktrees** – start a chat in its own git worktree of the project
+  (optionally on an existing branch), so parallel agents don't overwrite
+  each other's files; open the worktree folder or remove it from the chat
+  list.
+- **Chat rules** – instructions for one chat only ("only write tests",
+  "don't touch the migrations"), set in the settings menu, without editing
+  `AGENTS.md`.
 - **Permissions & questions** – _Ask_ (file changes and shell commands need
   your OK), _Auto_ (file changes allowed) or _Bypass_ – applied as OpenCode
   server rules, also to subagents. Requests from background agents show up in

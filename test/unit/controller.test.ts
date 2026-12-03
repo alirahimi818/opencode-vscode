@@ -212,6 +212,12 @@ interface Harness {
   forkFetch: ReturnType<typeof vi.fn>;
   backgroundFetch: ReturnType<typeof vi.fn>;
   inboxFetch: ReturnType<typeof vi.fn>;
+  /** `/api/location` + `/api/worktree` (server 2.4.3); `worktrees` = saved directories. */
+  worktreeFetch: ReturnType<typeof vi.fn>;
+  worktrees: string[];
+  /** Chat rules (`…/instructions/entries`); `rules` = sessionID → key → value. */
+  rulesFetch: ReturnType<typeof vi.fn>;
+  rules: Map<string, Map<string, unknown>>;
   integrationFetch: ReturnType<typeof vi.fn>;
   /** Jobs API (`/api/experimental/job…`, server 2.4.3): list + cancel. */
   jobFetch: ReturnType<typeof vi.fn>;
@@ -335,6 +341,44 @@ function makeHarness(options: { includeWorkspace?: boolean } = {}): Harness {
           headers: { "Content-Type": "application/json" }
         })
   );
+  const json = (body: unknown, status = 200): Response =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { "Content-Type": "application/json" }
+    });
+  const worktrees: string[] = ["/w/proj"];
+  const worktreeFetch = vi.fn(async (url: string, init?: RequestInit) => {
+    // Live 2.4.3: both routes answer without a `data` envelope.
+    if (url.includes("/api/location")) return json({ project: { id: "prj_1" } });
+    const method = String(init?.method ?? "GET").toUpperCase();
+    if (method === "GET") return json(worktrees.map((directory) => ({ directory })));
+    const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+    if (method === "POST") {
+      const directory = `/data/opencode/worktree/prj_1/${String(body.name)}`;
+      worktrees.push(directory);
+      return json({ directory });
+    }
+    const i = worktrees.indexOf(String(body.directory));
+    if (i >= 0) worktrees.splice(i, 1);
+    return new Response(null, { status: 204 });
+  });
+  const rules = new Map<string, Map<string, unknown>>();
+  const rulesFetch = vi.fn(async (url: string, init?: RequestInit) => {
+    const m = /\/session\/([^/]+)\/instructions\/entries(?:\/([^/?]+))?/.exec(url);
+    const sid = decodeURIComponent(m?.[1] ?? "");
+    const key = m?.[2] === undefined ? undefined : decodeURIComponent(m[2]);
+    const entries = rules.get(sid) ?? new Map<string, unknown>();
+    rules.set(sid, entries);
+    const method = String(init?.method ?? "GET").toUpperCase();
+    if (method === "GET") {
+      return json({ data: [...entries].map(([k, value]) => ({ key: k, value })) });
+    }
+    if (key === undefined) return json({ _tag: "BadRequest" }, 400);
+    if (method === "PUT") {
+      entries.set(key, (JSON.parse(String(init?.body ?? "{}")) as { value: unknown }).value);
+    } else entries.delete(key);
+    return new Response(null, { status: 204 });
+  });
   const backgroundFetch = vi.fn(
     async (_url: string, _init?: RequestInit) => new Response(null, { status: 204 })
   );
@@ -402,6 +446,8 @@ function makeHarness(options: { includeWorkspace?: boolean } = {}): Harness {
     if (/\/api\/session\/[^/]+\/fork$/.test(url)) return forkFetch(url, init);
     if (/\/api\/session\/[^/]+\/background$/.test(url)) return backgroundFetch(url, init);
     if (/\/api\/session\/[^/]+\/inbox(\/|$)/.test(url)) return inboxFetch(url, init);
+    if (/\/instructions\/entries(\/|\?|$)/.test(url)) return rulesFetch(url, init);
+    if (/\/api\/(location|worktree)(\?|\/|$)/.test(url)) return worktreeFetch(url, init);
     if (/\/api\/integration(\?|\/|$)/.test(url)) return integrationFetch(url, init);
     if (/\/api\/experimental\/session\/[^/]+\/export$/.test(url)) {
       return new Response(
@@ -523,6 +569,10 @@ function makeHarness(options: { includeWorkspace?: boolean } = {}): Harness {
     forkFetch,
     backgroundFetch,
     inboxFetch,
+    worktreeFetch,
+    worktrees,
+    rulesFetch,
+    rules,
     integrationFetch,
     jobFetch,
     revertFetch,
@@ -3807,5 +3857,188 @@ describe("ChatController: providers", () => {
     expect(wv.last("catalogStale")).toEqual({ type: "catalogStale", what: "providers" });
     await tick(80);
     expect(h.modelList.mock.calls.length).toBeGreaterThan(before);
+  });
+});
+
+describe("ChatController: git worktrees", () => {
+  const WT = "/data/opencode/worktree/prj_1/feature-x";
+
+  it("newWorktreeChat creates the worktree, opens a chat in it and shows the chip", async () => {
+    const h = makeHarness();
+    h.create.mockResolvedValue(
+      ok({ data: sessionInfo({ id: "ses_new", title: "New", location: { directory: WT } }) })
+    );
+    const c = makeController(h);
+    const wv = makeWebview();
+    c.controller.registerWebview(wv.wv);
+    await connect(c);
+    wv.send({ type: "newWorktreeChat", name: "feature-x" });
+    await settle(8);
+    const post = h.worktreeFetch.mock.calls.find(
+      ([, init]) => (init as RequestInit | undefined)?.method === "POST"
+    ) as [string, RequestInit] | undefined;
+    expect(JSON.parse(String(post?.[1].body))).toEqual({ projectID: "prj_1", name: "feature-x" });
+    const createArg = argOf(h.create) as { location?: { directory?: string } };
+    expect(createArg.location?.directory).toBe(WT);
+    const cs = wv.last("chatState");
+    expect(cs && cs.type === "chatState" ? cs.worktree : undefined).toEqual({
+      name: "feature-x",
+      directory: WT
+    });
+  });
+
+  it("an existing branch goes along; a git error reaches the user without the fatal prefix", async () => {
+    const h = makeHarness();
+    h.worktreeFetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.includes("/api/location")) {
+        return new Response(JSON.stringify({ project: { id: "prj_1" } }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" }
+        });
+      }
+      if (init?.method === "POST") {
+        return new Response(
+          JSON.stringify({
+            _tag: "WorktreeError",
+            data: { message: "fatal: invalid reference: nope" }
+          }),
+          { status: 400, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response("[]", {
+        status: 200,
+        headers: { "Content-Type": "application/json" }
+      });
+    });
+    const c = makeController(h);
+    const wv = makeWebview();
+    c.controller.registerWebview(wv.wv);
+    await connect(c);
+    wv.send({ type: "newWorktreeChat", name: "x", branch: "nope" });
+    await settle(8);
+    const post = h.worktreeFetch.mock.calls.find(
+      ([, init]) => (init as RequestInit | undefined)?.method === "POST"
+    ) as [string, RequestInit] | undefined;
+    expect(JSON.parse(String(post?.[1].body))).toMatchObject({ branch: "nope" });
+    expect(h.create).not.toHaveBeenCalled();
+    expect(c.notified.at(-1)).toMatchObject({ kind: "error" });
+    expect(c.notified.at(-1)?.text).toContain("invalid reference: nope");
+    expect(c.notified.at(-1)?.text).not.toContain("fatal:");
+  });
+
+  it("chats in a known worktree are listed with the project and tagged", async () => {
+    const h = makeHarness();
+    h.worktrees.push(WT);
+    h.list.mockImplementation(async (params?: { directory?: string }) => {
+      const dir = params?.directory;
+      return ok({
+        data:
+          dir === WT
+            ? [sessionInfo({ id: "ses_wt", title: "In worktree", location: { directory: WT } })]
+            : [sessionInfo()],
+        cursor: undefined
+      });
+    });
+    const c = makeController(h);
+    const wv = makeWebview();
+    c.controller.registerWebview(wv.wv);
+    await connect(c);
+    await settle(8);
+    const sl = wv.last("sessionList");
+    const list = sl && sl.type === "sessionList" ? sl.sessions : [];
+    expect(list.find((x) => x.id === "ses_wt")?.worktree).toBe("feature-x");
+  });
+
+  it("removeWorktree: dirty asks again, force removes", async () => {
+    const h = makeHarness();
+    let dirty = true;
+    const base = h.worktreeFetch.getMockImplementation()!;
+    h.worktreeFetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === "DELETE" && dirty) {
+        dirty = false;
+        return new Response(
+          JSON.stringify({ _tag: "WorktreeError", data: { forceRequired: true, message: "x" } }),
+          { status: 400, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return base(url, init);
+    });
+    h.worktrees.push(WT);
+    const c = makeController(h);
+    const wv = makeWebview();
+    c.controller.registerWebview(wv.wv);
+    await connect(c);
+    wv.send({ type: "removeWorktree", directory: WT });
+    await settle();
+    expect(wv.last("worktreeDirty")).toEqual({ type: "worktreeDirty", directory: WT });
+    expect(h.worktrees).toContain(WT);
+    wv.send({ type: "removeWorktree", directory: WT, force: true });
+    await settle();
+    const dels = h.worktreeFetch.mock.calls.filter(
+      ([, init]) => (init as RequestInit | undefined)?.method === "DELETE"
+    ) as Array<[string, RequestInit]>;
+    expect(JSON.parse(String(dels.at(-1)?.[1].body))).toEqual({
+      projectID: "prj_1",
+      directory: WT,
+      force: true
+    });
+    expect(h.worktrees).not.toContain(WT);
+    expect(c.notified.at(-1)).toMatchObject({ kind: "info" });
+  });
+
+  it("openWorktree hands the folder to the extension", async () => {
+    const h = makeHarness();
+    const openFolder = vi.fn(async () => undefined);
+    h.actions.openFolder = openFolder;
+    const c = makeController(h);
+    const wv = makeWebview();
+    c.controller.registerWebview(wv.wv);
+    await connect(c);
+    wv.send({ type: "openWorktree", directory: WT });
+    await settle();
+    expect(openFolder).toHaveBeenCalledWith(WT);
+  });
+});
+
+describe("ChatController: chat rules", () => {
+  it("put, list and delete go to the open chat's instruction entries", async () => {
+    const h = makeHarness();
+    const c = makeController(h);
+    const wv = await sendInConnected(c);
+    await c.controller.putChatRule("tests-only", "Only write tests", false, wv.wv);
+    await c.controller.putChatRule("cfg", '{"a": 1}', true, wv.wv);
+    expect(h.rules.get("ses_new")?.get("cfg")).toEqual({ a: 1 });
+    expect(await c.controller.listChatRules(wv.wv)).toEqual([
+      { key: "cfg", text: '{\n  "a": 1\n}', json: true },
+      { key: "tests-only", text: "Only write tests", json: false }
+    ]);
+    await c.controller.deleteChatRule("cfg", wv.wv);
+    expect([...(h.rules.get("ses_new")?.keys() ?? [])]).toEqual(["tests-only"]);
+    const put = h.rulesFetch.mock.calls.find(
+      ([, init]) => (init as RequestInit | undefined)?.method === "PUT"
+    ) as [string, RequestInit] | undefined;
+    expect(put?.[0]).toMatch(
+      /\/api\/experimental\/session\/ses_new\/instructions\/entries\/tests-only$/
+    );
+    expect(JSON.parse(String(put?.[1].body))).toEqual({ value: "Only write tests" });
+  });
+
+  it("without an open chat there are no rules", async () => {
+    const h = makeHarness();
+    const c = makeController(h);
+    const wv = makeWebview();
+    c.controller.registerWebview(wv.wv);
+    await connect(c);
+    expect(await c.controller.listChatRules(wv.wv)).toBeUndefined();
+    expect(h.rulesFetch).not.toHaveBeenCalled();
+  });
+
+  it("session.instructions.updated marks the rules tab stale", async () => {
+    const h = makeHarness();
+    const c = makeController(h);
+    const wv = await sendInConnected(c);
+    h.queue.push(ev("session.instructions.updated", { sessionID: "ses_new" }));
+    await settle();
+    expect(wv.last("catalogStale")).toEqual({ type: "catalogStale", what: "instructions" });
   });
 });

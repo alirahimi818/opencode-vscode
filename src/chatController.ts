@@ -11,7 +11,9 @@ import type { OpencodeClient } from "@opencode-ai/sdk/v2/client";
 import type {
   AttachmentRef,
   ChatMessageView,
+  ChatRuleView,
   PlanLimitsView,
+  WorktreeView,
   ProviderAuthView,
   ProviderView,
   AgentView,
@@ -55,6 +57,7 @@ import {
   toSavedPermissions,
   toStatsView
 } from "./chat/insights";
+import { ruleValue, toChatRules } from "./chat/rules";
 import {
   activeCredentials,
   toAttemptStatus,
@@ -151,6 +154,8 @@ export interface ChatControllerActions {
    * Optional: save an exported chat (save dialog: Markdown or JSON).
    * Returns the chosen file path, undefined = cancelled.
    */
+  /** Opens a folder in a new VS Code window (worktree). */
+  openFolder?(directory: string): void | Promise<void>;
   saveExport?(file: {
     title: string;
     markdown: string;
@@ -432,6 +437,10 @@ export class ChatController {
   private readonly pendingPlanWebviews = new Set<WebviewLike>();
   /** Empty chat: chosen (non-plan) agent for the next session. */
   private readonly pendingAgents = new Map<WebviewLike, string>();
+  /** Workspace → server project ID (worktrees). */
+  private projectCache: { dir: string; id: string } | undefined;
+  /** Known git worktrees of the project: directory → name. */
+  private worktreeDirs = new Map<string, string>();
   /**
    * Permission mode chosen in an empty chat: applies to the next session
    * created from this webview (previously silently dropped without a
@@ -919,6 +928,7 @@ export class ChatController {
       ...(sessionID && this.reverts.has(sessionID)
         ? { revert: toRevertView(this.reverts.get(sessionID)) }
         : {}),
+      ...this.worktreeField(sessionID),
       ...(this.draftOf(key) !== undefined ? { draft: this.draftOf(key) } : {})
     };
   }
@@ -1246,7 +1256,8 @@ export class ChatController {
         ev.what === "mcp" ||
         ev.what === "skills" ||
         ev.what === "agents" ||
-        ev.what === "providers"
+        ev.what === "providers" ||
+        ev.what === "instructions"
       ) {
         for (const wv of this.webviews) this.postTo(wv, { type: "catalogStale", what: ev.what });
       }
@@ -1699,11 +1710,24 @@ export class ChatController {
     if (!s) return;
     let list: SessionSummary[];
     try {
-      const infos = await s.listSessions(
-        this.searchQuery.length > 0 ? this.searchQuery : undefined,
-        this.sessionListDirectory(),
-        this.sessionScope === "archived"
-      );
+      const search = this.searchQuery.length > 0 ? this.searchQuery : undefined;
+      const archived = this.sessionScope === "archived";
+      const dir = this.sessionListDirectory();
+      let infos = await s.listSessions(search, dir, archived);
+      // Project view: chats in the project's git worktrees belong to it too
+      // (the server's directory filter is exact).
+      if (dir !== undefined) {
+        const extra = await Promise.all(
+          (await this.refreshWorktrees()).map((wt) =>
+            s.listSessions(search, wt, archived).catch(() => [])
+          )
+        );
+        if (extra.some((l) => l.length > 0)) {
+          infos = [...infos, ...extra.flat()].sort(
+            (a, b) => (b.time?.updated ?? 0) - (a.time?.updated ?? 0)
+          );
+        }
+      }
       for (const info of infos) this.rememberTotals(info);
       let active: Set<string>;
       try {
@@ -1728,12 +1752,14 @@ export class ChatController {
             active.has(info.id) ||
             this.titles.titleOf(info.id) !== undefined
         )
-        .map((info) =>
-          sessionToSummary(info, {
+        .map((info) => {
+          const summary = sessionToSummary(info, {
             localTitle: this.titles.titleOf(info.id),
             busy: active.has(info.id)
-          })
-        );
+          });
+          const wt = this.worktreeName(summary.location);
+          return wt ? { ...summary, worktree: wt } : summary;
+        });
     } catch {
       return; // Server currently unreachable: keep the old list.
     }
@@ -2467,6 +2493,138 @@ export class ChatController {
     const s = this.sessions;
     if (!s) return [];
     return toSavedPermissions(await s.listSavedPermissions(this.catalogLocation()));
+  }
+
+  // ---- Git worktrees ---------------------------------------------------------
+
+  /** Project ID of the workspace (cached per folder). */
+  private async workspaceProjectID(): Promise<string | undefined> {
+    const s = this.sessions;
+    const ws = this.getWorkspace?.()?.path;
+    if (!s || !ws) return undefined;
+    if (this.projectCache?.dir === ws) return this.projectCache.id;
+    const id = await s.projectIDOf({ directory: ws });
+    if (id) this.projectCache = { dir: ws, id };
+    return id;
+  }
+
+  /**
+   * Reloads the project's worktrees (without the main checkout) and returns
+   * their directories; on errors the known ones.
+   */
+  private async refreshWorktrees(): Promise<string[]> {
+    const s = this.sessions;
+    const ws = this.getWorkspace?.()?.path;
+    if (!s || !ws) return [];
+    try {
+      const pid = await this.workspaceProjectID();
+      if (!pid) return [];
+      const dirs = (await s.listWorktrees(pid)).filter((d) => !samePath(d, ws));
+      this.worktreeDirs = new Map(dirs.map((d) => [d, baseName(d)]));
+    } catch {
+      // Older server without worktrees: keep what is known.
+    }
+    return [...this.worktreeDirs.keys()];
+  }
+
+  /** Name of the worktree a directory belongs to (undefined = none). */
+  private worktreeName(dir: string | undefined): string | undefined {
+    if (!dir) return undefined;
+    const known = this.worktreeDirs.get(dir);
+    if (known) return known;
+    // Server default place (`…/opencode/worktree/<project>/<name>`), also
+    // for worktrees of other projects in the "all" view.
+    return /[\\/]opencode[\\/]worktree[\\/][^\\/]+[\\/][^\\/]+[\\/]?$/.test(dir)
+      ? baseName(dir)
+      : undefined;
+  }
+
+  private worktreeField(sessionID: string | null): { worktree?: WorktreeView } {
+    if (!sessionID) return {};
+    const dir = this.sessionList.find((x) => x.id === sessionID)?.location;
+    const name = this.worktreeName(dir);
+    return dir && name ? { worktree: { name, directory: dir } } : {};
+  }
+
+  /**
+   * New chat in a fresh git worktree of the project: the server creates it
+   * (detached at the current commit, or on an existing `branch`), the chat
+   * session is created right in it and opened in the webview.
+   */
+  async newWorktreeChat(
+    name: string,
+    branch: string | undefined,
+    target?: WebviewLike
+  ): Promise<void> {
+    const s = this.sessions;
+    if (!s) return;
+    const pid = await this.workspaceProjectID();
+    if (!pid) {
+      this.notify(t(this.locale, "worktreeNoProject"), "error");
+      return;
+    }
+    const directory = await s.createWorktree(pid, name, branch);
+    this.worktreeDirs.set(directory, baseName(directory));
+    this.logLine(`Worktree created: ${directory}`);
+    const info = await s.createSession(
+      this.effectiveModelRef() ?? undefined,
+      { directory },
+      this.pendingAgentFor(target)
+    );
+    this.applyPendingCreation(info.id, target);
+    // Known before the list refresh, so chip and row show the worktree.
+    this.sessionList = [
+      { ...sessionToSummary(info), worktree: baseName(directory) },
+      ...this.sessionList.filter((x) => x.id !== info.id)
+    ];
+    await this.openSession(info.id, target);
+    void this.refreshSessions();
+  }
+
+  /**
+   * Removes a worktree folder. With uncommitted changes the server wants
+   * `force` – the webview then asks again (`worktreeDirty`).
+   */
+  async removeWorktree(directory: string, force: boolean, target?: WebviewLike): Promise<void> {
+    const s = this.sessions;
+    if (!s) return;
+    const pid = await this.workspaceProjectID();
+    if (!pid) return;
+    const result = await s.removeWorktree(pid, directory, force);
+    if (result === "dirty") {
+      if (target) this.postTo(target, { type: "worktreeDirty", directory });
+      return;
+    }
+    this.worktreeDirs.delete(directory);
+    this.logLine(`Worktree removed: ${directory}`);
+    this.notify(t(this.locale, "worktreeRemoved", { name: baseName(directory) }), "info");
+    void this.refreshSessions();
+  }
+
+  // ---- Chat rules (instruction entries of the webview's chat) --------------
+
+  /** Rules of the webview's chat; undefined without a chat. */
+  async listChatRules(target?: WebviewLike): Promise<ChatRuleView[] | undefined> {
+    const s = this.sessions;
+    const id = this.sessionOf(target);
+    if (!s || !id) return undefined;
+    return toChatRules(await s.listRules(id));
+  }
+
+  async putChatRule(key: string, text: string, json: boolean, target?: WebviewLike): Promise<void> {
+    const s = this.sessions;
+    const id = this.sessionOf(target);
+    if (!s || !id) return;
+    await s.putRule(id, key, ruleValue(text, json));
+    this.logLine(`Chat rule saved: ${id} ${key}`);
+  }
+
+  async deleteChatRule(key: string, target?: WebviewLike): Promise<void> {
+    const s = this.sessions;
+    const id = this.sessionOf(target);
+    if (!s || !id) return;
+    await s.deleteRule(id, key);
+    this.logLine(`Chat rule removed: ${id} ${key}`);
   }
 
   // ---- Providers / sign-in -------------------------------------------------
@@ -3374,6 +3532,23 @@ export class ChatController {
       case "webviewError":
         this.logLine(`Webview error: ${msg.message}`);
         return;
+      case "newWorktreeChat":
+        try {
+          await this.newWorktreeChat(msg.name, msg.branch, target);
+        } catch (err) {
+          this.notifyError(err);
+        }
+        return;
+      case "removeWorktree":
+        try {
+          await this.removeWorktree(msg.directory, msg.force === true, target);
+        } catch (err) {
+          this.notifyError(err);
+        }
+        return;
+      case "openWorktree":
+        await this.actions.openFolder?.(msg.directory);
+        return;
       case "newSession":
         // Panel: "+" creates a new empty tab, otherwise a new global session.
         if (target === this.panelWebview) this.createPanelTab(null);
@@ -3641,4 +3816,15 @@ export class ChatController {
     this.sessionStates.clear();
     this.pendingEvents.clear();
   }
+}
+
+/** Last path segment (POSIX or Windows separators). */
+function baseName(dir: string): string {
+  const parts = dir.split(/[\\/]+/).filter((p) => p.length > 0);
+  return parts[parts.length - 1] ?? dir;
+}
+
+function samePath(a: string, b: string): boolean {
+  const norm = (p: string): string => p.replace(/[\\/]+$/, "");
+  return norm(a) === norm(b);
 }

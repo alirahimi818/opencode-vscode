@@ -199,11 +199,11 @@ it("settings menu: gear opens it, an entry posts the message", async () => {
   gear.click();
   const before = posts.length;
   const items = Array.from(menu.querySelectorAll<HTMLElement>(".settings-item"));
-  // Skills, agents, MCP servers, providers, permissions, statistics, task list, then the server entries.
-  expect(items.length).toBe(11);
+  // Skills, agents, MCP servers, chat rules, providers, permissions, statistics, task list, then the server entries.
+  expect(items.length).toBe(12);
   // Task list stays hidden until the extension reports its state.
-  expect(items[6]!.hidden).toBe(true);
-  items[7]!.click();
+  expect(items[7]!.hidden).toBe(true);
+  items[8]!.click();
   expect(menu.hidden).toBe(true);
   expect(posts.slice(before).some((p) => (p as { type?: string })?.type === "restartServer")).toBe(
     true
@@ -212,10 +212,10 @@ it("settings menu: gear opens it, an entry posts the message", async () => {
   // State "off" → visible, unchecked; click turns it on.
   window.dispatchEvent(new MessageEvent("message", { data: { type: "features", todo: false } }));
   await new Promise((r) => setTimeout(r, 10));
-  expect(items[6]!.hidden).toBe(false);
-  expect(items[6]!.getAttribute("aria-checked")).toBe("false");
+  expect(items[7]!.hidden).toBe(false);
+  expect(items[7]!.getAttribute("aria-checked")).toBe("false");
   gear.click();
-  items[6]!.click();
+  items[7]!.click();
   expect(posts).toContainEqual({ type: "setTodo", enabled: true });
 });
 
@@ -3626,4 +3626,133 @@ it("waiting message: badge + take back; delivered update removes the badge", asy
   await new Promise((r) => setTimeout(r, 30));
   expect(node().classList.contains("queued")).toBe(false);
   expect(node().querySelector(".msg-queued")).toBeNull();
+});
+
+it("chat rules tab: lists rules, saves an edit, removes one, adds a new one", async () => {
+  const overlay = document.querySelector<HTMLElement>(".cm-overlay")!;
+  window.dispatchEvent(
+    new MessageEvent("message", { data: { type: "showCatalog", what: "instructions" } })
+  );
+  expect(posts).toContainEqual({ type: "openCatalog", what: "instructions" });
+  const deliver = (rules?: unknown): void => {
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        data: {
+          type: "catalog",
+          data: { what: "instructions", hasWorkspace: true, ...(rules ? { rules } : {}) }
+        }
+      })
+    );
+  };
+  // No open chat → hint instead of a form.
+  deliver();
+  expect(overlay.querySelector(".cm-body .cm-form")).toBeNull();
+  deliver([
+    { key: "cfg", text: "{}", json: true },
+    { key: "tests-only", text: "Only tests", json: false }
+  ]);
+  const cards = Array.from(overlay.querySelectorAll<HTMLElement>(".cm-rule"));
+  expect(cards.map((c) => c.querySelector(".cm-name")?.textContent)).toEqual(["cfg", "tests-only"]);
+  posts.length = 0;
+  const text = cards[1]!.querySelector<HTMLTextAreaElement>("textarea")!;
+  const save = Array.from(cards[1]!.querySelectorAll<HTMLButtonElement>("button")).find(
+    (b) => b.textContent === "Save"
+  )!;
+  expect(save.disabled).toBe(true);
+  text.value = "Only unit tests";
+  text.dispatchEvent(new Event("input"));
+  expect(save.disabled).toBe(false);
+  save.click();
+  cards[0]!.querySelector<HTMLButtonElement>('button[aria-label="Remove rule"]')!.click();
+  const form = overlay.querySelector<HTMLFormElement>(".cm-body .cm-form")!;
+  form.querySelector<HTMLInputElement>('[data-cm="rule-name"]')!.value = "Tests Only";
+  form.querySelector<HTMLTextAreaElement>('[data-cm="rule-new"]')!.value = "  No docs  ";
+  form.dispatchEvent(new Event("submit", { cancelable: true }));
+  expect(posts).toEqual([
+    {
+      type: "catalogAction",
+      action: { kind: "rulePut", key: "tests-only", text: "Only unit tests" }
+    },
+    { type: "catalogAction", action: { kind: "ruleDelete", key: "cfg" } },
+    // Taken key → suffix.
+    { type: "catalogAction", action: { kind: "rulePut", key: "tests-only-2", text: "No docs" } }
+  ]);
+  document.querySelector<HTMLButtonElement>(".cm-close")?.click();
+});
+
+it("worktrees: form validates the name, row badge removes (again with force), chip opens", async () => {
+  vi.resetModules();
+  installVsCodeApi();
+  posts.length = 0;
+  document.body.innerHTML = '<div id="root"></div>';
+  document.documentElement.setAttribute("data-locale", "en");
+  await import("../../src/webview/webview");
+  const send = (data: unknown): void => {
+    window.dispatchEvent(new MessageEvent("message", { data }));
+  };
+  const WT = "/data/opencode/worktree/p/feature-x";
+  send({ type: "connection", status: "connected" });
+  send({
+    type: "sessionList",
+    sessions: [
+      { id: "ses_wt", title: "In worktree", updated: 1, location: WT, worktree: "feature-x" },
+      { id: "ses_1", title: "Plain", updated: 0 }
+    ],
+    activeID: null,
+    scope: "project",
+    projectAvailable: true
+  });
+  await new Promise((r) => setTimeout(r, 10));
+  const toggle = document.querySelector<HTMLButtonElement>(".session-worktree-new")!;
+  expect(toggle.hidden).toBe(false);
+  toggle.click();
+  const form = document.querySelector<HTMLFormElement>(".worktree-form")!;
+  expect(form.hidden).toBe(false);
+  const [name, branch] = Array.from(form.querySelectorAll<HTMLInputElement>("input"));
+  name!.value = "bad name";
+  form.dispatchEvent(new Event("submit", { cancelable: true }));
+  expect(form.querySelector<HTMLElement>(".worktree-error")!.hidden).toBe(false);
+  expect(posts.some((p) => (p as { type?: string }).type === "newWorktreeChat")).toBe(false);
+  name!.value = "feature-y";
+  branch!.value = "main";
+  form.dispatchEvent(new Event("submit", { cancelable: true }));
+  expect(posts).toContainEqual({ type: "newWorktreeChat", name: "feature-y", branch: "main" });
+
+  // Badge only on the worktree chat; removal asks inline, dirty asks again with force.
+  const badges = document.querySelectorAll(".session-worktree");
+  expect(badges.length).toBe(1);
+  expect(badges[0]!.textContent).toBe("feature-x");
+  const row = (): HTMLElement => badges[0]!.closest<HTMLElement>(".session-row")!;
+  row().querySelector<HTMLButtonElement>('button[aria-label="Remove worktree"]')!.click();
+  const yes = (): HTMLButtonElement =>
+    Array.from(document.querySelectorAll<HTMLButtonElement>(".session-row button")).find(
+      (b) => b.textContent === "Remove"
+    )!;
+  yes().click();
+  expect(posts).toContainEqual({ type: "removeWorktree", directory: WT });
+  send({ type: "worktreeDirty", directory: WT });
+  await new Promise((r) => setTimeout(r, 10));
+  yes().click();
+  expect(posts).toContainEqual({ type: "removeWorktree", directory: WT, force: true });
+
+  // Chip on the open chat opens the folder.
+  send({
+    type: "chatState",
+    sessionID: "ses_wt",
+    messages: [],
+    busy: false,
+    attachments: [],
+    permissions: [],
+    questions: [],
+    model: null,
+    models: [],
+    permissionMode: "ask",
+    worktree: { name: "feature-x", directory: WT }
+  });
+  await new Promise((r) => setTimeout(r, 10));
+  const chip = document.querySelector<HTMLButtonElement>(".worktree-chip")!;
+  expect(chip.hidden).toBe(false);
+  expect(chip.textContent).toBe("feature-x");
+  chip.click();
+  expect(posts).toContainEqual({ type: "openWorktree", directory: WT });
 });

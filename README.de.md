@@ -63,6 +63,13 @@ npm-Paket `opencode-ai` installieren noch 1.x.
   oder Markdown), löschen; gefiltert auf das aktuelle Projekt, alle
   oder das Archiv. Einen Chat ab jeder Nachricht **abzweigen**, um eine andere
   Richtung auszuprobieren.
+- **Worktrees** – einen Chat in einem eigenen Git-Worktree des Projekts
+  starten (optional auf einem bestehenden Branch), damit parallele Agenten
+  sich nicht gegenseitig Dateien überschreiben; den Worktree-Ordner aus der
+  Chat-Liste öffnen oder entfernen.
+- **Chat-Regeln** – Anweisungen nur für einen Chat („nur Tests schreiben“,
+  „Migrationen nicht anfassen“), im Einstellungsmenü gesetzt, ohne
+  `AGENTS.md` zu ändern.
 - **Berechtigungen & Fragen** – _Fragen_ (Dateiänderungen und
   Shell-Befehle brauchen dein OK), _Auto_ (Dateiänderungen erlaubt) oder
   _Bypass_ – als Regeln des OpenCode-Servers gesetzt, auch für Subagenten.

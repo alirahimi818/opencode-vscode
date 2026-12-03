@@ -93,7 +93,19 @@ export interface AgentView {
 }
 
 /** Tabs of the management modal. */
-export type CatalogTab = "skills" | "mcp" | "agents" | "permissions" | "stats" | "providers";
+export type CatalogTab =
+  "skills" | "mcp" | "agents" | "permissions" | "stats" | "providers" | "instructions";
+
+/**
+ * A rule attached to one chat (server instruction entry): the model sees it
+ * from the next step on. `json` = the value is not plain text (shown and
+ * saved as JSON).
+ */
+export interface ChatRuleView {
+  key: string;
+  text: string;
+  json: boolean;
+}
 
 /**
  * Sign-in method of a provider (server `Integration.Method`): API key, OAuth
@@ -215,6 +227,8 @@ export interface CatalogData {
   savedPermissions?: SavedPermissionView[];
   /** Usage statistics ("stats" tab). */
   stats?: StatsView;
+  /** Rules of the webview's chat ("instructions" tab); absent without a chat. */
+  rules?: ChatRuleView[];
   /** Plan limits of an OpenCode account ("stats" tab, only if there are any). */
   planLimits?: PlanLimitsView;
   /** Model providers ("providers" tab). */
@@ -266,6 +280,10 @@ export type CatalogAction =
   | { kind: "deletePermission"; id: string }
   /** Store an API key for a provider. */
   | { kind: "providerKey"; providerID: string; key: string; label?: string }
+  /** Add or replace a rule of the webview's chat. */
+  | { kind: "rulePut"; key: string; text: string; json?: boolean }
+  /** Remove a rule of the webview's chat. */
+  | { kind: "ruleDelete"; key: string }
   /** Switch to another stored sign-in of the same provider. */
   | { kind: "providerActivate"; credentialID: string }
   /** Start an OAuth sign-in (opens the browser). */
@@ -455,6 +473,14 @@ export interface SessionSummary {
   agent?: string;
   location?: string;
   busy?: boolean;
+  /** The chat runs in a git worktree of the project (its name). */
+  worktree?: string;
+}
+
+/** Git worktree a chat runs in. */
+export interface WorktreeView {
+  name: string;
+  directory: string;
 }
 
 export type ChatPartKind = "text" | "reasoning" | "tool" | "shell";
@@ -661,6 +687,12 @@ export type WebviewToExtension =
   | { type: "ready" }
   | { type: "webviewError"; message: string }
   | { type: "newSession" }
+  /** New chat in a fresh git worktree (`branch` = existing branch, optional). */
+  | { type: "newWorktreeChat"; name: string; branch?: string }
+  /** Remove a git worktree (its folder); `force` also with uncommitted changes. */
+  | { type: "removeWorktree"; directory: string; force?: boolean }
+  /** Open a worktree folder in a new VS Code window. */
+  | { type: "openWorktree"; directory: string }
   | { type: "newChatTab" }
   /** Activate a chat tab in the panel (right area). */
   | { type: "selectChatTab"; id: string }
@@ -839,6 +871,8 @@ export type ExtensionToWebview =
       usage?: ChatUsage;
       /** Server totals of the session (live via `sessionTotals`). */
       totals?: SessionTotals;
+      /** The chat runs in a git worktree (absent = the project folder). */
+      worktree?: WorktreeView;
       /** Pending rewind of the session (absent = none). */
       revert?: RevertView;
       /** Saved input draft for this chat (absent = empty). */
@@ -871,7 +905,9 @@ export type ExtensionToWebview =
   /** Live session totals (`session.usage.updated`). */
   | { type: "sessionTotals"; sessionID: string; totals: SessionTotals }
   /** Server-side catalog changed – an open modal on that tab reloads. */
-  | { type: "catalogStale"; what: CatalogTab };
+  | { type: "catalogStale"; what: CatalogTab }
+  /** Removing a worktree needs force (uncommitted changes) – ask again. */
+  | { type: "worktreeDirty"; directory: string };
 
 // ---------------------------------------------------------------------------
 // Defensive decoding (extension side)
@@ -917,6 +953,14 @@ export function isWebviewMessage(x: unknown): x is WebviewToExtension {
   if (!isRecord(x)) return false;
   const t = x.type;
   switch (t) {
+    case "newWorktreeChat":
+      return isWorktreeName(x.name) && (x.branch === undefined || isNonEmptyString(x.branch));
+    case "removeWorktree":
+      return (
+        isNonEmptyString(x.directory) && (x.force === undefined || typeof x.force === "boolean")
+      );
+    case "openWorktree":
+      return isNonEmptyString(x.directory);
     case "ready":
     case "newSession":
     case "newChatTab":
@@ -1111,8 +1155,23 @@ function isCatalogTab(x: unknown): x is CatalogTab {
     x === "agents" ||
     x === "permissions" ||
     x === "stats" ||
-    x === "providers"
+    x === "providers" ||
+    x === "instructions"
   );
+}
+
+/** Worktree name = folder name: letters, digits, . _ - (no path). */
+export const WORKTREE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/;
+
+function isWorktreeName(x: unknown): x is string {
+  return typeof x === "string" && WORKTREE_NAME.test(x) && !x.includes("..");
+}
+
+/** Server pattern of instruction entry keys (live 2.4.3: 400 otherwise). */
+export const RULE_KEY = /^[a-z0-9][a-z0-9._-]*$/;
+
+function isRuleKey(x: unknown): x is string {
+  return typeof x === "string" && x.length <= 64 && RULE_KEY.test(x);
 }
 
 function isProviderMethodView(x: unknown): x is ProviderMethodView {
@@ -1264,6 +1323,14 @@ function isCatalogAction(x: unknown): x is CatalogAction {
       return isNonEmptyString(x.providerID) && isNonEmptyString(x.key) && isOptString(x.label);
     case "providerActivate":
       return isNonEmptyString(x.credentialID);
+    case "rulePut":
+      return (
+        isRuleKey(x.key) &&
+        typeof x.text === "string" &&
+        (x.json === undefined || typeof x.json === "boolean")
+      );
+    case "ruleDelete":
+      return isRuleKey(x.key);
     case "providerOAuth":
       return isNonEmptyString(x.providerID) && isNonEmptyString(x.methodID);
     case "providerOAuthCode":
@@ -1369,6 +1436,21 @@ function isCatalogData(x: unknown): x is CatalogData {
   }
   if (x.providerAuth !== undefined && !isProviderAuthView(x.providerAuth)) return false;
   if (x.planLimits !== undefined && !isPlanLimitsView(x.planLimits)) return false;
+  if (
+    x.rules !== undefined &&
+    !(
+      Array.isArray(x.rules) &&
+      x.rules.every(
+        (r) =>
+          isRecord(r) &&
+          isNonEmptyString(r.key) &&
+          typeof r.text === "string" &&
+          typeof r.json === "boolean"
+      )
+    )
+  ) {
+    return false;
+  }
   if (typeof x.hasWorkspace !== "boolean" || !isOptString(x.busy)) return false;
   if (x.skills !== undefined && !(Array.isArray(x.skills) && x.skills.every(isSkillItem))) {
     return false;
@@ -1564,6 +1646,8 @@ export function isExtensionMessage(x: unknown): x is ExtensionToWebview {
       return isNonEmptyString(x.sessionID) && isSessionTotals(x.totals);
     case "catalogStale":
       return isCatalogTab(x.what);
+    case "worktreeDirty":
+      return isNonEmptyString(x.directory);
     default:
       return false;
   }

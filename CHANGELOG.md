@@ -45,6 +45,17 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - **Update notice:** When the server reports a newer OpenCode, a
   notification offers **Update** (runs `opencode upgrade` in a terminal and
   restarts the server once it is closed).
+- **Chat rules:** Settings → **Chat rules** adds instructions that apply
+  only to the open chat (e.g. "only write tests" or "don't touch the
+  migrations") – without editing `AGENTS.md`. The agent follows them from
+  its next step; edit or remove them at any time.
+- **Chats in a git worktree:** **New chat in worktree** in the chat list
+  creates a separate git worktree of the project (optionally on an existing
+  branch) and starts a chat in it, so parallel agents don't overwrite each
+  other's files. Such chats show a worktree badge in the list and a chip
+  next to the input that opens the folder in a new window; the worktree can
+  be removed from the list (with a second confirmation if it has
+  uncommitted changes).
 
 ### Changed
 
