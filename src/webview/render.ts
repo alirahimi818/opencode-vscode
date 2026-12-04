@@ -565,7 +565,9 @@ export function openTableModal(
   head.appendChild(el("span", "table-modal-title", t(locale, "tableLabel")));
   const closeBtn = iconButton("x", t(locale, "close"), close);
   head.appendChild(closeBtn);
-  const body = el("div", "table-modal-body");
+  // `md` so the table keeps its borders, cell padding and header background –
+  // those styles are scoped to `.md`, and the clone lives outside it.
+  const body = el("div", "table-modal-body md");
   body.appendChild(table.cloneNode(true) as HTMLElement);
   box.append(head, body);
   overlay.appendChild(box);

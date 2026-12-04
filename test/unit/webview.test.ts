@@ -4127,6 +4127,8 @@ it("markdown table: hover toolbar copies the source, click opens the full-screen
   block.querySelector("table")!.click();
   const modal = document.querySelector(".table-modal")!;
   expect(modal).not.toBeNull();
+  // The clone lives in an `md` body, so the table keeps its styling.
+  expect(modal.querySelector(".table-modal-body")!.classList.contains("md")).toBe(true);
   const cloned = modal.querySelector(".table-modal-body table")!;
   expect(cloned.textContent).toContain("Step");
   expect(cloned.textContent).toContain("Build");
