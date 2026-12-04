@@ -24,6 +24,7 @@ import sql from "highlight.js/lib/languages/sql";
 import typescript from "highlight.js/lib/languages/typescript";
 import xml from "highlight.js/lib/languages/xml";
 import yaml from "highlight.js/lib/languages/yaml";
+import { autoFenceCode } from "./codeFence";
 import type { WebviewToExtension } from "../protocol";
 import { intlTag, t, type Locale } from "../i18n";
 
@@ -242,7 +243,9 @@ export function icon(name: IconName, size = 16): SVGElement {
 
 /** Produces sanitized HTML from Markdown source. */
 export function renderMarkdown(text: string): string {
-  const html = md.parse(text, { async: false }) as string;
+  // autoFenceCode fences bare code runs, so multi-line code sent without
+  // backticks becomes a real code block (header + copy button).
+  const html = md.parse(autoFenceCode(text), { async: false }) as string;
   return DOMPurify.sanitize(html);
 }
 
@@ -411,7 +414,8 @@ export function decorateCodeBlocks(root: HTMLElement, post: PostFn, locale: Loca
   for (const pre of pres) {
     const code = pre.querySelector("code");
     if (!code || code.closest(".codeblock")) continue;
-    const source = code.textContent ?? "";
+    // marked leaves a trailing newline inside <code> – it is not part of the source.
+    const source = (code.textContent ?? "").replace(/\n$/, "");
     const langClass = Array.from(code.classList).find((c) => c.startsWith("language-"));
     const language = langClass ? langClass.slice("language-".length) : "";
 
@@ -458,6 +462,25 @@ export function decorateCodeBlocks(root: HTMLElement, post: PostFn, locale: Loca
     pre.replaceWith(wrap);
     wrap.appendChild(header);
     wrap.appendChild(pre);
+  }
+
+  // Inline code spans stay in the text (no re-flowing) but get a small copy
+  // button that appears on hover.
+  for (const code of Array.from(root.querySelectorAll<HTMLElement>(".md code"))) {
+    if (code.classList.contains("hljs") || code.closest("pre")) continue; // block code
+    const text = code.textContent ?? "";
+    if (text.trim() === "") continue;
+    const wrap = el("span", "inline-code");
+    code.replaceWith(wrap);
+    wrap.appendChild(code);
+    wrap.appendChild(
+      copyButton(
+        "copy",
+        t(locale, "copyCode"),
+        () => post({ type: "copyText", text }),
+        "inline-copy"
+      )
+    );
   }
 }
 

@@ -970,6 +970,34 @@ html[dir="rtl"] .settings-wrap {
   border-radius: 4px;
 }
 
+/* Inline code with a copy button that appears on hover. */
+.inline-code {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+.inline-code .icon-btn {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  opacity: 0;
+  flex: none;
+}
+
+.inline-code .icon-btn svg {
+  width: 12px;
+  height: 12px;
+}
+
+.inline-code:hover .icon-btn,
+.inline-code .icon-btn:focus-visible,
+.inline-code .icon-btn.copied {
+  opacity: 1;
+}
+
 .md blockquote {
   padding-inline-start: 10px;
   border-inline-start: 3px solid var(--oc-panel-border);

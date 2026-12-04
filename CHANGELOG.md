@@ -8,6 +8,13 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Automatic code block detection:** Multi-line code sent without
+  Markdown backticks is now detected and rendered as a real code block
+  with its header, syntax highlighting and the copy / insert /
+  open-in-file buttons. The language is guessed automatically (Python,
+  JavaScript/TypeScript, JSON, Bash, SQL, …) and existing fenced
+  blocks keep working exactly as before. Inline code snippets stay in
+  the text and get a small copy button that appears on hover.
 - **Automatic paragraph direction:** Chat content now aligns to the
   language of each paragraph itself. Persian, Arabic, Hebrew – and any
   other right-to-left language – render right-aligned; everything else

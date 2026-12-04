@@ -4004,3 +4004,67 @@ it("paragraph direction: content blocks get dir=auto (Persian aligns right, UI s
   expect(app.querySelector(".todo-item")?.getAttribute("dir")).toBe("auto");
   expect(app.querySelector(".tool-sum-text")?.getAttribute("dir")).toBe("auto");
 });
+
+it("code detection: bare code runs become code blocks; inline code gets an inline copy button", async () => {
+  vi.resetModules();
+  document.documentElement.setAttribute("dir", "ltr");
+  document.documentElement.setAttribute("data-locale", "en");
+  document.getElementById("root")?.replaceChildren();
+  await import("../../src/webview/webview");
+
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: {
+        type: "chatState",
+        sessionID: "ses_code",
+        busy: false,
+        attachments: [],
+        permissions: [],
+        questions: [],
+        model: null,
+        models: [],
+        permissionMode: "ask",
+        messages: [
+          {
+            id: "a1",
+            sessionID: "ses_code",
+            role: "assistant",
+            timestamp: 1,
+            parts: [
+              {
+                id: "p1",
+                kind: "text",
+                text: 'Use this:\ndef add(a, b):\n    return a + b\n\nor set the `dir="auto"` attribute.'
+              }
+            ]
+          }
+        ]
+      }
+    })
+  );
+  await new Promise((r) => setTimeout(r, 10));
+
+  const app = document.querySelector(".chat-app")!;
+  const blocks = Array.from(app.querySelectorAll(".codeblock"));
+  // Only the bare Python run becomes a code block …
+  expect(blocks.length).toBe(1);
+  const python = blocks[0]!;
+  expect(python.querySelector(".codeblock-lang")?.textContent).toBe("python");
+  expect(python.querySelector("code")?.textContent).toBe("def add(a, b):\n    return a + b");
+  // … with copy / insert / open-in-file.
+  expect(python.querySelectorAll(".codeblock-actions button").length).toBe(3);
+  posts.length = 0;
+  python
+    .querySelector<HTMLButtonElement>('.codeblock-actions button[aria-label="Copy code"]')!
+    .click();
+  expect(posts).toEqual([{ type: "copyText", text: "def add(a, b):\n    return a + b" }]);
+  // The inline span stays inline in the sentence, but carries its own copy button.
+  const inline = app.querySelector(".md .inline-code")!;
+  expect(inline.querySelector("code")?.textContent).toBe('dir="auto"');
+  posts.length = 0;
+  inline.querySelector<HTMLButtonElement>(".icon-btn")!.click();
+  expect(posts).toEqual([{ type: "copyText", text: 'dir="auto"' }]);
+  // The surrounding prose stays plain text.
+  expect(app.querySelector(".md")?.textContent).toContain("Use this:");
+  expect(app.querySelector(".md")?.textContent).toContain('or set the dir="auto" attribute.');
+});
