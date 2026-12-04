@@ -1075,51 +1075,36 @@ html[dir="rtl"] .settings-wrap {
   padding: 0;
 }
 
-/* ---------- Markdown table with hover toolbar ---------- */
+/* ---------- Markdown table: floating corner actions on hover ---------- */
 
 .tableblock {
+  position: relative;
   margin: 8px 0;
-  border: 1px solid var(--oc-panel-border);
-  border-radius: var(--oc-radius-sm);
-  overflow: hidden;
 }
 
-.tableblock-header {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding-block: 3px;
-  padding-inline: 10px 4px;
-  background: var(--oc-code-bg);
-  border-bottom: 1px solid var(--oc-panel-border);
-}
-
-.tableblock-label {
-  flex: 1;
-  min-width: 0;
-  font-size: 11px;
-  color: var(--vscode-descriptionForeground);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.tableblock table {
+  cursor: zoom-in;
 }
 
 .tableblock-actions {
+  position: absolute;
+  top: 4px;
+  inset-inline-end: 4px;
   display: flex;
   gap: 2px;
+  padding: 1px;
   opacity: 0;
   transition: opacity 0.12s ease;
+  background: var(--vscode-editorWidget-background, var(--vscode-sideBar-background));
+  border: 1px solid var(--oc-panel-border);
+  border-radius: var(--oc-radius-sm);
+  box-shadow: var(--oc-shadow);
 }
 
 .tableblock:hover .tableblock-actions,
 .tableblock:focus-within .tableblock-actions,
 .tableblock-actions:has(.copied) {
   opacity: 1;
-}
-
-.tableblock table {
-  margin: 0;
-  cursor: zoom-in;
 }
 
 /* Full-screen table modal */

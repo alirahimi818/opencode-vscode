@@ -4111,8 +4111,8 @@ it("markdown table: hover toolbar copies the source, click opens the full-screen
   const app = document.querySelector(".chat-app")!;
   const block = app.querySelector(".tableblock")!;
   expect(block).not.toBeNull();
-  // Header with the label and the two actions (copy, full screen).
-  expect(block.querySelector(".tableblock-label")?.textContent).toBe("Table");
+  // No header bar – just the floating corner actions (copy, full screen).
+  expect(block.querySelector(".tableblock-header")).toBeNull();
   const actions = block.querySelectorAll(".tableblock-actions button");
   expect(actions.length).toBe(2);
   // Copy posts the table's Markdown source.

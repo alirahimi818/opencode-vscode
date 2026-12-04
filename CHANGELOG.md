@@ -15,11 +15,11 @@ project adheres to [Semantic Versioning](https://semver.org/).
   JavaScript/TypeScript, JSON, Bash, SQL, …) and existing fenced
   blocks keep working exactly as before. Inline code snippets stay in
   the text and get a small copy button that appears on hover.
-- **Markdown table toolbar:** Rendered tables now show a small header
-  on hover with two actions – copy the table as Markdown source and
-  open it in a full-screen modal. Clicking anywhere on the table (except
-  links) also opens the full-screen view, which closes via the × button,
-  an Esc key press or clicking outside.
+- **Markdown table toolbar:** Rendered tables now show two floating
+  buttons in the corner on hover – copy the table as Markdown source
+  and open it in a full-screen modal. Clicking anywhere on the table
+  (except links) also opens the full-screen view, which closes via the
+  × button, an Esc key press or clicking outside.
 - **Automatic paragraph direction:** Chat content now aligns to the
   language of each paragraph itself. Persian, Arabic, Hebrew – and any
   other right-to-left language – render right-aligned; everything else

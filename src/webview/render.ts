@@ -588,8 +588,7 @@ export function decorateTables(
   const tables = Array.from(root.querySelectorAll(".md table")) as HTMLTableElement[];
   for (const table of tables) {
     if (table.closest(".tableblock")) continue;
-    const header = el("div", "tableblock-header");
-    header.appendChild(el("span", "tableblock-label", t(locale, "tableLabel")));
+    // Floating corner buttons, revealed on hover – the table itself stays clean.
     const actions = el("div", "tableblock-actions");
     actions.appendChild(
       copyButton("copy", t(locale, "copyTable"), () =>
@@ -601,14 +600,13 @@ export function decorateTables(
         openTableModal(table, host ?? root, locale)
       )
     );
-    header.appendChild(actions);
     table.addEventListener("click", (e) => {
       if ((e.target as HTMLElement).closest("a")) return; // let links work
       openTableModal(table, host ?? root, locale);
     });
     const wrap = el("div", "tableblock");
     table.replaceWith(wrap);
-    wrap.append(header, table);
+    wrap.append(table, actions);
   }
 }
 
