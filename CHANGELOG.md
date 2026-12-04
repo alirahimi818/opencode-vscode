@@ -4,6 +4,18 @@ All notable changes to this project are documented in this file. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.5.0] – 2026-12-04
+
+### Added
+
+- **Automatic paragraph direction:** Chat content now aligns to the
+  language of each paragraph itself. Persian, Arabic, Hebrew – and any
+  other right-to-left language – render right-aligned; everything else
+  stays left-aligned. Applies to messages, thinking blocks, lists,
+  tables, task-list items, tool summaries, question cards and chat
+  titles. Code blocks always remain left-to-right. The
+  `opencodeChat.direction` setting still controls the interface chrome.
+
 ## [1.4.1] – 2026-12-03
 
 ### Changed

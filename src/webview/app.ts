@@ -63,7 +63,7 @@ import {
   icon,
   iconButton,
   copyButton,
-  renderMarkdown,
+  setMarkdown,
   ringGauge,
   tooltipWrap,
   type IconName
@@ -3291,6 +3291,8 @@ export class ChatApp {
       row.tabIndex = 0;
       const title = s.localTitle ?? s.title;
       const titleEl = el("span", "session-title", title);
+      // The title follows its own language (Persian/Arabic → right).
+      titleEl.dir = "auto";
       // In the "All projects"/"Archived" scope: the project folder as a marker.
       const folder = this.state.sessionScope !== "project" ? folderName(s.location) : undefined;
       const folderEl = folder ? el("span", "session-folder", folder) : null;
@@ -3655,7 +3657,7 @@ export class ChatApp {
         body.appendChild(chips);
       }
       const md = el("div", "md");
-      md.innerHTML = renderMarkdown(msg.text ?? "");
+      setMarkdown(md, msg.text ?? "");
       body.appendChild(md);
     } else if (msg.role === "system") {
       if (msg.compaction) {
@@ -3664,7 +3666,7 @@ export class ChatApp {
         body.appendChild(this.buildSubagentResult(msg.subagentResult, msg.text ?? ""));
       } else {
         const md = el("div", "md");
-        md.innerHTML = renderMarkdown(msg.text ?? "");
+        setMarkdown(md, msg.text ?? "");
         body.appendChild(md);
       }
     } else {
@@ -3722,7 +3724,7 @@ export class ChatApp {
     switch (part.kind) {
       case "text": {
         const md = el("div", "md");
-        md.innerHTML = renderMarkdown(part.text ?? "");
+        setMarkdown(md, part.text ?? "");
         return md;
       }
       case "reasoning": {
@@ -3730,7 +3732,7 @@ export class ChatApp {
         this.applyOpenState(det, part.id, part.streaming === true);
         det.appendChild(el("summary", "reasoning-summary", t(this.locale, "thinkingLabel")));
         const md = el("div", "md reasoning-md");
-        md.innerHTML = renderMarkdown(part.text ?? "");
+        setMarkdown(md, part.text ?? "");
         det.appendChild(md);
         return det;
       }
@@ -3779,6 +3781,8 @@ export class ChatApp {
     if (part.toolSummary) {
       const sum = el("span", "tool-summary tool-sum-text", part.toolSummary);
       if (longSummary) sum.classList.add("clamped");
+      // The summary text follows its own language (Persian/Arabic → right).
+      sum.dir = "auto";
       summary.appendChild(sum);
     }
     if (part.fileDiffs) {
@@ -3888,7 +3892,10 @@ export class ChatApp {
         : icon(state === "done" ? "check" : state === "cancelled" ? "stop" : "alert", 13)
     );
     head.appendChild(el("span", "subagent-agent", sa.agent));
-    head.appendChild(el("span", "subagent-desc", sa.description || t(L, "subagentLabel")));
+    const desc = el("span", "subagent-desc", sa.description || t(L, "subagentLabel"));
+    // The description follows its own language (Persian/Arabic → right).
+    desc.dir = "auto";
+    head.appendChild(desc);
     const status = el(
       "span",
       "subagent-status",
@@ -3967,7 +3974,7 @@ export class ChatApp {
     det.appendChild(head);
     if (c.summary.length > 0) {
       const md = el("div", "md compaction-md");
-      md.innerHTML = renderMarkdown(c.summary);
+      setMarkdown(md, c.summary);
       det.appendChild(md);
       this.applyOpenState(det, id, false);
     }
@@ -3983,21 +3990,22 @@ export class ChatApp {
       icon(state === "done" ? "check" : state === "cancelled" ? "stop" : "alert", 13)
     );
     summary.appendChild(el("span", "subagent-agent", result.agent ?? "subagent"));
-    summary.appendChild(
-      el(
-        "span",
-        "subagent-desc",
-        result.description ||
-          t(
-            L,
-            state === "done"
-              ? "subagentDone"
-              : state === "cancelled"
-                ? "subagentCancelled"
-                : "subagentFailed"
-          )
-      )
+    const desc = el(
+      "span",
+      "subagent-desc",
+      result.description ||
+        t(
+          L,
+          state === "done"
+            ? "subagentDone"
+            : state === "cancelled"
+              ? "subagentCancelled"
+              : "subagentFailed"
+        )
     );
+    // The description follows its own language (Persian/Arabic → right).
+    desc.dir = "auto";
+    summary.appendChild(desc);
     const open = el("button", "cm-btn ghost subagent-open", t(L, "subagentOpen"));
     open.type = "button";
     open.addEventListener("click", (e) => {
@@ -4007,7 +4015,7 @@ export class ChatApp {
     summary.appendChild(open);
     det.appendChild(summary);
     const md = el("div", "md subagent-body");
-    md.innerHTML = renderMarkdown(text);
+    setMarkdown(md, text);
     det.appendChild(md);
     return det;
   }
@@ -4025,6 +4033,8 @@ export class ChatApp {
     const list = el("ul", "todo-list");
     for (const item of todos) {
       const li = el("li", "todo-item " + item.status.replace(/[^a-z_]/g, ""));
+      // The item text follows its own language (Persian/Arabic → right).
+      li.dir = "auto";
       li.appendChild(
         el(
           "span",
@@ -4233,7 +4243,10 @@ export class ChatApp {
         b.title = q.header;
         const ind = el("span", "qtab-ind", String(qi + 1));
         ind.dataset.state = "false";
-        b.append(ind, el("span", "qtab-label", q.header));
+        const label = el("span", "qtab-label", q.header);
+        // The header follows its own language (Persian/Arabic → right).
+        label.dir = "auto";
+        b.append(ind, label);
         b.addEventListener("click", () => activate(qi));
         strip.appendChild(b);
         tabBtns.push(b);
@@ -4264,13 +4277,20 @@ export class ChatApp {
       panel.setAttribute("role", "tabpanel");
       panel.hidden = qi !== 0;
       const text = q.question !== "" ? q.question : q.header;
-      if (text !== "") panel.appendChild(el("div", "question-text", text));
+      if (text !== "") {
+        const qText = el("div", "question-text", text);
+        // The question follows its own language (Persian/Arabic → right).
+        qText.dir = "auto";
+        panel.appendChild(qText);
+      }
 
       const options = el("div", "question-options");
       for (const opt of q.options) {
         const value = opt.value ?? opt.label;
         const o = el("button", "option-row");
         o.type = "button";
+        // The option label follows its own language (Persian/Arabic → right).
+        o.dir = "auto";
         o.setAttribute("aria-pressed", "false");
         const glyph = el("span", "qopt-glyph" + (q.multiple ? " box" : ""));
         const body = el("span", "qopt-body");
@@ -4306,6 +4326,7 @@ export class ChatApp {
       if (q.custom) {
         const ci = document.createElement("input");
         ci.type = "text";
+        ci.dir = "auto";
         ci.className = "custom-answer";
         ci.placeholder = t(locale, "ownAnswerPlaceholder");
         ci.setAttribute("aria-label", t(locale, "ownAnswerLabel"));
@@ -4659,8 +4680,7 @@ export class ChatApp {
     jump.classList.add("pinned-jump");
     head.appendChild(jump);
     const text = el("div", "pinned-text md");
-    text.innerHTML = renderMarkdown(msg.text ?? "");
-    text.dir = "auto";
+    setMarkdown(text, msg.text ?? "");
     const more = el("button", "pinned-more");
     more.type = "button";
     more.textContent = t(this.locale, this.pinnedExpanded ? "showLess" : "showMore");

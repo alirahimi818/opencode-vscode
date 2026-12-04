@@ -246,6 +246,33 @@ export function renderMarkdown(text: string): string {
   return DOMPurify.sanitize(html);
 }
 
+/**
+ * Markdown blocks whose base direction should follow their own text.
+ * `pre` is deliberately excluded: code always stays left-to-right (the
+ * `.codeblock` / `.tool-diff-pre` CSS rules already force `direction: ltr`).
+ */
+const AUTO_DIRECTION_BLOCKS = "p, li, h1, h2, h3, h4, h5, h6, blockquote, th, td, figcaption";
+
+/**
+ * Automatic per-paragraph text direction: sets `dir="auto"` on every
+ * content block so the browser derives the block's base direction from
+ * its first strong character. Any right-to-left script (Persian, Arabic,
+ * Hebrew, …) aligns to the right on its own; everything else stays
+ * left – no per-language detection needed. The surrounding chrome keeps
+ * the configured UI direction.
+ */
+export function applyAutoDirection(root: HTMLElement): void {
+  for (const block of Array.from(root.querySelectorAll<HTMLElement>(AUTO_DIRECTION_BLOCKS))) {
+    block.setAttribute("dir", "auto");
+  }
+}
+
+/** Renders Markdown into target and applies the automatic block directions. */
+export function setMarkdown(target: HTMLElement, text: string): void {
+  target.innerHTML = renderMarkdown(text);
+  applyAutoDirection(target);
+}
+
 export function escapeHtml(text: string): string {
   return text
     .replace(/&/g, "&amp;")

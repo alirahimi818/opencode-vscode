@@ -3934,3 +3934,73 @@ it("jobs modal: bursts of updates keep buttons, focus and spinners; rebuild wait
   expect(modal.querySelector(".jobs-sub-toggle")?.textContent).toBe("1 command finished");
   modal.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
 });
+
+it("paragraph direction: content blocks get dir=auto (Persian aligns right, UI stays LTR)", async () => {
+  vi.resetModules();
+  // The scenario: an LTR UI (explicit setting) with Persian content – the
+  // chrome must stay LTR while each content block aligns by its own text.
+  document.documentElement.setAttribute("dir", "ltr");
+  document.documentElement.setAttribute("data-locale", "en");
+  document.getElementById("root")?.replaceChildren();
+  await import("../../src/webview/webview");
+
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: {
+        type: "chatState",
+        sessionID: "ses_rtl",
+        busy: false,
+        attachments: [],
+        permissions: [],
+        questions: [],
+        model: null,
+        models: [],
+        permissionMode: "ask",
+        messages: [
+          { id: "u1", sessionID: "ses_rtl", role: "user", timestamp: 1, text: "سلام" },
+          {
+            id: "a1",
+            sessionID: "ses_rtl",
+            role: "assistant",
+            timestamp: 2,
+            parts: [
+              { id: "p1", kind: "reasoning", text: "باید اول endpoint ها را بررسی کنم" },
+              {
+                id: "p2",
+                kind: "text",
+                text: "این پاسخ به فارسی است\n\n| قابلیت | وضعیت |\n| --- | --- |\n| راست‌چین | زنده است |"
+              },
+              {
+                id: "p3",
+                kind: "tool",
+                toolName: "todowrite",
+                toolStatus: "success",
+                todos: [{ content: "وظیفهٔ فارسی", status: "completed" }]
+              },
+              {
+                id: "p4",
+                kind: "tool",
+                toolName: "read",
+                toolStatus: "success",
+                toolSummary: "برنامهٔ کار به‌روزرسانی شد"
+              }
+            ]
+          }
+        ]
+      }
+    })
+  );
+  await new Promise((r) => setTimeout(r, 10));
+
+  const app = document.querySelector(".chat-app")!;
+  // The UI chrome keeps its explicit LTR direction …
+  expect(document.documentElement.getAttribute("dir")).toBe("ltr");
+  // … while every content block carries dir="auto", so the browser derives
+  // the base direction from the block's own text: Persian (any RTL script)
+  // aligns right, English stays left – one mechanism, no language detection.
+  const mdBlocks = app.querySelectorAll(".md p, .md li, .md th, .md td, .md h1, .md blockquote");
+  expect(mdBlocks.length).toBeGreaterThan(0);
+  mdBlocks.forEach((b) => expect(b.getAttribute("dir")).toBe("auto"));
+  expect(app.querySelector(".todo-item")?.getAttribute("dir")).toBe("auto");
+  expect(app.querySelector(".tool-sum-text")?.getAttribute("dir")).toBe("auto");
+});
