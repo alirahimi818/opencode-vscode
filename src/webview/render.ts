@@ -109,7 +109,8 @@ export type IconName =
   | "fork"
   | "shield"
   | "chart"
-  | "download";
+  | "download"
+  | "expand";
 
 const ICON_PATHS: Record<IconName, string[]> = {
   chat: [
@@ -163,6 +164,8 @@ const ICON_PATHS: Record<IconName, string[]> = {
   ],
   // Inward arrows: "compress" (compact session).
   compress: ["M4 14h6v6", "M20 10h-6V4", "M14 10l7-7", "M3 21l7-7"],
+  // Outward arrows: "expand" (table full screen).
+  expand: ["M15 3h6v6", "M9 21H3v-6", "M21 3l-7 7", "M3 21l7-7"],
   // Sparkle: skill.
   sparkle: [
     "M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z",
@@ -481,6 +484,131 @@ export function decorateCodeBlocks(root: HTMLElement, post: PostFn, locale: Loca
         "inline-copy"
       )
     );
+  }
+}
+
+/** Serializes one rendered cell back to Markdown (code, bold, links, …). */
+function cellToMarkdown(node: Node): string {
+  if (node.nodeType === Node.TEXT_NODE) {
+    return (node.textContent ?? "").trim().replace(/\|/g, "\\|");
+  }
+  const element = node as HTMLElement;
+  const inner = Array.from(element.childNodes).map(cellToMarkdown).join("").trim();
+  switch (element.tagName) {
+    case "CODE":
+      return "`" + inner + "`";
+    case "STRONG":
+    case "B":
+      return "**" + inner + "**";
+    case "EM":
+    case "I":
+      return "*" + inner + "*";
+    case "A":
+      return "[" + inner + "](" + (element.getAttribute("href") ?? "") + ")";
+    case "BR":
+      return " ";
+    default:
+      return inner;
+  }
+}
+
+/** Rebuilds the Markdown source of a rendered table (for the copy action). */
+export function tableToMarkdown(table: HTMLTableElement): string {
+  const rows = Array.from(table.rows);
+  if (rows.length === 0) return "";
+  const out: string[] = [];
+  rows.forEach((row, index) => {
+    const cells = Array.from(row.cells).map((cell) => {
+      const text = cellToMarkdown(cell);
+      return text === "" ? " " : text;
+    });
+    out.push("| " + cells.join(" | ") + " |");
+    if (index === 0) out.push("|" + cells.map(() => " --- ").join("|") + "|");
+  });
+  return out.join("\n");
+}
+
+/**
+ * Full-screen modal around a (cloned) table: dark overlay, centered widget,
+ * close via × button, background click or Esc. Returns the overlay; the modal
+ * removes itself when closed.
+ */
+let activeTableModal: (() => void) | null = null;
+
+export function openTableModal(
+  table: HTMLTableElement,
+  host: HTMLElement,
+  locale: Locale = "de"
+): HTMLElement {
+  activeTableModal?.(); // one modal at a time
+  const overlay = el("div", "table-modal");
+  overlay.setAttribute("role", "dialog");
+  overlay.setAttribute("aria-modal", "true");
+  overlay.setAttribute("aria-label", t(locale, "tableLabel"));
+
+  const onKey = (e: KeyboardEvent): void => {
+    if (e.key === "Escape") close();
+  };
+  const close = (): void => {
+    overlay.remove();
+    document.removeEventListener("keydown", onKey);
+    if (activeTableModal === close) activeTableModal = null;
+  };
+  overlay.addEventListener("mousedown", (e) => {
+    if (e.target === overlay) close();
+  });
+  overlay.addEventListener("keydown", onKey);
+  activeTableModal = close;
+
+  const box = el("div", "table-modal-box");
+  const head = el("div", "table-modal-head");
+  head.appendChild(el("span", "table-modal-title", t(locale, "tableLabel")));
+  const closeBtn = iconButton("x", t(locale, "close"), close);
+  head.appendChild(closeBtn);
+  const body = el("div", "table-modal-body");
+  body.appendChild(table.cloneNode(true) as HTMLElement);
+  box.append(head, body);
+  overlay.appendChild(box);
+  host.appendChild(overlay);
+  closeBtn.focus();
+  return overlay;
+}
+
+/**
+ * Gives every rendered Markdown table a hover toolbar (copy as Markdown,
+ * open full screen) and makes the table itself clickable to open the
+ * full-screen modal.
+ */
+export function decorateTables(
+  root: HTMLElement,
+  post: PostFn,
+  locale: Locale = "de",
+  host?: HTMLElement
+): void {
+  const tables = Array.from(root.querySelectorAll(".md table")) as HTMLTableElement[];
+  for (const table of tables) {
+    if (table.closest(".tableblock")) continue;
+    const header = el("div", "tableblock-header");
+    header.appendChild(el("span", "tableblock-label", t(locale, "tableLabel")));
+    const actions = el("div", "tableblock-actions");
+    actions.appendChild(
+      copyButton("copy", t(locale, "copyTable"), () =>
+        post({ type: "copyText", text: tableToMarkdown(table) })
+      )
+    );
+    actions.appendChild(
+      iconButton("expand", t(locale, "tableFullscreen"), () =>
+        openTableModal(table, host ?? root, locale)
+      )
+    );
+    header.appendChild(actions);
+    table.addEventListener("click", (e) => {
+      if ((e.target as HTMLElement).closest("a")) return; // let links work
+      openTableModal(table, host ?? root, locale);
+    });
+    const wrap = el("div", "tableblock");
+    table.replaceWith(wrap);
+    wrap.append(header, table);
   }
 }
 

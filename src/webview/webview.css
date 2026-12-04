@@ -1075,6 +1075,104 @@ html[dir="rtl"] .settings-wrap {
   padding: 0;
 }
 
+/* ---------- Markdown table with hover toolbar ---------- */
+
+.tableblock {
+  margin: 8px 0;
+  border: 1px solid var(--oc-panel-border);
+  border-radius: var(--oc-radius-sm);
+  overflow: hidden;
+}
+
+.tableblock-header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-block: 3px;
+  padding-inline: 10px 4px;
+  background: var(--oc-code-bg);
+  border-bottom: 1px solid var(--oc-panel-border);
+}
+
+.tableblock-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tableblock-actions {
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.tableblock:hover .tableblock-actions,
+.tableblock:focus-within .tableblock-actions,
+.tableblock-actions:has(.copied) {
+  opacity: 1;
+}
+
+.tableblock table {
+  margin: 0;
+  cursor: zoom-in;
+}
+
+/* Full-screen table modal */
+
+.table-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 10px 10px;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.table-modal-box {
+  display: flex;
+  flex-direction: column;
+  width: min(1040px, 100%);
+  max-height: 100%;
+  overflow: auto;
+  color: var(--vscode-foreground);
+  background: var(--vscode-editorWidget-background, var(--vscode-sideBar-background));
+  border: 1px solid var(--vscode-widget-border, var(--oc-panel-border));
+  border-radius: 10px;
+  box-shadow: var(--oc-shadow);
+}
+
+.table-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 32px;
+  padding-inline: 10px 4px;
+  font-weight: 600;
+  border-bottom: 1px solid var(--oc-panel-border);
+}
+
+.table-modal-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.table-modal-body {
+  padding: 12px 14px;
+  overflow: auto;
+}
+
+.table-modal-body table {
+  font-size: 13px;
+}
+
 /* highlight.js mapped to VS Code colors */
 .hljs-comment,
 .hljs-quote {

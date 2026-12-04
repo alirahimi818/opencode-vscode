@@ -10,7 +10,7 @@
  * hung forever on the „Verbinde mit dem OpenCode-Server…“ placeholder.
  */
 import { expect, it, vi } from "vitest";
-import { GAUGE_CIRCUMFERENCE } from "../../src/webview/render";
+import { GAUGE_CIRCUMFERENCE, tableToMarkdown } from "../../src/webview/render";
 import { STALE_DEBOUNCE_MS } from "../../src/webview/catalogModal";
 
 const posts: unknown[] = [];
@@ -4067,4 +4067,81 @@ it("code detection: bare code runs become code blocks; inline code gets an inlin
   // The surrounding prose stays plain text.
   expect(app.querySelector(".md")?.textContent).toContain("Use this:");
   expect(app.querySelector(".md")?.textContent).toContain('or set the dir="auto" attribute.');
+});
+
+it("markdown table: hover toolbar copies the source, click opens the full-screen modal", async () => {
+  vi.resetModules();
+  document.documentElement.setAttribute("dir", "ltr");
+  document.documentElement.setAttribute("data-locale", "en");
+  document.getElementById("root")?.replaceChildren();
+  await import("../../src/webview/webview");
+
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: {
+        type: "chatState",
+        sessionID: "ses_table",
+        busy: false,
+        attachments: [],
+        permissions: [],
+        questions: [],
+        model: null,
+        models: [],
+        permissionMode: "ask",
+        messages: [
+          {
+            id: "a1",
+            sessionID: "ses_table",
+            role: "assistant",
+            timestamp: 1,
+            parts: [
+              {
+                id: "p1",
+                kind: "text",
+                text: "Plan:\n\n| Step | Owner |\n| --- | --- |\n| Build | `alice` |"
+              }
+            ]
+          }
+        ]
+      }
+    })
+  );
+  await new Promise((r) => setTimeout(r, 10));
+
+  const app = document.querySelector(".chat-app")!;
+  const block = app.querySelector(".tableblock")!;
+  expect(block).not.toBeNull();
+  // Header with the label and the two actions (copy, full screen).
+  expect(block.querySelector(".tableblock-label")?.textContent).toBe("Table");
+  const actions = block.querySelectorAll(".tableblock-actions button");
+  expect(actions.length).toBe(2);
+  // Copy posts the table's Markdown source.
+  posts.length = 0;
+  block
+    .querySelector<HTMLButtonElement>('.tableblock-actions button[aria-label="Copy table"]')!
+    .click();
+  expect(posts).toEqual([
+    { type: "copyText", text: "| Step | Owner |\n| --- | --- |\n| Build | `alice` |" }
+  ]);
+  // Clicking the table opens the full-screen modal with a copy of the table.
+  block.querySelector("table")!.click();
+  const modal = document.querySelector(".table-modal")!;
+  expect(modal).not.toBeNull();
+  const cloned = modal.querySelector(".table-modal-body table")!;
+  expect(cloned.textContent).toContain("Step");
+  expect(cloned.textContent).toContain("Build");
+  // Closing removes the modal.
+  modal.querySelector<HTMLButtonElement>('[aria-label="Close"]')!.click();
+  expect(document.querySelector(".table-modal")).toBeNull();
+});
+
+it("tableToMarkdown rebuilds the source with inline formatting and escaped pipes", () => {
+  const holder = document.createElement("div");
+  holder.innerHTML =
+    '<table><thead><tr><th><code>x</code></th><th><a href="https://a.b">link</a></th></tr></thead>' +
+    "<tbody><tr><td>1</td><td>2|3</td></tr></tbody></table>";
+  const table = holder.querySelector("table")!;
+  expect(tableToMarkdown(table)).toBe(
+    "| `x` | [link](https://a.b) |\n| --- | --- |\n| 1 | 2\\|3 |"
+  );
 });

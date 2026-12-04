@@ -53,6 +53,7 @@ import { t, type Locale } from "../i18n";
 import { textDirectionOf } from "../uiDirection";
 import {
   decorateCodeBlocks,
+  decorateTables,
   el,
   formatCost,
   formatCount,
@@ -3699,6 +3700,7 @@ export class ChatApp {
     footer.appendChild(actions);
     wrap.replaceChildren(meta, body, footer);
     decorateCodeBlocks(wrap, (m) => this.post(m), this.locale);
+    decorateTables(wrap, (m) => this.post(m), this.locale, this.root ?? wrap);
   }
 
   private buildAssistantBody(msg: ChatMessageView): HTMLElement {
