@@ -11,6 +11,7 @@
  */
 import { expect, it, vi } from "vitest";
 import { GAUGE_CIRCUMFERENCE, tableToMarkdown } from "../../src/webview/render";
+import { isLargePastedText } from "../../src/webview/app";
 import { STALE_DEBOUNCE_MS } from "../../src/webview/catalogModal";
 
 const posts: unknown[] = [];
@@ -4146,4 +4147,54 @@ it("tableToMarkdown rebuilds the source with inline formatting and escaped pipes
   expect(tableToMarkdown(table)).toBe(
     "| `x` | [link](https://a.b) |\n| --- | --- |\n| 1 | 2\\|3 |"
   );
+});
+
+it("isLargePastedText: threshold at 2000 trimmed characters", () => {
+  expect(isLargePastedText("x".repeat(2001))).toBe(true);
+  expect(isLargePastedText("x".repeat(2000))).toBe(false);
+  expect(isLargePastedText("  " + "x".repeat(2001) + "  ")).toBe(true); // trimmed
+  expect(isLargePastedText("   ")).toBe(false);
+  expect(isLargePastedText("")).toBe(false);
+});
+
+it("paste: large text becomes a temp-file attachment, short text stays for the input", async () => {
+  vi.resetModules();
+  document.documentElement.setAttribute("dir", "ltr");
+  document.documentElement.setAttribute("data-locale", "en");
+  document.getElementById("root")?.replaceChildren();
+  posts.length = 0;
+  await import("../../src/webview/webview");
+
+  const app = document.querySelector(".chat-app")!;
+  const input = app.querySelector<HTMLTextAreaElement>("textarea.chat-input")!;
+  const paste = (text: string): Event => {
+    const ev = new Event("paste", { cancelable: true, bubbles: true });
+    Object.defineProperty(ev, "clipboardData", {
+      value: { getData: (t: string) => (t === "text/plain" ? text : ""), items: [] },
+      configurable: true
+    });
+    input.dispatchEvent(ev);
+    return ev;
+  };
+
+  // Large text is intercepted and attached as a file (async FileReader).
+  const large = "line\n".repeat(500); // ~3000 chars
+  const evBig = paste(large);
+  expect(evBig.defaultPrevented).toBe(true);
+  await new Promise((r) => setTimeout(r, 50));
+  const attach = posts.find((p) => (p as { type?: string }).type === "attachLocalFiles");
+  expect(attach).toBeTruthy();
+  const files = (attach as { files: { name: string; mime: string; dataUrl: string }[] }).files;
+  expect(files).toHaveLength(1);
+  expect(files[0]!.name).toMatch(/^pasted-text-\d+\.txt$/);
+  expect(files[0]!.mime).toBe("text/plain");
+  const b64 = files[0]!.dataUrl.replace(/^data:text\/plain;base64,/, "");
+  expect(atob(b64)).toBe(large);
+
+  // Short text is left alone – the default paste (typing into the input).
+  posts.length = 0;
+  const evSmall = paste("hello");
+  expect(evSmall.defaultPrevented).toBe(false);
+  await new Promise((r) => setTimeout(r, 10));
+  expect(posts.filter((p) => (p as { type?: string }).type === "attachLocalFiles")).toHaveLength(0);
 });

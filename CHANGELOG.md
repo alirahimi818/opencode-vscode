@@ -15,6 +15,11 @@ project adheres to [Semantic Versioning](https://semver.org/).
   JavaScript/TypeScript, JSON, Bash, SQL, …) and existing fenced
   blocks keep working exactly as before. Inline code snippets stay in
   the text and get a small copy button that appears on hover.
+- **Large pasted text as attachment:** Pasting text longer than 2000
+  characters into the chat input no longer floods the box – it is
+  attached as a text file (blob) instead, like pasted images or picked
+  files. The agent receives the content via the temp file. Short text
+  is still pasted into the input as before.
 - **Markdown table toolbar:** Rendered tables now show two floating
   buttons in the corner on hover – copy the table as Markdown source
   and open it in a full-screen modal. Clicking anywhere on the table

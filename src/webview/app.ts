@@ -164,6 +164,14 @@ const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 /** Upper limit for files from the system file dialog (20 MB per file). */
 const MAX_LOCAL_FILE_BYTES = 20 * 1024 * 1024;
 
+/** Pasted text longer than this is attached as a temp file instead of being typed into the input. */
+const PASTE_TEXT_TO_FILE_CHARS = 2000;
+
+/** Whether pasted text is large enough to become a temp-file attachment. */
+export function isLargePastedText(text: string): boolean {
+  return text.trim().length > PASTE_TEXT_TO_FILE_CHARS;
+}
+
 /** `.spin` rotation period (webview.css `oc-rotate`). */
 const SPIN_MS = 800;
 
@@ -1553,19 +1561,27 @@ export class ChatApp {
     else this.post({ type: "setPermissionMode", mode: key });
   }
 
-  /** Read images from the clipboard (Ctrl+V) and pass them on as attachments (max. MAX_IMAGE_BYTES). */
+  /**
+   * Read the clipboard (Ctrl+V): images become image chips, and large text
+   * becomes a temp-file attachment (blob) instead of flooding the input –
+   * short text is left to the default paste.
+   */
   private onPaste(e: ClipboardEvent): void {
-    const items = e.clipboardData?.items;
-    if (!items) return;
+    const cd = e.clipboardData;
+    if (!cd) return;
     const files: File[] = [];
+    const items = cd.items;
     for (let i = 0; i < items.length; i++) {
       const item = items[i];
       if (!item || !item.type.startsWith("image/")) continue;
       const file = item.getAsFile();
       if (file) files.push(file);
     }
-    if (files.length === 0) return;
+    const text = cd.getData("text/plain");
+    const textAsFile = isLargePastedText(text);
+    if (files.length === 0 && !textAsFile) return;
     e.preventDefault();
+    if (textAsFile) this.attachPastedText(text);
     let pending = 0;
     const done = (): void => {
       pending -= 1;
@@ -1600,6 +1616,28 @@ export class ChatApp {
       };
       reader.readAsDataURL(file);
     }
+  }
+
+  /** Attach pasted text as a temp-file blob (the server reads the file:// URI). */
+  private attachPastedText(text: string): void {
+    const name = `pasted-text-${Date.now()}.txt`;
+    const file = new File([text], name, { type: "text/plain" });
+    if (file.size > MAX_LOCAL_FILE_BYTES) {
+      this.pushToast(t(this.locale, "localFileTooBig", { name }), "error");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      this.post({
+        type: "attachLocalFiles",
+        files: [{ name, mime: "text/plain", dataUrl: String(reader.result) }]
+      });
+      this.pushToast(t(this.locale, "pasteTextAttached"), "info");
+    };
+    reader.onerror = () => {
+      this.pushToast(t(this.locale, "localFileReadError", { name }), "error");
+    };
+    reader.readAsDataURL(file);
   }
 
   /**
