@@ -172,6 +172,27 @@ export function isLargePastedText(text: string): boolean {
   return text.trim().length > PASTE_TEXT_TO_FILE_CHARS;
 }
 
+/** Maximum characters a quoted message may bring into the prompt. */
+const QUOTE_MAX_CHARS = 2000;
+
+/**
+ * Markdown blockquote for a quoted message: every line is prefixed with
+ * `> `, empty lines become a bare `>`. Longer quotes are cut at a line
+ * boundary and ended with an ellipsis line.
+ */
+export function quoteToBlock(text: string, maxChars = QUOTE_MAX_CHARS): string {
+  let body = text.trim();
+  if (body.length > maxChars) {
+    const cut = body.slice(0, maxChars);
+    const nl = cut.lastIndexOf("\n");
+    body = (nl > cut.length - 300 ? cut.slice(0, nl) : cut) + "\n…";
+  }
+  return body
+    .split("\n")
+    .map((l) => (l === "" ? ">" : `> ${l}`))
+    .join("\n");
+}
+
 /** `.spin` rotation period (webview.css `oc-rotate`). */
 const SPIN_MS = 800;
 
@@ -330,6 +351,12 @@ export class ChatApp {
   private sendMenuOutside: ((e: MouseEvent) => void) | null = null;
   private slashMenu!: HTMLElement;
   private editHint!: HTMLElement;
+  /** Quote bar above the composer: the message/selection the next prompt replies to. */
+  private replyBar!: HTMLElement;
+  /** Active quote; null = not replying. */
+  private replyQuote: { name: string; text: string } | null = null;
+  /** Floating "reply to selection" button shown above a text selection in the chat. */
+  private selReplyBtn!: HTMLButtonElement;
   /** Session usage row above the message area (tokens + cost). */
   private usageRow!: HTMLElement;
   private usageText!: HTMLElement;
@@ -576,6 +603,8 @@ export class ChatApp {
     const footer = el("footer", "input-area");
     this.editHint = el("div", "edit-hint");
     this.editHint.hidden = true;
+    this.replyBar = el("div", "reply-hint");
+    this.replyBar.hidden = true;
 
     // Ring gauge for the used context window; the hover/focus tooltip shows
     // details plus the compact button (server-side summarization),
@@ -738,7 +767,23 @@ export class ChatApp {
     this.floatBar.hidden = true;
     // One row above the input: "working…", background tasks, and the task
     // list side by side (the former separate "working" row is gone).
-    footer.append(this.editHint, this.floatBar, this.revertBar, composer);
+    footer.append(this.editHint, this.replyBar, this.floatBar, this.revertBar, composer);
+
+    // Floating "reply to selection" button, anchored to the selection rect
+    // (position:fixed), shown by mouseup/selectionchange in the chat.
+    this.selReplyBtn = iconButton("reply", t(this.locale, "replyToSelection"), () =>
+      this.applySelectionReply()
+    );
+    this.selReplyBtn.classList.add("sel-reply-btn");
+    this.selReplyBtn.hidden = true;
+    this.messagesEl.addEventListener("scroll", () => this.hideSelectionReply(), true);
+    this.messagesEl.addEventListener("mouseup", () => this.updateSelectionReply());
+    document.addEventListener("selectionchange", () => this.updateSelectionReply());
+    document.addEventListener("mousedown", (e) => {
+      if (e.target !== this.selReplyBtn && !this.selReplyBtn.contains(e.target as Node)) {
+        this.hideSelectionReply();
+      }
+    });
 
     this.toastsEl = el("div", "toasts");
     this.toastsEl.setAttribute("role", "status");
@@ -750,7 +795,8 @@ export class ChatApp {
       this.changesPanel,
       region,
       footer,
-      this.toastsEl
+      this.toastsEl,
+      this.selReplyBtn
     );
     root.append(app);
   }
@@ -1086,7 +1132,14 @@ export class ChatApp {
   /** Sends the input; busy is no lock – further messages are accepted by the server as steering input. */
   private send(delivery?: SendDelivery): void {
     this.closeSendMenu();
-    const text = this.input.value;
+    // Active quote: the message/selection the prompt refers to, as a
+    // blockquote prefix above the typed text.
+    const quote = this.replyQuote;
+    const text = quote
+      ? `${t(this.locale, "replyingTo", { name: quote.name })}:\n${quoteToBlock(quote.text)}\n\n${
+          this.input.value
+        }`
+      : this.input.value;
     const chips = this.state.attachments;
     if (text.trim().length === 0 && chips.length === 0) return;
     const cmd = this.matchSlashCommand(text);
@@ -1107,6 +1160,7 @@ export class ChatApp {
       // Clear optimistically – the extension confirms afterwards via an attachments message.
       this.state.attachments = [];
     }
+    this.setReplyQuote(null);
     this.input.value = "";
     this.historyIndex = -1;
     // Sent → delete this chat's draft.
@@ -3624,6 +3678,12 @@ export class ChatApp {
     actions.appendChild(
       copyButton("type", t(this.locale, "copyMessagePlain"), () => this.copyMessage(msg, "plain"))
     );
+    // Reply: quote this message (or a part of it) in the next prompt.
+    if (msg.role !== "system" && this.messageQuoteText(msg).trim().length > 0) {
+      actions.appendChild(
+        iconButton("reply", t(this.locale, "replyToMessage"), () => this.replyToMessage(msg))
+      );
+    }
     // Rewind to before this message (server messages only, not
     // during a response and not within the already discarded range).
     if (
@@ -4831,6 +4891,107 @@ export class ChatApp {
     }
     const text = format === "plain" ? markdownToPlainText(source) : source;
     this.post({ type: "copyText", text });
+  }
+
+  /** Markdown source of a message for quoting (assistant: its text parts). */
+  private messageQuoteText(msg: ChatMessageView): string {
+    let text = msg.text ?? "";
+    if (msg.role === "assistant") {
+      const parts = (msg.parts ?? [])
+        .filter((p) => p.kind === "text")
+        .map((p) => p.text ?? "")
+        .join("\n\n");
+      if (parts.length > 0) text = parts;
+    }
+    return text;
+  }
+
+  /** Starts replying to a whole message: shows the quote bar above the composer. */
+  private replyToMessage(msg: ChatMessageView): void {
+    const text = this.messageQuoteText(msg);
+    if (text.trim().length === 0) return;
+    this.setReplyQuote({
+      name: msg.role === "user" ? t(this.locale, "roleYou") : "OpenCode",
+      text
+    });
+  }
+
+  /** Starts replying to the current text selection (floating button). */
+  private applySelectionReply(): void {
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0) return;
+    const text = sel.toString();
+    if (text.trim().length === 0) {
+      this.hideSelectionReply();
+      return;
+    }
+    const node = sel.getRangeAt(0).startContainer;
+    const holder = node instanceof Element ? node : node.parentElement;
+    const msgEl = holder ? holder.closest(".msg") : null;
+    const name =
+      msgEl?.classList.contains("user") === true
+        ? t(this.locale, "roleYou")
+        : msgEl
+          ? "OpenCode"
+          : t(this.locale, "selectionLabel");
+    this.setReplyQuote({ name, text });
+    this.hideSelectionReply();
+  }
+
+  /** Shows or clears the quote bar; the bar names the quoted speaker with a preview. */
+  private setReplyQuote(quote: { name: string; text: string } | null): void {
+    this.replyQuote = quote;
+    if (!quote) {
+      this.replyBar.hidden = true;
+      this.replyBar.replaceChildren();
+      return;
+    }
+    const preview = markdownToPlainText(quote.text).replace(/\s+/g, " ").trim();
+    const short = preview.length > 90 ? preview.slice(0, 90) + "…" : preview;
+    this.replyBar.replaceChildren(
+      icon("reply", 13),
+      el(
+        "span",
+        "reply-hint-text",
+        `${t(this.locale, "replyingTo", { name: quote.name })}: ${short}`
+      ),
+      iconButton("x", t(this.locale, "editCancel"), () => this.setReplyQuote(null))
+    );
+    this.replyBar.hidden = false;
+  }
+
+  /** (Re)positions the floating selection button, or hides it. */
+  private updateSelectionReply(): void {
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
+      this.hideSelectionReply();
+      return;
+    }
+    const range = sel.getRangeAt(0);
+    // No layout (e.g. tests): nothing to anchor the button to.
+    if (typeof range.getBoundingClientRect !== "function") {
+      this.selReplyBtn.hidden = true;
+      return;
+    }
+    const node = range.startContainer;
+    const holder = node instanceof Element ? node : node.parentElement;
+    if (!holder || !holder.closest(".msg")) {
+      this.hideSelectionReply();
+      return;
+    }
+    const rect = range.getBoundingClientRect();
+    const top = Math.max(4, Math.round(rect.top - 34));
+    const left = Math.min(
+      window.innerWidth - 36,
+      Math.max(4, Math.round(rect.left + rect.width / 2 - 16))
+    );
+    this.selReplyBtn.style.top = `${top}px`;
+    this.selReplyBtn.style.left = `${left}px`;
+    this.selReplyBtn.hidden = false;
+  }
+
+  private hideSelectionReply(): void {
+    this.selReplyBtn.hidden = true;
   }
 
   private editResend(msg: ChatMessageView): void {

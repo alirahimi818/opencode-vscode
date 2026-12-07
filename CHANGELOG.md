@@ -15,6 +15,13 @@ project adheres to [Semantic Versioning](https://semver.org/).
   JavaScript/TypeScript, JSON, Bash, SQL, …) and existing fenced
   blocks keep working exactly as before. Inline code snippets stay in
   the text and get a small copy button that appears on hover.
+- **Reply / quote:** Every message gains a reply button, and selecting any
+  part of the chat text shows a small floating reply button over the
+  selection. Either way the quoted message (or the selected excerpt) is
+  shown in a bar above the input and prepended to the next prompt as a
+  Markdown blockquote, so the agent knows exactly which part you are
+  talking about. The quote is cancelled with × or automatically cleared
+  after sending.
 - **Large pasted text as attachment:** Pasting text longer than 2000
   characters into the chat input no longer floods the box – it is
   attached as a text file (blob) instead, like pasted images or picked

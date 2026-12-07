@@ -110,7 +110,8 @@ export type IconName =
   | "shield"
   | "chart"
   | "download"
-  | "expand";
+  | "expand"
+  | "reply";
 
 const ICON_PATHS: Record<IconName, string[]> = {
   chat: [
@@ -220,7 +221,8 @@ const ICON_PATHS: Record<IconName, string[]> = {
     "M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
     "M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
     "M18 9a9 9 0 0 1-9 9"
-  ]
+  ],
+  reply: ["M9 14L4 9l5-5", "M4 9h15"]
 };
 
 const SVG_NS = "http://www.w3.org/2000/svg";

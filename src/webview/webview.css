@@ -2082,6 +2082,39 @@ html[dir="rtl"] .settings-wrap {
   flex: 1;
 }
 
+/* Quote bar: the message/selection the next prompt replies to. */
+.reply-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  padding: 6px 10px;
+  font-size: 11.5px;
+  color: var(--vscode-descriptionForeground);
+  background: color-mix(in srgb, var(--vscode-focusBorder) 12%, transparent);
+  border: 1px solid var(--oc-panel-border);
+  border-radius: var(--oc-radius-sm);
+}
+
+.reply-hint-text {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Floating "reply to selection" button, positioned above the selection. */
+.sel-reply-btn {
+  position: fixed;
+  z-index: 900;
+  padding: 3px 7px;
+  background: var(--vscode-editorWidget-background, var(--vscode-sideBar-background));
+  border: 1px solid var(--oc-panel-border);
+  border-radius: var(--oc-radius-sm);
+  box-shadow: var(--oc-shadow);
+  cursor: pointer;
+}
+
 /* Loading row above the composer while the session is working. */
 .working-row {
   display: flex;

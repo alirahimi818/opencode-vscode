@@ -11,7 +11,7 @@
  */
 import { expect, it, vi } from "vitest";
 import { GAUGE_CIRCUMFERENCE, tableToMarkdown } from "../../src/webview/render";
-import { isLargePastedText } from "../../src/webview/app";
+import { isLargePastedText, quoteToBlock } from "../../src/webview/app";
 import { STALE_DEBOUNCE_MS } from "../../src/webview/catalogModal";
 
 const posts: unknown[] = [];
@@ -4197,4 +4197,156 @@ it("paste: large text becomes a temp-file attachment, short text stays for the i
   expect(evSmall.defaultPrevented).toBe(false);
   await new Promise((r) => setTimeout(r, 10));
   expect(posts.filter((p) => (p as { type?: string }).type === "attachLocalFiles")).toHaveLength(0);
+});
+
+it("quoteToBlock: prefixes lines, keeps empty lines, truncates at a line boundary", () => {
+  expect(quoteToBlock("a\n\nb")).toBe("> a\n>\n> b");
+  expect(quoteToBlock("  x  ")).toBe("> x");
+  const long = Array.from({ length: 300 }, (_, i) => `line ${i}`).join("\n");
+  const block = quoteToBlock(long, 400);
+  const lines = block.split("\n");
+  expect(lines.every((l) => l === ">" || l.startsWith("> "))).toBe(true);
+  expect(lines[lines.length - 1]).toBe("> …");
+  // The quoted content itself respects the cap (prefixes add their own bytes).
+  const content = lines.map((l) => l.replace(/^> ?/, "")).join("\n");
+  expect(content.length).toBeLessThanOrEqual(403);
+});
+
+function dispatchChatState(messages: unknown[]): void {
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: {
+        type: "chatState",
+        sessionID: "ses_r",
+        busy: false,
+        attachments: [],
+        permissions: [],
+        questions: [],
+        model: null,
+        models: [],
+        permissionMode: "ask",
+        messages
+      }
+    })
+  );
+}
+
+it("reply: message button shows the quote bar; the prompt carries the blockquote", async () => {
+  vi.resetModules();
+  document.documentElement.setAttribute("data-locale", "en");
+  document.getElementById("root")?.replaceChildren();
+  posts.length = 0;
+  await import("../../src/webview/webview");
+
+  const app = document.querySelector(".chat-app")!;
+  dispatchChatState([
+    { id: "u1", sessionID: "ses_r", role: "user", timestamp: 1, text: "do the thing" },
+    {
+      id: "a1",
+      sessionID: "ses_r",
+      role: "assistant",
+      timestamp: 2,
+      parts: [{ id: "p1", kind: "text", text: "The thing is done.\nIt worked." }]
+    }
+  ]);
+  await new Promise((r) => setTimeout(r, 10));
+
+  const msgs = Array.from(app.querySelectorAll<HTMLElement>(".msg"));
+  const last = msgs[msgs.length - 1]!;
+  expect(last.classList.contains("assistant")).toBe(true);
+  const replyBtn = Array.from(last.querySelectorAll<HTMLButtonElement>(".msg-actions button")).find(
+    (b) => b.getAttribute("aria-label") === "Reply to message"
+  )!;
+  expect(replyBtn).toBeTruthy();
+  replyBtn.click();
+
+  const bar = app.querySelector<HTMLElement>(".reply-hint")!;
+  expect(bar.hidden).toBe(false);
+  expect(bar.textContent).toContain("Replying to OpenCode");
+  expect(bar.textContent).toContain("The thing is done");
+
+  // Cancelling via the x button clears the quote.
+  bar.querySelector<HTMLButtonElement>(".icon-btn")!.click();
+  expect(bar.hidden).toBe(true);
+
+  // Reply again, type and send: the sent text carries the quote block.
+  replyBtn.click();
+  const input = app.querySelector<HTMLTextAreaElement>("textarea.chat-input")!;
+  input.value = "and then?";
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  app.querySelector<HTMLButtonElement>(".send-btn")!.click();
+
+  const sent = posts.find((p) => (p as { type?: string }).type === "send") as
+    | {
+        text: string;
+        attachments: unknown[];
+      }
+    | undefined;
+  expect(sent).toBeTruthy();
+  expect(sent!.text).toBe("Replying to OpenCode:\n> The thing is done.\n> It worked.\n\nand then?");
+  expect(sent!.attachments).toEqual([]);
+  expect(bar.hidden).toBe(true); // cleared after sending
+});
+
+it("reply: a text selection shows the floating button and quotes the selection", async () => {
+  vi.resetModules();
+  document.documentElement.setAttribute("data-locale", "en");
+  document.getElementById("root")?.replaceChildren();
+  posts.length = 0;
+  await import("../../src/webview/webview");
+
+  const app = document.querySelector(".chat-app")!;
+  dispatchChatState([
+    {
+      id: "a1",
+      sessionID: "ses_r",
+      role: "assistant",
+      timestamp: 2,
+      parts: [{ id: "p1", kind: "text", text: "hello world selection" }]
+    }
+  ]);
+  await new Promise((r) => setTimeout(r, 10));
+
+  const p = app.querySelector(".msg.assistant .md p")!;
+  const range = document.createRange();
+  range.setStart(p.firstChild!, 6);
+  range.setEnd(p.firstChild!, 11);
+  // jsdom has no layout: give the anchor rect manually.
+  range.getBoundingClientRect = () => ({
+    top: 120,
+    left: 40,
+    right: 100,
+    bottom: 134,
+    width: 60,
+    height: 14,
+    x: 40,
+    y: 120,
+    toJSON: () => undefined
+  });
+  const sel = window.getSelection()!;
+  sel.removeAllRanges();
+  sel.addRange(range);
+  app.querySelector(".msg.assistant")!.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+
+  const btn = app.querySelector<HTMLButtonElement>(".sel-reply-btn")!;
+  expect(btn.hidden).toBe(false);
+  btn.click();
+
+  const bar = app.querySelector<HTMLElement>(".reply-hint")!;
+  expect(bar.hidden).toBe(false);
+  expect(bar.textContent).toContain("Replying to OpenCode");
+
+  const input = app.querySelector<HTMLTextAreaElement>("textarea.chat-input")!;
+  input.value = "why?";
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  app.querySelector<HTMLButtonElement>(".send-btn")!.click();
+
+  const sent = posts.find((p) => (p as { type?: string }).type === "send") as
+    | {
+        text: string;
+      }
+    | undefined;
+  expect(sent).toBeTruthy();
+  expect(sent!.text).toBe("Replying to OpenCode:\n> world\n\nwhy?");
+  expect(bar.hidden).toBe(true);
 });
