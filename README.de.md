@@ -176,6 +176,10 @@ All das steckt im Einstellungsmenü (⚙) des Chats.
 - Der Prompt, an dem gearbeitet wird, bleibt beim Scrollen oben **angeheftet**;
   **Suche im Chat** (`Ctrl+F`); nicht gesendete Entwürfe pro Chat; `↑`/`↓`
   Prompt-Verlauf; schnell auch bei sehr langen Chats.
+- **Vorschlag für den nächsten Prompt** – nach der finalen Antwort erscheint
+  ein Vorschlag als Platzhalter im Eingabefeld; **Tab** füllt ihn als Entwurf
+  ein, **Esc** oder Tippen lehnt ihn ab (per `opencodeChat.followUpSuggestions`
+  abschaltbar).
 - Deutsche und englische Oberfläche, erstklassiges **Rechts-nach-links**-Layout
   (Persisch, Arabisch), dein VS-Code-Theme.
 - **Ersteinrichtung** – OpenCode fehlt, ist zu alt oder hat kein Modell? Der Chat
@@ -189,16 +193,18 @@ All das steckt im Einstellungsmenü (⚙) des Chats.
 
 Die meisten brauchen keine davon.
 
-| Einstellung                     | Standard          | Wirkung                                                                                                                                                                                                     |
-| ------------------------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `opencodeChat.serverUrl`        | _(nicht gesetzt)_ | Adresse des OpenCode-Servers. Nicht gesetzt = automatisch (OpenCode-Hintergrund-Dienst erkennen bzw. starten); ein explizit gesetzter Wert hat immer Vorrang                                                |
-| `opencodeChat.autoStartServer`  | `true`            | OpenCode automatisch starten, wenn es nicht erreichbar ist (Hintergrund-Dienst bzw. lokaler Server bei expliziter localhost-Adresse)                                                                        |
-| `opencodeChat.serverCommand`    | `opencode`        | OpenCode-Programm – wird automatisch gefunden; oder absoluter Pfad bzw. Befehlszeile wie `wsl.exe -e …`                                                                                                     |
-| `opencodeChat.defaultModel`     | _(leer)_          | Standardmodell als `providerID/modelID`; leer = Server-Standard                                                                                                                                             |
-| `opencodeChat.requestTimeout`   | `30000`           | Timeout (ms) für Anfragen ohne Streaming                                                                                                                                                                    |
-| `opencodeChat.includeWorkspace` | `false`           | Zusätzlich Name und Pfad des Workspace-Ordners mitsenden                                                                                                                                                    |
-| `opencodeChat.direction`        | `auto`            | Textrichtung: `auto`, `ltr` oder `rtl`                                                                                                                                                                      |
-| `opencodeChat.password`         | _(leer)_          | Festes Server-Passwort für einen eigenen Server (schlägt das gespeicherte; ein erkannter Dienst nutzt immer sein eigenes) – besser den Befehl **Server-Passwort setzen** nutzen (verschlüsselt gespeichert) |
+| Einstellung                             | Standard          | Wirkung                                                                                                                                                                                                     |
+| --------------------------------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `opencodeChat.serverUrl`                | _(nicht gesetzt)_ | Adresse des OpenCode-Servers. Nicht gesetzt = automatisch (OpenCode-Hintergrund-Dienst erkennen bzw. starten); ein explizit gesetzter Wert hat immer Vorrang                                                |
+| `opencodeChat.autoStartServer`          | `true`            | OpenCode automatisch starten, wenn es nicht erreichbar ist (Hintergrund-Dienst bzw. lokaler Server bei expliziter localhost-Adresse)                                                                        |
+| `opencodeChat.serverCommand`            | `opencode`        | OpenCode-Programm – wird automatisch gefunden; oder absoluter Pfad bzw. Befehlszeile wie `wsl.exe -e …`                                                                                                     |
+| `opencodeChat.defaultModel`             | _(leer)_          | Standardmodell als `providerID/modelID`; leer = Server-Standard                                                                                                                                             |
+| `opencodeChat.requestTimeout`           | `30000`           | Timeout (ms) für Anfragen ohne Streaming                                                                                                                                                                    |
+| `opencodeChat.includeWorkspace`         | `false`           | Zusätzlich Name und Pfad des Workspace-Ordners mitsenden                                                                                                                                                    |
+| `opencodeChat.direction`                | `auto`            | Textrichtung: `auto`, `ltr` oder `rtl`                                                                                                                                                                      |
+| `opencodeChat.password`                 | _(leer)_          | Festes Server-Passwort für einen eigenen Server (schlägt das gespeicherte; ein erkannter Dienst nutzt immer sein eigenes) – besser den Befehl **Server-Passwort setzen** nutzen (verschlüsselt gespeichert) |
+| `opencodeChat.followUpSuggestions`      | `true`            | Nach der finalen Antwort einen nächsten Prompt vorschlagen (Platzhalter im Eingabefeld, **Tab** füllt ihn als Entwurf ein)                                                                                  |
+| `opencodeChat.followUpSuggestionsModel` | _(leer)_          | Modell für den Vorschlag als `providerID/modelID`; leer = das Modell der Session                                                                                                                            |
 
 **Eigener Server?** Selbst starten mit `OPENCODE_SERVER_PASSWORD=… opencode serve --port 4096`
 und dasselbe Passwort über **OpenCode Chat: Server-Passwort setzen** eintragen.

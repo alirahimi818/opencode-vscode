@@ -4350,3 +4350,82 @@ it("reply: a text selection shows the floating button and quotes the selection",
   expect(sent!.text).toBe("Replying to OpenCode:\n> world\n\nwhy?");
   expect(bar.hidden).toBe(true);
 });
+
+it("suggested follow-up prompt: shows as placeholder, Tab accepts, Esc dismisses", async () => {
+  vi.resetModules();
+  document.documentElement.setAttribute("data-locale", "en");
+  document.getElementById("root")?.replaceChildren();
+  posts.length = 0;
+  await import("../../src/webview/webview");
+
+  const app = document.querySelector(".chat-app")!;
+  const input = app.querySelector<HTMLTextAreaElement>("textarea.chat-input")!;
+  expect(input).toBeTruthy();
+
+  // Bind the webview to a session (so `key()` matches the suggestion's target).
+  dispatchChatState([]);
+  await new Promise((r) => setTimeout(r, 10));
+  const base = "Ask OpenCode… (/ for commands)";
+  expect(input.placeholder).toBe(base);
+  expect(input.classList.contains("chat-input--suggestion")).toBe(false);
+
+  // The extension delivers a suggestion for this session.
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: { type: "suggestion", sessionID: "ses_r", text: "Run the tests" }
+    })
+  );
+  await new Promise((r) => setTimeout(r, 10));
+  expect(input.placeholder).toBe("↹ Run the tests");
+  expect(input.title).toBe("Suggested next prompt – Tab fills the input, Esc dismisses");
+  expect(input.classList.contains("chat-input--suggestion")).toBe(true);
+  // … but the field itself stays empty (it is only a placeholder/draft).
+  expect(input.value).toBe("");
+
+  // A suggestion for another session is ignored.
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: { type: "suggestion", sessionID: "ses_other", text: "Nope" }
+    })
+  );
+  await new Promise((r) => setTimeout(r, 10));
+  expect(input.placeholder).toBe("↹ Run the tests");
+
+  // Typing dismisses the styled placeholder (the user is composing now).
+  input.value = "x";
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  expect(input.classList.contains("chat-input--suggestion")).toBe(false);
+  expect(input.placeholder).toBe(base);
+
+  // Re-deliver and accept with Tab: the suggestion becomes the draft text.
+  input.value = "";
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: { type: "suggestion", sessionID: "ses_r", text: "Run the tests" }
+    })
+  );
+  await new Promise((r) => setTimeout(r, 10));
+  const tabEvt = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+  input.dispatchEvent(tabEvt);
+  expect(tabEvt.defaultPrevented).toBe(true);
+  expect(input.value).toBe("Run the tests");
+  expect(input.classList.contains("chat-input--suggestion")).toBe(false);
+  expect(input.placeholder).toBe(base);
+
+  // Re-deliver and dismiss with Esc: nothing is filled in.
+  input.value = "";
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: { type: "suggestion", sessionID: "ses_r", text: "Run the tests" }
+    })
+  );
+  await new Promise((r) => setTimeout(r, 10));
+  const escEvt = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+  input.dispatchEvent(escEvt);
+  expect(escEvt.defaultPrevented).toBe(true);
+  expect(input.value).toBe("");
+  expect(input.classList.contains("chat-input--suggestion")).toBe(false);
+  expect(input.placeholder).toBe(base);
+});

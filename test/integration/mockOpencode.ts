@@ -148,6 +148,16 @@ export class MockOpencode {
     return this.sseConns.size;
   }
 
+  /** Session ids currently known (for tests). */
+  sessionIDs(): string[] {
+    return [...this.sessions.keys()];
+  }
+
+  /** Whether a session exists (for tests). */
+  hasSession(sessionID: string): boolean {
+    return this.sessions.has(sessionID);
+  }
+
   /** Send an event to all open SSE connections; returns the event id. */
   sendEvent(type: string, data: unknown): string {
     const id = `evt_${++this.counter}`;
@@ -312,6 +322,21 @@ export class MockOpencode {
           location: loc,
           data: Object.fromEntries([...this.active].map((id) => [id, { type: "busy" }]))
         });
+      }
+      // DELETE /api/session/:id (server 2.3.2: 204; 404 for an unknown id)
+      if (seg.length === 3 && method === "DELETE") {
+        const existed = this.sessions.delete(sessionID);
+        this.messages.delete(sessionID);
+        this.forms.delete(sessionID);
+        this.diffs.delete(sessionID);
+        this.active.delete(sessionID);
+        if (!existed) {
+          return this.json(res, 404, {
+            _tag: "SessionNotFoundError",
+            message: "session not found"
+          });
+        }
+        return this.noContent(res);
       }
       // GET /api/session/:id
       if (seg.length === 3) {
@@ -526,7 +551,8 @@ export class MockOpencode {
       location: isRecord(b.location)
         ? (b.location as SessionV2Info["location"])
         : { directory: this.directory },
-      ...(isModelRef(b.model) ? { model: b.model } : {})
+      ...(isModelRef(b.model) ? { model: b.model } : {}),
+      ...(typeof b.agent === "string" && b.agent.length > 0 ? { agent: b.agent } : {})
     };
     this.sessions.set(id, info);
     this.sendEvent("session.created", { sessionID: id, info });

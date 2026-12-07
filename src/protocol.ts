@@ -911,6 +911,8 @@ export type ExtensionToWebview =
   | { type: "showCatalog"; what: CatalogTab }
   | { type: "focusInput" }
   | { type: "setInput"; text: string }
+  /** Follow-up prompt suggestion (composer placeholder, accepted with Tab). */
+  | { type: "suggestion"; sessionID: string; text: string }
   | { type: "chatTabs"; tabs: PanelTabInfo[]; activeId: string }
   | { type: "toast"; text: string; kind: "info" | "error" }
   /** Live session totals (`session.usage.updated`). */
@@ -1654,6 +1656,8 @@ export function isExtensionMessage(x: unknown): x is ExtensionToWebview {
       return Object.keys(x).length === 1;
     case "setInput":
       return typeof x.text === "string";
+    case "suggestion":
+      return isNonEmptyString(x.sessionID) && isNonEmptyString(x.text);
     case "chatTabs":
       return (
         isNonEmptyString(x.activeId) &&

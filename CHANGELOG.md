@@ -4,6 +4,20 @@ All notable changes to this project are documented in this file. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.6.0] – 2026-12-07
+
+### Added
+
+- **Suggested next prompt:** After the agent's final answer, a short
+  suggested follow-up is generated in a hidden scratch session (using the
+  light-weight `title` agent) and shown as a styled placeholder in the
+  composer – "↹ Run the test suite". Press **Tab** to fill the input as a
+  draft, **Esc** or simply typing to dismiss it. The scratch session is
+  deleted immediately and never appears in the session list.
+  `opencodeChat.followUpSuggestionsModel` (`providerID/modelID`) optionally
+  overrides the model; by default the session's own model is used. It can be
+  switched off with `opencodeChat.followUpSuggestions: false`.
+
 ## [1.5.0] – 2026-12-04
 
 ### Added

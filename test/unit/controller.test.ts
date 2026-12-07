@@ -155,6 +155,8 @@ function makeConfig(over: Partial<Record<string, unknown>> = {}): ConfigSource {
       includeWorkspace: false,
       autoStartServer: false,
       serverCommand: "opencode",
+      followUpSuggestions: false,
+      followUpSuggestionsModel: "",
       ...over
     })),
     onDidChange: () => ({ dispose: () => undefined }),

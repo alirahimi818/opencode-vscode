@@ -337,6 +337,10 @@ export class ChatApp {
   /** Draft per chat: key of the chat whose draft is in the field ("" = new chat, undefined = none loaded). */
   private draftKey: string | undefined;
   private draftTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Follow-up prompt suggestion (composer placeholder; null = none). */
+  private suggestion: string | null = null;
+  /** Regular placeholder (the suggestion replaces it while it is shown). */
+  private basePlaceholder = "";
   /** Prompt history of the project (newest first) from the extension. */
   private projectHistory: string[] = [];
   /** ↑/↓ history: position (-1 = own draft), list, and stashed draft. */
@@ -660,12 +664,14 @@ export class ChatApp {
     this.input = document.createElement("textarea");
     this.input.rows = 1;
     this.input.className = "chat-input";
-    this.input.placeholder = t(this.locale, "inputPlaceholder");
+    this.basePlaceholder = t(this.locale, "inputPlaceholder");
+    this.input.placeholder = this.basePlaceholder;
     this.input.setAttribute("aria-label", t(this.locale, "inputAriaLabel"));
     this.input.title = t(this.locale, "inputHint");
     this.input.addEventListener("keydown", (e) => this.onInputKey(e));
     this.input.addEventListener("input", () => {
       this.autogrow();
+      this.renderSuggestionPlaceholder();
       this.slashIndex = 0;
       // While browsing history (e.g. "/review") do not open the command menu –
       // otherwise ↑/↓/Enter would drive the menu instead of the history.
@@ -969,6 +975,23 @@ export class ChatApp {
         this.slashMenu.hidden = true;
       }
     }
+    // Suggested follow-up prompt: Tab accepts it as a draft, Esc dismisses.
+    // Only while the suggestion is actually shown (empty field).
+    if (this.suggestion !== null && this.input.value === "") {
+      if (e.key === "Tab") {
+        e.preventDefault();
+        this.input.value = this.suggestion;
+        this.setSuggestion(null);
+        this.autogrow();
+        this.scheduleDraftSave();
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        this.setSuggestion(null);
+        return;
+      }
+    }
     if (
       (e.key === "ArrowUp" || e.key === "ArrowDown") &&
       !e.shiftKey &&
@@ -1078,9 +1101,31 @@ export class ChatApp {
     this.draftKey = key;
     this.historyIndex = -1;
     this.input.value = draft ?? "";
+    this.renderSuggestionPlaceholder();
     this.autogrow();
     this.updateComposerDirection();
     this.renderInput();
+  }
+
+  /**
+   * Sets the suggested follow-up prompt (null = none). It shows as a
+   * placeholder while the field is empty; Tab accepts it, Esc dismisses.
+   */
+  private setSuggestion(text: string | null): void {
+    this.suggestion = text && text.length > 0 ? text : null;
+    this.renderSuggestionPlaceholder();
+  }
+
+  private renderSuggestionPlaceholder(): void {
+    if (this.suggestion !== null && this.input.value === "") {
+      this.input.placeholder = `${t(this.locale, "suggestionPrefix")} ${this.suggestion}`;
+      this.input.title = t(this.locale, "suggestionHint");
+      this.input.classList.add("chat-input--suggestion");
+      return;
+    }
+    this.input.placeholder = this.basePlaceholder;
+    this.input.title = t(this.locale, "inputHint");
+    this.input.classList.remove("chat-input--suggestion");
   }
 
   /**
@@ -1162,6 +1207,7 @@ export class ChatApp {
     }
     this.setReplyQuote(null);
     this.input.value = "";
+    this.setSuggestion(null);
     this.historyIndex = -1;
     // Sent → delete this chat's draft.
     this.flushDraft();
@@ -1267,6 +1313,7 @@ export class ChatApp {
     }
     if (/^\/\S*$/.test(this.input.value)) this.input.value = "";
     this.closeSlashMenu();
+    this.renderSuggestionPlaceholder();
     this.autogrow();
     this.input.focus();
     if (entry.kind === "skill") this.post({ type: "attachSkill", skillID: entry.id });
@@ -1276,6 +1323,7 @@ export class ChatApp {
   private applySlashCommand(name: string): void {
     this.input.value = "/" + name + " ";
     this.closeSlashMenu();
+    this.renderSuggestionPlaceholder();
     this.autogrow();
     this.updateComposerDirection();
     const len = this.input.value.length;
@@ -2592,6 +2640,8 @@ export class ChatApp {
           this.renderLimit = INITIAL_RENDER_LIMIT;
           this.state.activeSessionID = raw.sessionID === "" ? null : raw.sessionID;
           this.requestChanges();
+          // The suggestion belongs to the chat it was generated in.
+          this.setSuggestion(null);
         }
         this.state.activeSessionID = raw.sessionID === "" ? null : raw.sessionID;
         // Every chat has its own draft (also after reload/restart).
@@ -2672,9 +2722,14 @@ export class ChatApp {
       case "showCatalog":
         this.catalog?.open(raw.what);
         break;
+      case "suggestion":
+        if (raw.sessionID !== this.key()) break;
+        this.setSuggestion(raw.text);
+        break;
       case "setInput":
         this.historyIndex = -1;
         this.input.value = raw.text;
+        this.renderSuggestionPlaceholder();
         this.scheduleDraftSave();
         this.autogrow();
         this.updateComposerDirection();
@@ -4997,6 +5052,7 @@ export class ChatApp {
   private editResend(msg: ChatMessageView): void {
     this.input.value = msg.text ?? "";
     this.setEditResendMode(true);
+    this.renderSuggestionPlaceholder();
     this.autogrow();
     this.updateComposerDirection();
     this.input.focus();

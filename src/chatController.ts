@@ -67,6 +67,12 @@ import {
   toProviderViews
 } from "./chat/providers";
 import { toPromptInput } from "./chat/context";
+import {
+  SUGGESTION_AGENT,
+  buildSuggestionPrompt,
+  extractSuggestionText,
+  normalizeSuggestion
+} from "./chat/suggestions";
 import type { SubagentJobStatus } from "./chat/chatEvent";
 import { subagentResultOf } from "./chat/agentParts";
 import {
@@ -338,6 +344,17 @@ function describeCause(err: unknown): string {
   }
 }
 
+/** Fallback if the suggestion's scratch session never reports idle. */
+const SUGGESTION_TIMEOUT_MS = 60_000;
+
+/** In-flight follow-up suggestion for one target session. */
+interface SuggestionRun {
+  /** Turn counter at start (a newer prompt makes the run stale). */
+  turn: number;
+  scratchID: string;
+  timer: ReturnType<typeof setTimeout>;
+}
+
 export class ChatController {
   private readonly config: ConfigSource;
   private readonly titles: TitleStore;
@@ -497,6 +514,14 @@ export class ChatController {
   private readonly locale: Locale;
   /** Active stuck checks per session (sessionID -> timer). */
   private readonly stuckChecks = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Follow-up suggestions: target session → in-flight run. */
+  private readonly suggestionRuns = new Map<string, SuggestionRun>();
+  /** Scratch session ID → target session (scratch sessions stay hidden). */
+  private readonly suggestionScratch = new Map<string, string>();
+  /** Turn counter per session (incremented on every `prompted`). */
+  private readonly suggestionTurns = new Map<string, number>();
+  /** Sessions interrupted by the user: no suggestion for the next idle. */
+  private readonly suggestionSkipped = new Set<string>();
 
   constructor(options: ChatControllerOptions) {
     this.config = options.config;
@@ -1394,6 +1419,172 @@ export class ChatController {
     this.broadcastMany(finalEmitted);
     this.forwardToRoot(sessionID, finalEmitted);
     if (finalEmitted.some((m) => m.type === "busyChanged")) this.emitStatus();
+    this.handleSuggestionEvent(sessionID, ev);
+  }
+
+  // -------------------------------------------------------------------------
+  // Follow-up suggestions (setting `followUpSuggestions`)
+  // -------------------------------------------------------------------------
+
+  /**
+   * Event side of the follow-up suggestion flow: on the final reply
+   * (`idle`) of a visible session a scratch session asks the model for
+   * one short next prompt; when the scratch session settles, the
+   * normalized reply is broadcast to the composer and the scratch session
+   * is deleted. A newer user prompt (`prompted`) aborts the in-flight run.
+   */
+  private handleSuggestionEvent(sessionID: string, ev: ChatEvent): void {
+    if (this.suggestionScratch.has(sessionID)) {
+      if (ev.kind === "idle" || ev.kind === "sessionError") {
+        this.finishSuggestion(sessionID, ev.kind === "sessionError");
+      }
+      return;
+    }
+    if (ev.kind === "prompted") {
+      if (this.suggestionRuns.has(sessionID)) this.abandonSuggestion(sessionID);
+      this.suggestionTurns.set(sessionID, (this.suggestionTurns.get(sessionID) ?? 0) + 1);
+      return;
+    }
+    if (ev.kind === "idle") this.maybeStartSuggestion(sessionID);
+  }
+
+  /** Starts the suggestion for a just-idle session (best effort, async). */
+  private maybeStartSuggestion(sessionID: string): void {
+    if (this.suggestionSkipped.has(sessionID)) {
+      // The reply was interrupted by the user – no suggestion right after.
+      this.suggestionSkipped.delete(sessionID);
+      return;
+    }
+    if (!this.cfg?.followUpSuggestions || this.disposed) return;
+    if (this.suggestionRuns.has(sessionID)) return;
+    const st = this.sessionStates.get(sessionID);
+    if (!st) return;
+    if (extractSuggestionText(st).trim().length === 0) return; // e.g. tools only
+    void this.startSuggestion(sessionID);
+  }
+
+  private async startSuggestion(sessionID: string): Promise<void> {
+    const s = this.sessions;
+    if (!s) return;
+    const st = this.sessionStates.get(sessionID);
+    if (!st) return;
+    const assistant = extractSuggestionText(st);
+    if (assistant.trim().length === 0) return;
+    const user = this.lastUserMessageOf(sessionID)?.text ?? "";
+    const turn = this.suggestionTurns.get(sessionID) ?? 0;
+    const text = buildSuggestionPrompt({ user, assistant });
+    const model = this.suggestionModelRef();
+    const ws = this.getWorkspace?.() ?? null;
+    const location = ws ? { directory: ws.path } : undefined;
+    // The `title` agent has a tiny base context and never calls tools for
+    // this prompt; if the server rejects it (unknown agent at prompt
+    // time), retry once with the default agent.
+    for (const agent of [SUGGESTION_AGENT, undefined]) {
+      if (this.disposed || (this.suggestionTurns.get(sessionID) ?? 0) !== turn) return;
+      let scratchID: string | undefined;
+      try {
+        const info = await s.createSession(model ?? undefined, location, agent);
+        scratchID = info.id;
+        // Register before the prompt: the server's `session.created` event
+        // schedules a session-list refresh that must already see the scratch
+        // as hidden (otherwise it can flash into the list).
+        this.suggestionScratch.set(scratchID, sessionID);
+        await s.sendPrompt(scratchID, { text });
+      } catch (err) {
+        this.logLine(
+          `Follow-up suggestion start failed (agent=${agent ?? "default"}): ` +
+            `${describeCause(err)}`
+        );
+        if (scratchID) {
+          this.suggestionScratch.delete(scratchID);
+          this.sessionStates.delete(scratchID);
+          await s.deleteSession(scratchID).catch(() => undefined);
+        }
+        if (this.disposed || (this.suggestionTurns.get(sessionID) ?? 0) !== turn) return;
+        continue;
+      }
+      const run: SuggestionRun = {
+        turn,
+        scratchID,
+        timer: setTimeout(() => {
+          this.logLine(`Follow-up suggestion for ${sessionID} timed out`);
+          this.abandonSuggestion(sessionID);
+        }, SUGGESTION_TIMEOUT_MS)
+      };
+      if (typeof run.timer.unref === "function") run.timer.unref();
+      this.suggestionRuns.set(sessionID, run);
+      this.logLine(`Follow-up suggestion started: ${sessionID} → ${scratchID}`);
+      return;
+    }
+  }
+
+  /** A newer prompt arrived: abort the in-flight run (interrupt + delete). */
+  private abandonSuggestion(targetID: string): void {
+    const run = this.suggestionRuns.get(targetID);
+    if (!run) return;
+    clearTimeout(run.timer);
+    this.suggestionRuns.delete(targetID);
+    this.cancelSuggestionScratch(run.scratchID, true);
+  }
+
+  /**
+   * The scratch session settled (idle or error): read the reply, clean up
+   * (interrupt if it is still running, then delete), broadcast the
+   * suggestion to the target session's composer.
+   */
+  private finishSuggestion(scratchID: string, errored: boolean): void {
+    const target = this.suggestionScratch.get(scratchID);
+    const run = target ? this.suggestionRuns.get(target) : undefined;
+    if (!target || !run || run.scratchID !== scratchID) return; // cleaned up
+    const st = this.sessionStates.get(scratchID);
+    const raw = st ? extractSuggestionText(st) : "";
+    clearTimeout(run.timer);
+    this.suggestionRuns.delete(target);
+    this.cancelSuggestionScratch(scratchID, errored);
+    if (errored) {
+      this.logLine(`Follow-up suggestion failed (target ${target})`);
+      return;
+    }
+    const text = normalizeSuggestion(raw);
+    if (text.length === 0) {
+      this.logLine(`Follow-up suggestion for ${target}: no usable reply`);
+      return;
+    }
+    if ((this.suggestionTurns.get(target) ?? 0) !== run.turn) {
+      this.logLine(`Follow-up suggestion for ${target}: stale, discarded`);
+      return;
+    }
+    this.logLine(`Follow-up suggestion for ${target}: ${text}`);
+    this.broadcast({ type: "suggestion", sessionID: target, text });
+  }
+
+  /** Deregisters the scratch session and removes it from the server. */
+  private cancelSuggestionScratch(scratchID: string, interrupted: boolean): void {
+    const target = this.suggestionScratch.get(scratchID);
+    if (target) {
+      const run = this.suggestionRuns.get(target);
+      if (run && run.scratchID === scratchID) {
+        clearTimeout(run.timer);
+        this.suggestionRuns.delete(target);
+      }
+    }
+    this.suggestionScratch.delete(scratchID);
+    this.sessionStates.delete(scratchID);
+    const s = this.sessions;
+    if (!s) return;
+    // Best effort – the server keeps running after the extension host is
+    // disposed, so the scratch session must not be left behind.
+    const interrupt = interrupted
+      ? s.interrupt(scratchID).catch(() => undefined)
+      : Promise.resolve(undefined);
+    void interrupt.then(() => s.deleteSession(scratchID)).catch(() => undefined);
+  }
+
+  /** Model for the scratch session: override setting, else the session model. */
+  private suggestionModelRef(): ModelRef | null {
+    const override = this.cfg?.followUpSuggestionsModel ?? "";
+    if (override.trim().length > 0) return parseModelRef(override.trim()) ?? null;
+    return this.effectiveModelRef();
   }
 
   /**
@@ -1590,6 +1781,7 @@ export class ChatController {
    * cards or idle cancel a running timer.
    */
   private maybeScheduleStuckCheck(sessionID: string): void {
+    if (this.suggestionScratch.has(sessionID)) return; // scratch session
     const st = this.sessionStates.get(sessionID);
     if (!st || !st.busy || st.pendingQuestions.size > 0 || st.pendingPermissions.size > 0) {
       this.cancelStuckCheck(sessionID);
@@ -1758,6 +1950,8 @@ export class ChatController {
         )
       );
       list = infos
+        // Scratch sessions for follow-up suggestions are never shown.
+        .filter((info) => !this.suggestionScratch.has(info.id))
         // Child sessions (subagents) appear as a card in the parent chat.
         .filter((info) => typeof info.parentID !== "string" || inUse.has(info.id))
         .filter(
@@ -2111,6 +2305,7 @@ export class ChatController {
       const input = toPromptInput(trimmed, this.collectSendAttachments(chips));
       // "Stop and send": interrupt the running reply first.
       if (delivery === "interrupt" && this.sessionStates.get(sessionID)?.busy) {
+        this.suggestionSkipped.add(sessionID);
         await s.interrupt(sessionID);
       } else if (delivery === "steer" || delivery === "queue") {
         input.delivery = delivery;
@@ -2226,6 +2421,7 @@ export class ChatController {
     const s = this.sessions;
     if (!id || !s) return;
     if (target !== undefined) this.setActive(id);
+    this.suggestionSkipped.add(id);
     try {
       await s.interrupt(id);
     } catch (err) {
@@ -3895,6 +4091,12 @@ export class ChatController {
     this.panelWebview = null;
     this.webviews.clear();
     this.webviewSessions.clear();
+    for (const run of this.suggestionRuns.values()) {
+      clearTimeout(run.timer);
+      this.cancelSuggestionScratch(run.scratchID, true);
+    }
+    this.suggestionRuns.clear();
+    this.suggestionScratch.clear();
     this.sessionStates.clear();
     this.pendingEvents.clear();
   }

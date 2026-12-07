@@ -31,6 +31,10 @@ export interface ServerConfig {
   autoStartServer: boolean;
   /** Command for "opencode" – name on the PATH or absolute path. */
   serverCommand: string;
+  /** Suggested follow-up prompt after the agent's final reply (off by default). */
+  followUpSuggestions: boolean;
+  /** Model override for follow-up suggestions ("" = session model). */
+  followUpSuggestionsModel: string;
   /**
    * true: the target came from service discovery (OpenCode desktop app,
    * `opencode serve --service`). The extension must not start its own
@@ -72,6 +76,10 @@ function readConfig(): ServerConfig {
   const includeWorkspace = cfg.get<boolean>("includeWorkspace", false);
   const autoStartServer = cfg.get<boolean>("autoStartServer", true);
   const serverCommand = cfg.get<string>("serverCommand", "opencode");
+  // Off by default: one extra model call per finished turn (cost + latency).
+  const followUpSuggestions = cfg.get<boolean>("followUpSuggestions", true);
+  // "" = follow the session model (or the defaultModel setting).
+  const followUpSuggestionsModel = cfg.get<string>("followUpSuggestionsModel", "");
   // Raw setting value; get() replaces it with the effective password.
   const password = cfg.get<string>("password", "");
   return {
@@ -81,7 +89,9 @@ function readConfig(): ServerConfig {
     defaultModel,
     includeWorkspace,
     autoStartServer,
-    serverCommand
+    serverCommand,
+    followUpSuggestions,
+    followUpSuggestionsModel
   };
 }
 

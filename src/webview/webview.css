@@ -2490,6 +2490,12 @@ html[dir="rtl"] .settings-wrap {
   text-overflow: ellipsis;
 }
 
+/* Follow-up prompt suggestion shown as placeholder (accepted with Tab). */
+.chat-input--suggestion::placeholder {
+  font-style: italic;
+  opacity: 0.9;
+}
+
 .chat-input:disabled {
   opacity: 0.6;
 }

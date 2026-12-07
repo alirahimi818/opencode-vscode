@@ -495,6 +495,9 @@ const EN = {
   inputPlaceholder: "Ask OpenCode… (/ for commands)",
   inputHint: "Enter sends · Shift+Enter adds a line · / opens commands and skills",
   inputAriaLabel: "Message",
+  /** Placeholder prefix while a follow-up prompt suggestion is shown. */
+  suggestionPrefix: "↹",
+  suggestionHint: "Suggested next prompt – Tab fills the input, Esc dismisses",
   commandsLabel: "Commands",
   openCommands: "Open command menu",
   send: "Send",
@@ -1096,6 +1099,9 @@ const DE: Record<keyof typeof EN, string> = {
   inputPlaceholder: "OpenCode fragen… (/ für Befehle)",
   inputHint: "Enter sendet · Shift+Enter neue Zeile · / öffnet Befehle und Skills",
   inputAriaLabel: "Nachricht",
+  /** Placeholder prefix while a follow-up prompt suggestion is shown. */
+  suggestionPrefix: "↹",
+  suggestionHint: "Vorschlag für den nächsten Prompt – Tab füllt das Eingabefeld, Esc lehnt ab",
   commandsLabel: "Befehle",
   openCommands: "Befehlsmenü öffnen",
   send: "Senden",
