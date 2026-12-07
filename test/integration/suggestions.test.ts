@@ -8,6 +8,11 @@
  * session settles it broadcasts the normalized suggestion to the target
  * composer and deletes the scratch session. A newer user prompt abandons the
  * in-flight run (interrupt + delete) and the stale reply is not broadcast.
+ *
+ * Edge cases covered: the `followUpSuggestionsModel` override reaches the
+ * scratch session's create request; a final reply without assistant text
+ * (tool-only) and a user stop do not start a scratch; a scratch session
+ * error is discarded and the scratch is cleaned up.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ModelV2Info } from "@opencode-ai/sdk/v2/types";
@@ -309,6 +314,119 @@ describe("follow-up suggestions (mock server)", () => {
     ).toBe(true);
     // And the stale run must not broadcast a suggestion.
     await new Promise((r) => setTimeout(r, 120));
+    expect(webview.suggestion()).toBeUndefined();
+  });
+
+  it("creates the scratch session with the overridden model", async () => {
+    // Rebuild with a model override.
+    if (h) await h.dispose();
+    h = null;
+    h = await makeHarness({ followUpSuggestionsModel: "acme/fast" });
+    const { mock, targetID } = h;
+    driveTurn(mock, targetID, "Done.");
+    const scratch = await waitScratchReady(mock, targetID);
+    // The scratch's create request (agent "title") carries the override.
+    const create = mock.requests.find(
+      (r) =>
+        r.method === "POST" &&
+        r.path === "/api/session" &&
+        (r.body as { agent?: string } | undefined)?.agent === "title"
+    );
+    expect((create?.body as { model?: unknown } | undefined)?.model).toEqual({
+      providerID: "acme",
+      id: "fast"
+    });
+    // The normal flow still completes and the scratch is removed.
+    driveTurn(mock, scratch, "Run the tests.", "title");
+    await waitFor(() => !mock.hasSession(scratch));
+  });
+
+  it("does not start a scratch for a final reply without assistant text", async () => {
+    const { mock, webview, targetID } = h!;
+    // A turn that only calls a tool: no text parts at all.
+    const msg = `msg_tool_${targetID}`;
+    mock.sendEvent("session.step.started", {
+      sessionID: targetID,
+      assistantMessageID: msg,
+      agent: "build",
+      started: 1
+    });
+    mock.sendEvent("session.tool.called", {
+      sessionID: targetID,
+      assistantMessageID: msg,
+      callID: "call_1",
+      tool: "bash",
+      input: { command: "npm test" }
+    });
+    mock.sendEvent("session.tool.success", {
+      sessionID: targetID,
+      assistantMessageID: msg,
+      callID: "call_1"
+    });
+    mock.sendEvent("session.execution.succeeded", { sessionID: targetID });
+    // Give any (buggy) async start a chance to run.
+    await new Promise((r) => setTimeout(r, 120));
+    expect(mock.sessionIDs()).toHaveLength(1);
+    expect(webview.suggestion()).toBeUndefined();
+  });
+
+  it("discards the suggestion and cleans up the scratch on a scratch error", async () => {
+    const { mock, webview, targetID } = h!;
+    driveTurn(mock, targetID, "Done.");
+    const scratch = await waitScratchReady(mock, targetID);
+    mock.sendEvent("session.error", {
+      sessionID: scratch,
+      error: { name: "ModelError", data: { message: "provider down" } }
+    });
+    // The scratch is interrupted and deleted.
+    await waitFor(() => !mock.hasSession(scratch));
+    expect(
+      mock.requests.some(
+        (r) => r.method === "POST" && r.path === `/api/session/${scratch}/interrupt`
+      )
+    ).toBe(true);
+    // … and no suggestion is broadcast.
+    await new Promise((r) => setTimeout(r, 100));
+    expect(webview.suggestion()).toBeUndefined();
+  });
+
+  it("no suggestion after the user stops the reply (interrupted turn)", async () => {
+    const { mock, webview, targetID } = h!;
+    const msg = `msg_stop_${targetID}`;
+    mock.sendEvent("session.step.started", {
+      sessionID: targetID,
+      assistantMessageID: msg,
+      agent: "build",
+      started: 1
+    });
+    mock.sendEvent("session.text.started", {
+      sessionID: targetID,
+      assistantMessageID: msg,
+      ordinal: 0
+    });
+    mock.sendEvent("session.text.delta", {
+      sessionID: targetID,
+      assistantMessageID: msg,
+      ordinal: 0,
+      delta: "Working on it"
+    });
+    // The user stops the running reply.
+    await h!.controller.stop();
+    expect(
+      mock.requests.some(
+        (r) => r.method === "POST" && r.path === `/api/session/${targetID}/interrupt`
+      )
+    ).toBe(true);
+    // The interrupted step ends: idle, but no suggestion for the partial reply.
+    mock.sendEvent("session.text.ended", {
+      sessionID: targetID,
+      assistantMessageID: msg,
+      ordinal: 0,
+      text: "Working on it"
+    });
+    mock.sendEvent("session.execution.succeeded", { sessionID: targetID });
+    await new Promise((r) => setTimeout(r, 120));
+    expect(mock.sessionIDs()).toHaveLength(1);
     expect(webview.suggestion()).toBeUndefined();
   });
 });
