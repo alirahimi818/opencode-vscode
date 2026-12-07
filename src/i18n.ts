@@ -266,7 +266,7 @@ const EN = {
   tabRules: "Chat rules",
   worktreeNew: "New chat in worktree",
   worktreeHint:
-    "A separate copy of the project (git worktree): the agent's changes don't touch your folder, so several chats can work in parallel. It starts at the current commit – ask the agent to create a branch, or enter an existing one.",
+    "A separate copy of the project (git worktree): the agent's changes don't touch your folder, so several chats can work in parallel. Without a branch the chat starts on a new branch named like the worktree; enter an existing branch to check it out instead.",
   worktreeNameLabel: "Name",
   worktreeNamePlaceholder: "e.g. fix-login",
   worktreeBranchPlaceholder: "Existing branch (optional)",
@@ -867,7 +867,7 @@ const DE: Record<keyof typeof EN, string> = {
   tabRules: "Chat-Regeln",
   worktreeNew: "Neuer Chat im Worktree",
   worktreeHint:
-    "Eine eigene Kopie des Projekts (Git-Worktree): Änderungen des Agenten berühren deinen Ordner nicht, so können mehrere Chats parallel arbeiten. Sie startet beim aktuellen Commit – lass den Agenten einen Branch anlegen oder gib einen vorhandenen an.",
+    "Eine eigene Kopie des Projekts (Git-Worktree): Änderungen des Agenten berühren deinen Ordner nicht, so können mehrere Chats parallel arbeiten. Ohne Branch startet der Chat auf einem neuen Branch mit dem Namen des Worktrees; ein vorhandener Branch wird stattdessen ausgecheckt.",
   worktreeNameLabel: "Name",
   worktreeNamePlaceholder: "z. B. fix-login",
   worktreeBranchPlaceholder: "Vorhandener Branch (optional)",

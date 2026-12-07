@@ -3704,11 +3704,12 @@ it("worktrees: form validates the name, row badge removes (again with force), ch
     projectAvailable: true
   });
   await new Promise((r) => setTimeout(r, 10));
+  // Chat list button opens the modal.
   const toggle = document.querySelector<HTMLButtonElement>(".session-worktree-new")!;
   expect(toggle.hidden).toBe(false);
   toggle.click();
-  const form = document.querySelector<HTMLFormElement>(".worktree-form")!;
-  expect(form.hidden).toBe(false);
+  const form = document.querySelector<HTMLFormElement>(".worktree-modal-box")!;
+  expect(form.closest<HTMLElement>(".worktree-modal")!.hidden).toBe(false);
   const [name, branch] = Array.from(form.querySelectorAll<HTMLInputElement>("input"));
   name!.value = "bad name";
   form.dispatchEvent(new Event("submit", { cancelable: true }));
@@ -3718,6 +3719,8 @@ it("worktrees: form validates the name, row badge removes (again with force), ch
   branch!.value = "main";
   form.dispatchEvent(new Event("submit", { cancelable: true }));
   expect(posts).toContainEqual({ type: "newWorktreeChat", name: "feature-y", branch: "main" });
+  // Submit closes the modal.
+  expect(form.closest<HTMLElement>(".worktree-modal")!.hidden).toBe(true);
 
   // Badge only on the worktree chat; removal asks inline, dirty asks again with force.
   const badges = document.querySelectorAll(".session-worktree");
@@ -3756,6 +3759,56 @@ it("worktrees: form validates the name, row badge removes (again with force), ch
   expect(chip.textContent).toBe("feature-x");
   chip.click();
   expect(posts).toContainEqual({ type: "openWorktree", directory: WT });
+});
+
+it("worktrees: row badge shows the branch; openWorktreeModal opens the prefilled modal", async () => {
+  vi.resetModules();
+  installVsCodeApi();
+  posts.length = 0;
+  document.body.innerHTML = '<div id="root"></div>';
+  document.documentElement.setAttribute("data-locale", "en");
+  await import("../../src/webview/webview");
+  const send = (data: unknown): void => {
+    window.dispatchEvent(new MessageEvent("message", { data }));
+  };
+  const WT = "/data/opencode/worktree/p/feature-x";
+  send({ type: "connection", status: "connected" });
+  send({
+    type: "sessionList",
+    sessions: [
+      {
+        id: "ses_wt",
+        title: "In worktree",
+        updated: 1,
+        location: WT,
+        worktree: "feature-x",
+        branch: "feat-x"
+      }
+    ],
+    activeID: null,
+    scope: "project",
+    projectAvailable: true
+  });
+  await new Promise((r) => setTimeout(r, 10));
+  // The badge shows worktree + branch (hidden when the two are equal).
+  const badge = document.querySelector<HTMLElement>(".session-worktree")!;
+  expect(badge.textContent).toBe("feature-x· feat-x");
+
+  // Command: opens the modal with a generated default name.
+  send({ type: "openWorktreeModal" });
+  await new Promise((r) => setTimeout(r, 10));
+  const modal = document.querySelector<HTMLElement>(".worktree-modal")!;
+  expect(modal.hidden).toBe(false);
+  const form = document.querySelector<HTMLFormElement>(".worktree-modal-box")!;
+  const [name, branch] = Array.from(form.querySelectorAll<HTMLInputElement>("input"));
+  expect(name!.value).toMatch(/^wt-\d{8}-\d{4}$/);
+  // Choosing a branch takes over the name while it still holds the default.
+  branch!.value = "feature/foo";
+  branch!.dispatchEvent(new Event("input", { bubbles: true }));
+  expect(name!.value).toBe("feature-foo");
+  // Escape and backdrop close the modal.
+  modal.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  expect(modal.hidden).toBe(true);
 });
 
 it("branch chip follows chatState/gitBranch; worktree form suggests branches and keeps input", async () => {
@@ -3829,14 +3882,14 @@ it("branch chip follows chatState/gitBranch; worktree form suggests branches and
   expect(posts).toEqual([{ type: "listBranches" }]);
   send({ type: "branches", branches: ["main", "origin/main"] });
   await flush();
-  const form = document.querySelector<HTMLFormElement>(".worktree-form")!;
+  const form = document.querySelector<HTMLFormElement>(".worktree-modal-box")!;
   const [name, branch] = Array.from(form.querySelectorAll<HTMLInputElement>("input"));
   const list = document.getElementById(branch!.getAttribute("list")!)!;
   expect(Array.from(list.querySelectorAll("option")).map((o) => o.value)).toEqual([
     "main",
     "origin/main"
   ]);
-  // A list update while typing keeps the form (and asks for branches only once).
+  // A list update while typing keeps the modal (and asks for branches only once).
   name!.value = "half-typ";
   send({
     type: "sessionList",

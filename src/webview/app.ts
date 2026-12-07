@@ -39,6 +39,22 @@ import { WORKTREE_NAME } from "../protocol";
 /** Tools the server can move to the background (live verified: shell). */
 const BACKGROUND_TOOLS = new Set(["shell", "bash"]);
 
+/** Default name for a new worktree chat (local time): `wt-YYYYMMDD-HHMM`. */
+function defaultWorktreeName(): string {
+  const d = new Date();
+  const p = (n: number): string => String(n).padStart(2, "0");
+  return `wt-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`;
+}
+
+/** Existing branch → valid worktree name (`feature/x` → `feature-x`). */
+function branchToWorktreeName(branch: string): string {
+  return branch
+    .replace(/[^A-Za-z0-9._-]+/g, "-")
+    .replace(/^[^A-Za-z0-9]+/, "")
+    .replace(/\.+$/, "")
+    .slice(0, 63);
+}
+
 /** Entry of the "/" menu: server command, skill, or management action. */
 type SlashEntry =
   | { kind: "command"; name: string; description?: string }
@@ -301,12 +317,21 @@ export class ChatApp {
   private todoEnabled: boolean | undefined;
   private changesToggle!: HTMLElement;
   private worktreeChip!: HTMLButtonElement;
+  /** Header button (next to "new chat"): new chat in a worktree (modal). */
+  private worktreeNewBtn!: HTMLButtonElement;
   private branchChip!: HTMLElement;
-  /** Branch names for the worktree form (`branches`, loaded when it opens). */
+  /** Branch names for the worktree modal (`branches`, loaded when it opens). */
   private branchList?: HTMLDataListElement;
+  private branchNames: string[] = [];
   private worktreeToggle!: HTMLButtonElement;
-  private worktreeForm!: HTMLFormElement;
-  private worktreeFormOpen = false;
+  /** Worktree modal (rebuilt on every open, hidden while closed). */
+  private worktreeModal: HTMLElement | null = null;
+  private worktreeNameInput!: HTMLInputElement;
+  private worktreeBranchInput!: HTMLInputElement;
+  private worktreeCreateBtn!: HTMLButtonElement;
+  private worktreeError: HTMLElement | null = null;
+  /** The generated name currently prefilled (branch sync only while default). */
+  private worktreeDefaultName = "";
   /** Worktree whose removal needs force (server: uncommitted changes). */
   private dirtyWorktree: string | null = null;
   /** Server totals per session (`session.usage.updated`, cumulative). */
@@ -474,6 +499,12 @@ export class ChatApp {
     const newBtn = iconButton("plus", t(this.locale, "newChatTab"), () =>
       this.post({ type: "newChatTab" })
     );
+    // New chat in its own worktree (opens the modal): a sibling of "new
+    // chat", so next to it – only with a project.
+    this.worktreeNewBtn = iconButton("layers-plus", t(this.locale, "worktreeNew"), () =>
+      this.openWorktreeModal()
+    );
+    this.worktreeNewBtn.hidden = true;
     const editorBtn = iconButton("tab", t(this.locale, "openEditorTab"), () =>
       this.post({ type: "openInEditor" })
     );
@@ -493,6 +524,7 @@ export class ChatApp {
       this.searchToggle,
       this.changesToggle,
       newBtn,
+      this.worktreeNewBtn,
       editorBtn,
       this.settingsWrap
     );
@@ -547,18 +579,11 @@ export class ChatApp {
       el("span", undefined, t(this.locale, "worktreeNew"))
     );
     this.worktreeToggle.hidden = true;
-    this.worktreeToggle.addEventListener("click", () => {
-      this.worktreeFormOpen = !this.worktreeFormOpen;
-      this.renderWorktreeForm();
-      if (this.worktreeFormOpen) this.worktreeForm.querySelector("input")?.focus();
-    });
-    this.worktreeForm = el("form", "worktree-form");
-    this.worktreeForm.hidden = true;
+    this.worktreeToggle.addEventListener("click", () => this.openWorktreeModal());
     this.sessionPanel.append(
       this.sessionSearch,
       this.sessionScopeBar,
       this.worktreeToggle,
-      this.worktreeForm,
       this.sessionList
     );
 
@@ -2703,18 +2728,18 @@ export class ChatApp {
         this.renderBranchChip();
         break;
       case "branches":
-        this.branchList?.replaceChildren(
-          ...raw.branches.map((b) => {
-            const o = document.createElement("option");
-            o.value = b;
-            return o;
-          })
-        );
+        this.branchNames = raw.branches;
+        this.fillBranchList();
         break;
       case "worktreeDirty":
         this.dirtyWorktree = raw.directory;
         this.renderSessionList();
         break;
+      case "openWorktreeModal": {
+        // Command: open the worktree modal, name selected.
+        this.openWorktreeModal();
+        break;
+      }
       case "sessionTotals":
         this.totals.set(raw.sessionID, raw.totals);
         if (raw.sessionID === this.state.activeSessionID) this.renderUsage();
@@ -3312,61 +3337,141 @@ export class ChatApp {
     this.branchChip.setAttribute("aria-label", tip);
   }
 
-  /** Inline form "New chat in worktree" (name + optional existing branch). */
-  private renderWorktreeForm(): void {
+  /** Modal "New chat in worktree" (name + optional existing branch). */
+  private openWorktreeModal(): void {
+    if (!this.state.projectAvailable) return;
+    // Built per open: labels always match the current locale.
+    this.worktreeModal?.remove();
+    const modal = this.buildWorktreeModal();
+    this.worktreeModal = modal;
+    this.root?.appendChild(modal);
+    // Fresh values on each open; the generated name is selected on focus, so
+    // Create works with one Enter. A branch entered below takes over the
+    // name while the field still holds the default.
+    this.worktreeDefaultName = defaultWorktreeName();
+    this.worktreeNameInput.value = this.worktreeDefaultName;
+    this.worktreeBranchInput.value = "";
+    const create = this.worktreeCreateBtn;
+    create.disabled = false;
+    create.textContent = t(this.locale, "worktreeCreate");
+    this.worktreeNameInput.focus();
+    this.worktreeNameInput.select();
+    // Only existing branches work – suggest them (`listBranches`).
+    this.post({ type: "listBranches" });
+  }
+
+  private closeWorktreeModal(): void {
+    if (this.worktreeModal && !this.worktreeModal.hidden) {
+      this.worktreeModal.hidden = true;
+      this.worktreeNewBtn.focus();
+    }
+  }
+
+  private buildWorktreeModal(): HTMLElement {
     const L = this.locale;
-    this.worktreeToggle.hidden = !this.state.projectAvailable;
-    this.worktreeToggle.setAttribute("aria-expanded", String(this.worktreeFormOpen));
-    const form = this.worktreeForm;
-    const wasOpen = !form.hidden;
-    form.hidden = !this.worktreeFormOpen || !this.state.projectAvailable;
-    if (form.hidden) return;
-    // Already open: keep it (every chat-list update lands here – rebuilding
-    // would wipe what is being typed).
-    if (wasOpen && form.childElementCount > 0) return;
-    form.replaceChildren();
+    const overlay = el("div", "worktree-modal");
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-modal", "true");
+    overlay.setAttribute("aria-label", t(L, "worktreeNew"));
+    overlay.addEventListener("mousedown", (e) => {
+      if (e.target === overlay) this.closeWorktreeModal();
+    });
+    overlay.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        this.closeWorktreeModal();
+      }
+    });
+    const box = el("form", "worktree-modal-box");
+    box.addEventListener("submit", (e) => {
+      e.preventDefault();
+      this.submitWorktree();
+    });
+    const head = el("div", "worktree-modal-head");
+    head.append(icon("layers", 15), el("span", "worktree-modal-title", t(L, "worktreeNew")));
+    head.appendChild(iconButton("x", t(L, "close"), () => this.closeWorktreeModal()));
+    const body = el("div", "worktree-modal-body");
+    body.appendChild(el("div", "worktree-hint", t(L, "worktreeHint")));
+    const row = el("div", "worktree-modal-row");
     const name = document.createElement("input");
     name.className = "cm-input";
     name.placeholder = t(L, "worktreeNamePlaceholder");
     name.setAttribute("aria-label", t(L, "worktreeNameLabel"));
     name.autocomplete = "off";
     name.spellcheck = false;
+    this.worktreeNameInput = name;
     const branch = document.createElement("input");
     branch.className = "cm-input";
     branch.placeholder = t(L, "worktreeBranchPlaceholder");
     branch.setAttribute("aria-label", t(L, "worktreeBranchPlaceholder"));
     branch.autocomplete = "off";
     branch.spellcheck = false;
+    this.worktreeBranchInput = branch;
+    const syncName = (): void => {
+      const fromBranch = branchToWorktreeName(branch.value.trim());
+      if (fromBranch !== "" && name.value === this.worktreeDefaultName) {
+        name.value = fromBranch;
+      }
+    };
+    branch.addEventListener("input", syncName);
+    branch.addEventListener("change", syncName);
     // Only existing branches work – suggest them (`listBranches`).
     const branchList = document.createElement("datalist");
     branchList.id = "worktree-branches";
     branch.setAttribute("list", branchList.id);
     this.branchList = branchList;
-    this.post({ type: "listBranches" });
+    this.fillBranchList();
+    row.append(name, branch, branchList);
+    body.appendChild(row);
     const error = el("div", "worktree-error");
     error.hidden = true;
+    this.worktreeError = error;
+    body.appendChild(error);
+    const foot = el("div", "worktree-modal-foot");
+    const cancel = el("button", "cm-btn ghost", t(L, "cancel"));
+    cancel.type = "button";
+    cancel.addEventListener("click", () => this.closeWorktreeModal());
     const create = el("button", "cm-btn primary", t(L, "worktreeCreate"));
     create.type = "submit";
-    form.onsubmit = (e) => {
-      e.preventDefault();
-      const n = name.value.trim();
-      if (!WORKTREE_NAME.test(n) || n.includes("..")) {
-        error.textContent = t(L, "worktreeNameInvalid");
-        error.hidden = false;
-        name.focus();
-        return;
-      }
-      const b = branch.value.trim();
-      create.disabled = true;
-      create.textContent = t(L, "worktreeCreating");
-      this.post({ type: "newWorktreeChat", name: n, ...(b ? { branch: b } : {}) });
-      this.worktreeFormOpen = false;
-      form.hidden = true;
-      this.closeSessions();
-    };
-    const row = el("div", "worktree-form-row");
-    row.append(name, branch, branchList, create);
-    form.append(el("div", "worktree-hint", t(L, "worktreeHint")), row, error);
+    this.worktreeCreateBtn = create;
+    foot.append(cancel, create);
+    box.append(head, body, foot);
+    overlay.appendChild(box);
+    return overlay;
+  }
+
+  /** Submit the modal: validate, then create (close immediately – the new
+   *  session arrives as the active session; errors surface as notifications). */
+  private submitWorktree(): void {
+    const L = this.locale;
+    const n = this.worktreeNameInput.value.trim();
+    if (!WORKTREE_NAME.test(n) || n.includes("..")) {
+      this.showWorktreeError(t(L, "worktreeNameInvalid"));
+      this.worktreeNameInput.focus();
+      return;
+    }
+    const b = this.worktreeBranchInput.value.trim();
+    this.worktreeCreateBtn.disabled = true;
+    this.worktreeCreateBtn.textContent = t(L, "worktreeCreating");
+    this.post({ type: "newWorktreeChat", name: n, ...(b ? { branch: b } : {}) });
+    this.closeWorktreeModal();
+  }
+
+  private fillBranchList(): void {
+    this.branchList?.replaceChildren(
+      ...this.branchNames.map((b) => {
+        const o = document.createElement("option");
+        o.value = b;
+        return o;
+      })
+    );
+  }
+
+  private showWorktreeError(text: string): void {
+    if (!this.worktreeError) return;
+    this.worktreeError.textContent = text;
+    this.worktreeError.hidden = false;
   }
 
   /** Inline confirm in a row: remove the chat's worktree (again with force if dirty). */
@@ -3402,7 +3507,8 @@ export class ChatApp {
   private renderSessionScope(): void {
     // Without a project only "All" and "Archived" make sense.
     this.sessionScopeBar.hidden = false;
-    this.renderWorktreeForm();
+    this.worktreeToggle.hidden = !this.state.projectAvailable;
+    this.worktreeNewBtn.hidden = !this.state.projectAvailable;
     for (const b of Array.from(this.sessionScopeBar.children) as HTMLElement[]) {
       if (b.dataset.scope === "project") b.hidden = !this.state.projectAvailable;
       const on = b.dataset.scope === this.state.sessionScope;
@@ -3473,8 +3579,18 @@ export class ChatApp {
       if (s.worktree) {
         const badge = el("span", "session-worktree");
         badge.append(icon("layers", 11), el("span", undefined, s.worktree));
+        // Branch (live): hidden when it equals the worktree name – the
+        // badge name says it already.
+        if (s.branch && s.branch !== s.worktree) {
+          badge.append(el("span", "session-worktree-branch", "· " + s.branch));
+        }
         badge.title =
-          t(this.locale, "worktreeBadge", { name: s.worktree }) + "\n" + (s.location ?? "");
+          t(this.locale, "worktreeBadge", { name: s.worktree }) +
+          (s.branch && s.branch !== s.worktree
+            ? "\n" + t(this.locale, "branchTip", { branch: s.branch })
+            : "") +
+          "\n" +
+          (s.location ?? "");
         row.append(badge);
         wtRemove = iconButton("x", t(this.locale, "worktreeRemove"), () =>
           this.confirmWorktreeRemoval(s, row, false)

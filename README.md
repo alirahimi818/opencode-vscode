@@ -77,10 +77,10 @@ and the line above the input tells you what is still running.
   after the main answer; the list shows them with their runtime, lets you stop
   or continue them, and a long shell command can be sent **to background**
   while it runs.
-- **Git worktrees** – start a chat in its own copy of the project (optionally on
-  an existing branch). Several agents can work at the same time without
-  overwriting each other's files; the worktree chip opens the folder in a new
-  window.
+- **Git worktrees** – start a chat in its own copy of the project on its own
+  branch (a new branch with the worktree's name, or an existing one). Several
+  agents can work at the same time without overwriting each other's files; the
+  worktree chip opens the folder in a new window.
 
 | Subagents                                          | Background tasks                                      |
 | -------------------------------------------------- | ----------------------------------------------------- |

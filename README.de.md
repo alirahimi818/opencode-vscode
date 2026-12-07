@@ -80,10 +80,11 @@ Eingabefeld zeigt, was noch läuft.
   nach der Hauptantwort weiter; die Liste zeigt sie mit Laufzeit, stoppt oder
   setzt sie fort, und ein langer Shell-Befehl lässt sich während der Ausführung
   **in den Hintergrund** schicken.
-- **Git-Worktrees** – einen Chat in einer eigenen Kopie des Projekts starten
-  (optional auf einem bestehenden Branch). Mehrere Agenten arbeiten gleichzeitig,
-  ohne sich gegenseitig Dateien zu überschreiben; der Worktree-Chip öffnet den
-  Ordner in einem neuen Fenster.
+- **Git-Worktrees** – einen Chat in einer eigenen Kopie des Projekts starten –
+  jeder Chat auf seinem eigenen Branch (neu mit dem Namen des Worktrees oder
+  ein bestehender). Mehrere Agenten arbeiten gleichzeitig, ohne sich
+  gegenseitig Dateien zu überschreiben; der Worktree-Chip öffnet den Ordner in
+  einem neuen Fenster.
 
 | Subagenten                                            | Hintergrund-Aufgaben                                      |
 | ----------------------------------------------------- | --------------------------------------------------------- |

@@ -4,6 +4,31 @@ All notable changes to this project are documented in this file. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.7.0] – 2026-12-07
+
+### Added
+
+- **Worktree chats on their own branch:** A worktree chat without an
+  explicit branch now starts on a new branch with the worktree's name
+  (created in the main checkout from the current commit; the server
+  only accepts existing branches). Name == branch, so merging is a
+  plain `git merge <name>`; the branch chip shows it from the first
+  message. If git fails (no git, no repository, colliding name) the
+  worktree starts detached as before.
+- **Branch in the chat list:** The worktree badge on a session row now
+  shows the branch the chat currently works on (`name · branch`),
+  updated live when the agent switches branches.
+- **Worktree modal:** "New chat in worktree" is now a small modal
+  instead of an inline form in the chat list. It opens from a
+  layers-plus icon in the header (next to the regular "new chat"
+  button, only with a project), from the chat list, or from the
+  command palette `OpenCode Chat: New Chat in Worktree` (active
+  editor chat tab, otherwise the sidebar). Esc or a backdrop click
+  closes it. The name field is prefilled with a generated name
+  (`wt-YYYYMMDD-HHMM`, select-all on focus) – Create works with one
+  Enter. Choosing a branch in the second field takes over the name
+  while it still holds the default (`feature/x` → `feature-x`).
+
 ## [1.6.0] – 2026-12-07
 
 ### Added

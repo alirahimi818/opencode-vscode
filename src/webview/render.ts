@@ -101,6 +101,7 @@ export type IconName =
   | "diff"
   | "search"
   | "layers"
+  | "layers-plus"
   | "agents"
   | "chevron-up"
   | "chevron-down"
@@ -205,6 +206,9 @@ const ICON_PATHS: Record<IconName, string[]> = {
   ],
   // Layers (search also in thinking/tools/diffs)
   layers: ["M12 2l10 5-10 5L2 7z", "M2 17l10 5 10-5", "M2 12l10 5 10-5"],
+  // Plus over a layer stack: new chat in a worktree (a new layer of the
+  // project). Big strokes on purpose – this renders at 16 px in the header.
+  "layers-plus": ["M12 2.5v9", "M7.5 7h9", "M3 14l9 4.5 9-4.5", "M3 18l9 4.5 9-4.5"],
   "chevron-down": ["M6 9l6 6 6-6"],
   archive: ["M3 4h18v4H3z", "M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8", "M10 12h4"],
   unarchive: [

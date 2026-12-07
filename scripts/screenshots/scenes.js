@@ -718,7 +718,7 @@
       $(".session-worktree-new").click();
       send({ type: "branches", branches: ["main", "feat/payments", "origin/main"] });
       await wait();
-      const [name, branch] = Array.from(document.querySelectorAll(".worktree-form input"));
+      const [name, branch] = Array.from(document.querySelectorAll(".worktree-modal-box input"));
       type(name, "payments-api");
       type(branch, "feat/payments");
       name.blur();

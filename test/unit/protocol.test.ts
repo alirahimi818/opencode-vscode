@@ -491,6 +491,7 @@ const validExtensionMessages: ExtensionToWebview[] = [
   { type: "catalogStale", what: "mcp" },
   { type: "catalogStale", what: "instructions" },
   { type: "worktreeDirty", directory: "/data/opencode/worktree/p/x" },
+  { type: "openWorktreeModal" },
   { type: "gitBranch" },
   { type: "gitBranch", branch: { current: "feat", default: "main" } },
   { type: "branches", branches: [] },

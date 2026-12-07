@@ -747,6 +747,13 @@ export function activate(context: vscode.ExtensionContext): void {
       controller.createPanelTab(null);
       controller.focusPanelInput();
     }),
+    vscode.commands.registerCommand("opencodeChat.newWorktreeChat", async () => {
+      // The form lives in the chat list: the active editor chat tab,
+      // otherwise the sidebar.
+      const active = [...editorPanels.values()].find((p) => p.active);
+      if (!active) await vscode.commands.executeCommand("workbench.view.extension.opencodeChat");
+      controller.openWorktreeModal(active?.webview);
+    }),
     vscode.commands.registerCommand("opencodeChat.backgroundTasks", async () => {
       const active = [...editorPanels.values()].find((p) => p.active);
       if (!active) await vscode.commands.executeCommand("workbench.view.extension.opencodeChat");

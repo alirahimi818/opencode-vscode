@@ -231,6 +231,8 @@ interface Harness {
   commandList: ReturnType<typeof vi.fn>;
   agentList: ReturnType<typeof vi.fn>;
   switchAgent: ReturnType<typeof vi.fn>;
+  /** git in the workspace (branch pre-creation for worktree chats). */
+  gitEnsure: ReturnType<typeof vi.fn>;
   queue: EventQueue;
   subscribeCalls: AbortSignal[];
   memento: MementoLike & { map: Map<string, unknown> };
@@ -417,6 +419,9 @@ function makeHarness(options: { includeWorkspace?: boolean } = {}): Harness {
           headers: { "Content-Type": "application/json" }
         })
   );
+  // git in the workspace for worktree chats (branch pre-creation);
+  // undefined by default (no git → detached start).
+  const gitEnsure = vi.fn(async (_repoDir: string, _name: string) => undefined);
   vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
     const url = String(input);
     const method = String(init?.method ?? "GET").toUpperCase();
@@ -600,6 +605,7 @@ function makeHarness(options: { includeWorkspace?: boolean } = {}): Harness {
     commandList,
     agentList,
     switchAgent,
+    gitEnsure,
     queue: new EventQueue(),
     subscribeCalls: [],
     memento: makeMemento(),
@@ -643,7 +649,8 @@ function makeController(
       return Promise.resolve({ stream: h.queue.stream() });
     },
     stuckCheckDelayMs: options.stuckCheckDelayMs,
-    catalogRefreshDelayMs: options.catalogRefreshDelayMs
+    catalogRefreshDelayMs: options.catalogRefreshDelayMs,
+    ensureBranch: h.gitEnsure
   });
   return { controller, statuses, notified, log };
 }
@@ -4004,8 +4011,19 @@ describe("ChatController: providers", () => {
 describe("ChatController: git worktrees", () => {
   const WT = "/data/opencode/worktree/prj_1/feature-x";
 
-  it("newWorktreeChat creates the worktree, opens a chat in it and shows the chip", async () => {
+  it("newWorktreeChat creates branch + worktree, opens a chat in it and shows the chip", async () => {
     const h = makeHarness();
+    h.gitEnsure.mockResolvedValue("feature-x");
+    h.list.mockImplementation(async (params?: { directory?: string }) => {
+      const dir = params?.directory;
+      return ok({
+        data:
+          typeof dir === "string" && dir.startsWith("/data/opencode/worktree/")
+            ? [sessionInfo({ id: "ses_new", title: "New", location: { directory: dir } })]
+            : [sessionInfo()],
+        cursor: undefined
+      });
+    });
     h.create.mockResolvedValue(
       ok({ data: sessionInfo({ id: "ses_new", title: "New", location: { directory: WT } }) })
     );
@@ -4015,16 +4033,114 @@ describe("ChatController: git worktrees", () => {
     await connect(c);
     wv.send({ type: "newWorktreeChat", name: "feature-x" });
     await settle(8);
+    expect(h.gitEnsure).toHaveBeenCalledWith("/w/proj", "feature-x");
     const post = h.worktreeFetch.mock.calls.find(
       ([, init]) => (init as RequestInit | undefined)?.method === "POST"
     ) as [string, RequestInit] | undefined;
-    expect(JSON.parse(String(post?.[1].body))).toEqual({ projectID: "prj_1", name: "feature-x" });
+    expect(JSON.parse(String(post?.[1].body))).toEqual({
+      projectID: "prj_1",
+      name: "feature-x",
+      branch: "feature-x"
+    });
     const createArg = argOf(h.create) as { location?: { directory?: string } };
     expect(createArg.location?.directory).toBe(WT);
     const cs = wv.last("chatState");
     expect(cs && cs.type === "chatState" ? cs.worktree : undefined).toEqual({
       name: "feature-x",
       directory: WT
+    });
+    expect(cs && cs.type === "chatState" ? cs.branch : undefined).toMatchObject({
+      current: "feature-x"
+    });
+    // The row carries worktree + branch.
+    const sl = wv.last("sessionList");
+    const row =
+      sl && sl.type === "sessionList" ? sl.sessions.find((x) => x.id === "ses_new") : undefined;
+    expect(row).toMatchObject({ worktree: "feature-x", branch: "feature-x" });
+  });
+
+  it("an explicit branch skips branch creation; without git the worktree starts detached", async () => {
+    const h = makeHarness();
+    h.list.mockImplementation(async (params?: { directory?: string }) => {
+      const dir = params?.directory;
+      return ok({
+        data:
+          typeof dir === "string" && dir.startsWith("/data/opencode/worktree/")
+            ? [sessionInfo({ id: "ses_new", title: "New", location: { directory: dir } })]
+            : [sessionInfo()],
+        cursor: undefined
+      });
+    });
+    h.create.mockResolvedValue(
+      ok({ data: sessionInfo({ id: "ses_new", title: "New", location: { directory: WT } }) })
+    );
+    const c = makeController(h);
+    const wv = makeWebview();
+    c.controller.registerWebview(wv.wv);
+    await connect(c);
+    // Explicit branch: no local git call.
+    wv.send({ type: "newWorktreeChat", name: "x", branch: "main" });
+    await settle(8);
+    expect(h.gitEnsure).not.toHaveBeenCalled();
+    const post = h.worktreeFetch.mock.calls.find(
+      ([, init]) => (init as RequestInit | undefined)?.method === "POST"
+    ) as [string, RequestInit] | undefined;
+    expect(JSON.parse(String(post?.[1].body))).toMatchObject({ name: "x", branch: "main" });
+    // git unavailable (undefined): the worktree is created without a branch.
+    wv.send({ type: "newWorktreeChat", name: "y" });
+    await settle(8);
+    expect(h.gitEnsure).toHaveBeenCalledWith("/w/proj", "y");
+    const posts = h.worktreeFetch.mock.calls.filter(
+      ([, init]) => (init as RequestInit | undefined)?.method === "POST"
+    );
+    const last = posts.at(-1) as [string, RequestInit] | undefined;
+    expect(JSON.parse(String(last?.[1].body))).toEqual({ projectID: "prj_1", name: "y" });
+    const sl = wv.last("sessionList");
+    const row =
+      sl && sl.type === "sessionList" ? sl.sessions.find((x) => x.worktree === "y") : undefined;
+    expect(row?.id).toBe("ses_new");
+    expect(row?.branch).toBeUndefined();
+  });
+
+  it("openWorktreeModal posts the message to the target webview", () => {
+    const h = makeHarness();
+    const c = makeController(h);
+    const wv = makeWebview();
+    c.controller.registerWebview(wv.wv);
+    c.controller.openWorktreeModal(wv.wv);
+    expect(wv.last("openWorktreeModal")).toEqual({ type: "openWorktreeModal" });
+  });
+
+  it("a vcs.branch.updated event updates the worktree row in the session list", async () => {
+    const h = makeHarness();
+    h.worktrees.push(WT);
+    h.list.mockImplementation(async (params?: { directory?: string }) => {
+      const dir = params?.directory;
+      return ok({
+        data:
+          dir === WT
+            ? [sessionInfo({ id: "ses_wt", title: "In worktree", location: { directory: WT } })]
+            : [sessionInfo()],
+        cursor: undefined
+      });
+    });
+    const c = makeController(h);
+    const wv = makeWebview();
+    c.controller.registerWebview(wv.wv);
+    await connect(c);
+    await settle(8);
+    h.queue.push({
+      id: "evt_wt1",
+      type: "vcs.branch.updated",
+      data: { branch: "feat-x" },
+      location: { directory: WT }
+    } as unknown as V2Event);
+    await settle(8);
+    const sl = wv.last("sessionList");
+    const list = sl && sl.type === "sessionList" ? sl.sessions : [];
+    expect(list.find((x) => x.id === "ses_wt")).toMatchObject({
+      worktree: "feature-x",
+      branch: "feat-x"
     });
   });
 
@@ -4057,6 +4173,7 @@ describe("ChatController: git worktrees", () => {
     await connect(c);
     wv.send({ type: "newWorktreeChat", name: "x", branch: "nope" });
     await settle(8);
+    expect(h.gitEnsure).not.toHaveBeenCalled();
     const post = h.worktreeFetch.mock.calls.find(
       ([, init]) => (init as RequestInit | undefined)?.method === "POST"
     ) as [string, RequestInit] | undefined;

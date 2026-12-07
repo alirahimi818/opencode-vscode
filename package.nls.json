@@ -3,6 +3,7 @@
   "cmdOpen": "OpenCode Chat: Open Chat",
   "cmdOpenEditor": "OpenCode Chat: Open Chat in Editor",
   "cmdNewChat": "OpenCode Chat: New Chat",
+  "cmdNewWorktreeChat": "OpenCode Chat: New Chat in Worktree",
   "cmdStop": "OpenCode Chat: Stop Response",
   "cmdReconnect": "OpenCode Chat: Reconnect",
   "cmdDiagnose": "OpenCode Chat: Output Diagnostics",

@@ -475,6 +475,8 @@ export interface SessionSummary {
   busy?: boolean;
   /** The chat runs in a git worktree of the project (its name). */
   worktree?: string;
+  /** Branch the worktree chat works on (live, from `/api/vcs`). */
+  branch?: string;
 }
 
 /** Git worktree a chat runs in. */
@@ -836,6 +838,8 @@ export type ExtensionToWebview =
   | { type: "jobs"; jobs: JobView[] }
   /** Open the in-chat search (Ctrl+F / command). */
   | { type: "openSearch" }
+  /** Open the "new chat in worktree" modal (command). */
+  | { type: "openWorktreeModal" }
   /** Server features from the configuration (todo = `experimental.todo`). */
   | { type: "features"; todo: boolean }
   /**
@@ -1544,6 +1548,7 @@ export function isExtensionMessage(x: unknown): x is ExtensionToWebview {
     case "features":
       return typeof x.todo === "boolean";
     case "openSearch":
+    case "openWorktreeModal":
     case "openJobs":
       return Object.keys(x).length === 1;
     case "jobs":

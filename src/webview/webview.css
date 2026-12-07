@@ -4200,7 +4200,7 @@ mark.search-hit.current {
 .branch-chip[hidden],
 .worktree-chip[hidden],
 .session-worktree-new[hidden],
-.worktree-form[hidden] {
+.worktree-modal[hidden] {
   display: none;
 }
 
@@ -4223,25 +4223,66 @@ mark.search-hit.current {
   background: var(--vscode-toolbar-hoverBackground);
 }
 
-.worktree-form {
+/* ---------- Worktree modal ("new chat in worktree") ---------- */
+
+.worktree-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 24px 10px 10px;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.worktree-modal-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(480px, 100%);
+  max-height: 100%;
+  overflow: hidden;
+  padding: 12px 14px;
+  color: var(--vscode-foreground);
+  background: var(--vscode-editorWidget-background, var(--vscode-sideBar-background));
+  border: 1px solid var(--vscode-widget-border, var(--oc-panel-border));
+  border-radius: 10px;
+  box-shadow: var(--oc-shadow);
+}
+
+.worktree-modal-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.worktree-modal-head .icon-btn {
+  margin-inline-start: auto;
+}
+
+.worktree-modal-body {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin-bottom: 6px;
-  padding: 8px;
-  border: 1px solid var(--vscode-widget-border, var(--oc-panel-border));
-  border-radius: var(--oc-radius-sm);
 }
 
-.worktree-form-row {
+.worktree-modal-row {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
 
-.worktree-form-row .cm-input {
-  flex: 1 1 120px;
+.worktree-modal-row .cm-input {
+  flex: 1 1 140px;
   min-width: 0;
+}
+
+.worktree-modal-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
 }
 
 .worktree-hint {
@@ -4271,4 +4312,8 @@ mark.search-hit.current {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.session-worktree-branch {
+  opacity: 0.7;
 }

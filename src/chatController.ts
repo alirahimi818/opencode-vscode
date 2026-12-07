@@ -86,6 +86,7 @@ import {
 } from "./chat/sessions";
 import { EventStreamService, type SseStream } from "./chat/stream";
 import type { SessionFileDiff } from "./chat/sessions";
+import { ensureBranch } from "./git";
 import { buildClient } from "./server/client";
 import { ChatServerError, classifyError } from "./server/errors";
 import { parseModelRef } from "./modelref";
@@ -225,6 +226,12 @@ export interface ChatControllerOptions {
   catalogRefreshDelayMs?: number;
   /** Locale for localized messages (default German). */
   locale?: Locale;
+  /**
+   * Test override: branch creation for worktree chats (git in the
+   * workspace folder). Returns the branch to check out or undefined
+   * (worktree starts detached).
+   */
+  ensureBranch?: (repoDir: string, name: string) => Promise<string | undefined>;
 }
 
 const MAX_STATES = 30;
@@ -512,6 +519,8 @@ export class ChatController {
   private readonly catalogRefreshDelayMs: number;
   /** Locale for localized messages (default German). */
   private readonly locale: Locale;
+  /** Branch creation for worktree chats (git in the workspace; test override). */
+  private readonly ensureBranchFn: (repoDir: string, name: string) => Promise<string | undefined>;
   /** Active stuck checks per session (sessionID -> timer). */
   private readonly stuckChecks = new Map<string, ReturnType<typeof setTimeout>>();
   /** Follow-up suggestions: target session → in-flight run. */
@@ -540,6 +549,7 @@ export class ChatController {
     this.stuckCheckDelayMs = options.stuckCheckDelayMs ?? STUCK_CHECK_DELAY_MS;
     this.catalogRefreshDelayMs = options.catalogRefreshDelayMs ?? CATALOG_REFRESH_DELAY_MS;
     this.locale = options.locale ?? "de";
+    this.ensureBranchFn = options.ensureBranch ?? ensureBranch;
     const stored = this.state.get<unknown>(SELECTED_MODEL_KEY);
     this.selectedModel = isModelRefValue(stored) ? stored : null;
     const storedSession = this.state.get<string>(ACTIVE_SESSION_KEY);
@@ -1967,7 +1977,12 @@ export class ChatController {
             busy: active.has(info.id)
           });
           const wt = this.worktreeName(summary.location);
-          return wt ? { ...summary, worktree: wt } : summary;
+          if (!wt) return summary;
+          // Worktree rows show the branch too (`/api/vcs`, live-tracked).
+          const branch = summary.location
+            ? this.gitBranches.get(summary.location)?.current
+            : undefined;
+          return { ...summary, worktree: wt, ...(branch ? { branch } : {}) };
         });
     } catch {
       return; // Server currently unreachable: keep the old list.
@@ -2621,6 +2636,12 @@ export class ChatController {
     if (wv) this.postTo(wv, { type: "openSearch" });
   }
 
+  /** Opens the "new chat in worktree" form in the target webview (command). */
+  openWorktreeModal(target?: WebviewLike): void {
+    const wv = target ?? this.panelWebview;
+    if (wv) this.postTo(wv, { type: "openWorktreeModal" });
+  }
+
   /** Reports the todo list state (`experimental.todo`) to all webviews. */
   setTodoEnabled(enabled: boolean): void {
     if (this.todoEnabled === enabled) return;
@@ -2758,9 +2779,11 @@ export class ChatController {
   }
 
   /**
-   * New chat in a fresh git worktree of the project: the server creates it
-   * (detached at the current commit, or on an existing `branch`), the chat
-   * session is created right in it and opened in the webview.
+   * New chat in a fresh git worktree of the project: without an explicit
+   * `branch` the chat gets one named like the worktree (created in the main
+   * checkout from the current HEAD – the server only accepts existing
+   * branches); with `branch` it starts on that one. The chat session is
+   * created right in the worktree and opened in the webview.
    */
   async newWorktreeChat(
     name: string,
@@ -2774,7 +2797,18 @@ export class ChatController {
       this.notify(t(this.locale, "worktreeNoProject"), "error");
       return;
     }
-    const directory = await s.createWorktree(pid, name, branch);
+    let wtBranch = branch;
+    if (!wtBranch) {
+      const ws = this.getWorkspace?.()?.path;
+      if (ws) {
+        wtBranch = await this.ensureBranchFn(ws, name);
+        if (!wtBranch) {
+          this.logLine(`Worktree ${name}: branch not created (git failed) – starts detached`);
+        }
+      }
+    }
+    const directory = await s.createWorktree(pid, name, wtBranch);
+    if (wtBranch) this.setGitBranch(directory, { current: wtBranch });
     this.worktreeDirs.set(directory, baseName(directory));
     this.logLine(`Worktree created: ${directory}`);
     const info = await s.createSession(
@@ -2785,7 +2819,11 @@ export class ChatController {
     this.applyPendingCreation(info.id, target);
     // Known before the list refresh, so chip and row show the worktree.
     this.sessionList = [
-      { ...sessionToSummary(info), worktree: baseName(directory) },
+      {
+        ...sessionToSummary(info),
+        worktree: baseName(directory),
+        ...(wtBranch ? { branch: wtBranch } : {})
+      },
       ...this.sessionList.filter((x) => x.id !== info.id)
     ];
     await this.openSession(info.id, target);
@@ -2851,11 +2889,23 @@ export class ChatController {
     }
   }
 
-  /** Stores a folder's branch and tells the webviews whose chat works there. */
+  /**
+   * Stores a folder's branch, updates the worktree rows in the chat list
+   * (they show the branch) and tells the webviews whose chat works there.
+   */
   private setGitBranch(dir: string, info: GitBranchView): void {
     const prev = this.gitBranches.get(dir);
     if (prev && prev.current === info.current && prev.default === info.default) return;
     this.gitBranches.set(dir, info);
+    // Worktree rows in the chat list show the branch too (live) – only
+    // re-broadcast if a row actually changed (no list traffic otherwise).
+    let rowChanged = false;
+    this.sessionList = this.sessionList.map((x) => {
+      if (!x.worktree || !x.location || !samePath(x.location, dir)) return x;
+      rowChanged = true;
+      return info.current ? { ...x, branch: info.current } : { ...x, branch: undefined };
+    });
+    if (rowChanged) this.broadcastSessionLists();
     for (const wv of this.webviews) {
       const own = this.chatDirectory(this.sessionOf(wv));
       if (own && samePath(own, dir)) {
