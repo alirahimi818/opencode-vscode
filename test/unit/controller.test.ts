@@ -655,6 +655,11 @@ async function settle(n = 4): Promise<void> {
   for (let i = 0; i < n; i++) await tick();
 }
 
+/** `settle()` for fake-timer tests: flushes microtasks without real time. */
+async function settleFake(n = 8): Promise<void> {
+  for (let i = 0; i < n; i++) await vi.advanceTimersByTimeAsync(0);
+}
+
 async function connect(c: ControllerSetup): Promise<void> {
   await c.controller.reconnect();
   await settle();
@@ -964,6 +969,122 @@ describe("ChatController: Send / Stop / Retry", () => {
     expect(h.prompt).not.toHaveBeenCalled();
     expect(c.notified.length).toBe(1);
     expect(c.notified[0]?.kind).toBe("error");
+  });
+});
+
+describe("ChatController: Follow-up Suggestion Timeout", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("abandons the scratch session when the reply does not arrive within the timeout", async () => {
+    vi.useFakeTimers();
+    const h = makeHarness();
+    // Enable the feature (harness default: off).
+    vi.mocked(h.config.get).mockImplementation(async () => ({
+      baseUrl: "http://127.0.0.1:4096",
+      password: "pw",
+      timeoutMs: 2000,
+      defaultModel: "",
+      includeWorkspace: false,
+      autoStartServer: false,
+      serverCommand: "opencode",
+      followUpSuggestions: true,
+      followUpSuggestionsModel: ""
+    }));
+    // Separate ids for the user session and the suggestion scratch.
+    let created = 0;
+    h.create.mockImplementation(async () => {
+      created += 1;
+      return ok({ data: sessionInfo({ id: created === 1 ? "ses_chat" : `ses_sug${created}` }) });
+    });
+    const c = makeController(h);
+    const wv = makeWebview();
+    c.controller.registerWebview(wv.wv);
+    await c.controller.reconnect();
+    await settleFake();
+    await c.controller.send("Fix the bug", [], wv.wv);
+    await settleFake();
+    expect(h.create).toHaveBeenCalledTimes(1);
+    expect(h.prompt).toHaveBeenCalledTimes(1);
+
+    // The server echoes the user message; the turn ends with a final text.
+    h.queue.push(
+      ev("session.inbox.enqueued", {
+        inboxID: "msg_u1",
+        sessionID: "ses_chat",
+        item: { type: "user", payload: { text: "Fix the bug" } }
+      })
+    );
+    const msg = "msg_a1";
+    h.queue.push(
+      ev("session.step.started", {
+        sessionID: "ses_chat",
+        assistantMessageID: msg,
+        agent: "build",
+        started: 10
+      })
+    );
+    h.queue.push(
+      ev("session.text.started", { sessionID: "ses_chat", assistantMessageID: msg, ordinal: 0 })
+    );
+    h.queue.push(
+      ev("session.text.ended", {
+        sessionID: "ses_chat",
+        assistantMessageID: msg,
+        ordinal: 0,
+        text: "Fixed the bug."
+      })
+    );
+    h.queue.push(ev("session.execution.succeeded", { sessionID: "ses_chat" }));
+    await settleFake();
+
+    // The scratch session is created with the `title` agent and prompted;
+    // its reply never arrives.
+    expect(h.create).toHaveBeenCalledTimes(2);
+    expect((argOf(h.create, 1) as { agent?: string }).agent).toBe("title");
+    expect(promptUrlOf(h.prompt, 1)).toBe("http://127.0.0.1:4096/api/session/ses_sug2/prompt");
+    // Session deletes issued so far (send() also PATCHes session rules, so
+    // filter by method).
+    const deleteCalls = (): Array<string | undefined> =>
+      h.sessionMutate.mock.calls
+        .filter((call) => call[1]?.method === "DELETE")
+        .map((call) => call[0]);
+    expect(h.interrupt).not.toHaveBeenCalled();
+    expect(deleteCalls()).toHaveLength(0);
+    expect(wv.last("suggestion")).toBeUndefined();
+
+    // Advance the clock past the suggestion timeout (SUGGESTION_TIMEOUT_MS).
+    await vi.advanceTimersByTimeAsync(61_000);
+    await settleFake();
+
+    // The run timed out: the scratch is interrupted and deleted, and no
+    // suggestion is broadcast.
+    expect(c.log).toContain("Follow-up suggestion for ses_chat timed out");
+    expect(h.interrupt).toHaveBeenCalledTimes(1);
+    expect(argOf(h.interrupt)).toEqual({ sessionID: "ses_sug2" });
+    expect(deleteCalls()).toEqual(["http://127.0.0.1:4096/api/session/ses_sug2"]);
+    expect(wv.last("suggestion")).toBeUndefined();
+
+    // A later idle of the target session still starts a fresh suggestion
+    // (the timed-out run was cleaned up, no stale run blocks it).
+    const msg2 = "msg_a2";
+    h.queue.push(
+      ev("session.text.started", { sessionID: "ses_chat", assistantMessageID: msg2, ordinal: 0 })
+    );
+    h.queue.push(
+      ev("session.text.ended", {
+        sessionID: "ses_chat",
+        assistantMessageID: msg2,
+        ordinal: 0,
+        text: "Second reply."
+      })
+    );
+    h.queue.push(ev("session.execution.succeeded", { sessionID: "ses_chat" }));
+    await settleFake();
+    expect(h.create).toHaveBeenCalledTimes(3);
+    expect((argOf(h.create, 2) as { agent?: string }).agent).toBe("title");
+
+    vi.useRealTimers();
+    c.controller.dispose();
   });
 });
 
