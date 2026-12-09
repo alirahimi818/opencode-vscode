@@ -1302,6 +1302,101 @@ it("catalog: statistics tab shows KPIs, activity, tools, models and switches ran
   expect(posts).toEqual([]);
 });
 
+it("question tool: always-open card with questions and the picked answers", async () => {
+  const app = document.querySelector(".chat-app")!;
+  const state = (status: "running" | "success" | "failed", answers?: string[][]) => ({
+    type: "chatState",
+    sessionID: "ses_q",
+    busy: false,
+    attachments: [],
+    permissions: [],
+    questions: [],
+    model: null,
+    models: [],
+    permissionMode: "ask",
+    messages: [
+      {
+        id: "aq",
+        sessionID: "ses_q",
+        role: "assistant",
+        timestamp: 1,
+        parts: [
+          {
+            id: "tq",
+            kind: "tool",
+            toolName: "question",
+            toolStatus: status,
+            toolSummary: "User has answered your questions: …",
+            questions: [
+              {
+                question: "فیکس رو کجا اعمال کنم؟",
+                header: "Where to fix",
+                options: [
+                  { label: "Carmazoon side", description: "z-index 10000" },
+                  { label: "ARI site side" }
+                ],
+                ...(answers ? { answers: answers[0] } : {})
+              },
+              {
+                question: "Which tests?",
+                options: [{ label: "Unit" }],
+                multiple: true,
+                ...(answers ? { answers: answers[1] } : {})
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  });
+
+  window.dispatchEvent(new MessageEvent("message", { data: state("running") }));
+  await new Promise((r) => setTimeout(r, 10));
+  let card = app.querySelector<HTMLElement>(".qa-card")!;
+  // Not a collapsible tool row, no raw JSON.
+  expect(card.tagName).toBe("DIV");
+  expect(app.querySelector('[data-id="aq"] details.tool')).toBeNull();
+  expect(card.classList.contains("waiting")).toBe(true);
+  expect(card.querySelector(".qa-title")?.textContent).toBe("Questions");
+  expect(card.querySelector(".qa-status")?.textContent).toBe("Waiting for your answer");
+  expect(card.querySelectorAll(".qa-item").length).toBe(2);
+  expect(card.querySelector(".qa-header")?.textContent).toBe("Where to fix");
+  const q = card.querySelector<HTMLElement>(".qa-question")!;
+  expect(q.textContent).toBe("فیکس رو کجا اعمال کنم؟");
+  expect(q.dir).toBe("auto");
+  expect(card.querySelectorAll(".qa-option.selected").length).toBe(0);
+  expect(card.textContent).not.toContain("User has answered");
+
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: state("success", [["Carmazoon side"], ["Unit", "Only smoke tests"]])
+    })
+  );
+  await new Promise((r) => setTimeout(r, 10));
+  card = app.querySelector<HTMLElement>(".qa-card")!;
+  expect(card.classList.contains("answered")).toBe(true);
+  expect(card.querySelector(".qa-status")?.textContent).toBe("Answered");
+  const selected = Array.from(card.querySelectorAll(".qa-option.selected .qa-option-label")).map(
+    (e) => e.textContent
+  );
+  expect(selected).toEqual(["Carmazoon side", "Unit"]);
+  expect(card.querySelector(".qa-option.selected .qa-option-desc")?.textContent).toBe(
+    "z-index 10000"
+  );
+  // Multi-select options use a square mark.
+  expect(card.querySelectorAll(".qa-item")[1]!.querySelector(".qa-mark.box")).not.toBeNull();
+  // A typed answer (no matching option) is shown as "Your answer".
+  const own = card.querySelector(".qa-own")!;
+  expect(own.querySelector(".qa-own-label")?.textContent).toBe("Your answer:");
+  expect(own.querySelector(".qa-own-text")?.textContent).toBe("Only smoke tests");
+
+  window.dispatchEvent(new MessageEvent("message", { data: state("failed") }));
+  await new Promise((r) => setTimeout(r, 10));
+  card = app.querySelector<HTMLElement>(".qa-card")!;
+  expect(card.classList.contains("dismissed")).toBe(true);
+  expect(card.querySelector(".qa-status")?.textContent).toBe("Not answered");
+});
+
 it("subagent card, result card, task list and system text", async () => {
   const CHILD = "ses_child1";
   const app = document.querySelector(".chat-app")!;

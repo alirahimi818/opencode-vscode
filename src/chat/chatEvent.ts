@@ -6,7 +6,7 @@
  * an invalid shape (network data is untrusted).
  */
 import type { LlmToolContent, V2Event } from "@opencode-ai/sdk/v2/types";
-import { childSessionOf, fileDiffsOf } from "./agentParts";
+import { childSessionOf, fileDiffsOf, questionAnswersOf } from "./agentParts";
 import type {
   PermissionReply,
   QuestionInfo,
@@ -195,6 +195,8 @@ export type ChatEvent =
       childSessionID?: string;
       /** Changed files (edit/patch, `metadata.files`). */
       fileDiffs?: ToolFileDiff[];
+      /** `question` tool: selected labels per question (`metadata.answers`). */
+      answers?: string[][];
       timestamp: number;
     }
   | { kind: "revertStaged"; sessionID: string; revert: unknown }
@@ -1007,9 +1009,11 @@ export function toChatEvent(ev: V2Event, locale: Locale = "de"): ChatEvent | nul
       const summary = contentText(data.content as LlmToolContent[] | undefined, 2000, locale);
       const childSessionID = childSessionOf(data.structured, data.metadata, data.result, summary);
       const fileDiffs = fileDiffsOf(data.metadata);
+      const answers = questionAnswersOf(data.metadata);
       return {
         kind: "toolSuccess",
         ...(fileDiffs ? { fileDiffs } : {}),
+        ...(answers ? { answers } : {}),
         sessionID: data.sessionID,
         assistantMessageID: data.assistantMessageID,
         callID: data.callID,

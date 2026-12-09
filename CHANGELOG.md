@@ -4,6 +4,19 @@ All notable changes to this project are documented in this file. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.7.2] – 2026-12-09
+
+### Changed
+
+- **Questions in the chat show what was asked and answered.** A
+  `question` tool call used to appear as a collapsed tool row with the
+  raw JSON input and the server's "User has answered your questions…"
+  text. It is now an always-open card: each question with its header,
+  all options (with descriptions) and the picked answer highlighted; a
+  typed answer appears as "Your answer". The card shows whether the
+  question is still waiting, answered or was not answered. Works live
+  and for loaded history, right-to-left text included.
+
 ## [1.7.1] – 2026-12-09
 
 ### Fixed

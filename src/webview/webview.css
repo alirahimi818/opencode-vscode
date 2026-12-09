@@ -3381,6 +3381,178 @@ a.cm-btn {
   opacity: 0.6;
 }
 
+/* ---------- Question card (`question` tool: questions + answers) ---------- */
+
+.qa-card {
+  margin: 6px 0;
+  padding: 8px 10px 10px;
+  border: 1px solid var(--vscode-widget-border, var(--oc-panel-border));
+  border-inline-start: 3px solid var(--vscode-focusBorder);
+  border-radius: var(--oc-radius-sm);
+  background: color-mix(in srgb, var(--vscode-foreground) 3%, transparent);
+  font-size: 12px;
+}
+
+.qa-card.answered {
+  border-inline-start-color: var(--oc-ok);
+}
+
+.qa-card.dismissed {
+  border-inline-start-color: var(--vscode-descriptionForeground);
+}
+
+.qa-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.qa-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: auto;
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--vscode-descriptionForeground);
+}
+
+.qa-card.answered .qa-status {
+  color: var(--oc-ok);
+}
+
+.qa-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 9px;
+}
+
+.qa-item + .qa-item {
+  padding-top: 9px;
+  border-top: 1px dashed var(--oc-panel-border);
+}
+
+.qa-header {
+  padding: 1px 8px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--vscode-foreground);
+  background: color-mix(in srgb, var(--vscode-focusBorder) 16%, transparent);
+  border-radius: 999px;
+}
+
+.qa-question {
+  width: 100%;
+  font-weight: 600;
+  color: var(--vscode-foreground);
+}
+
+.qa-options {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.qa-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--oc-radius-sm);
+  color: var(--vscode-descriptionForeground);
+}
+
+/* Once answered, the options that were not picked step back. */
+.qa-card.answered .qa-option:not(.selected) {
+  opacity: 0.7;
+}
+
+.qa-option.selected {
+  color: var(--vscode-foreground);
+  border-color: color-mix(in srgb, var(--oc-ok) 55%, transparent);
+  background: color-mix(in srgb, var(--oc-ok) 12%, transparent);
+}
+
+.qa-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin-top: 1px;
+  border: 1.5px solid var(--vscode-descriptionForeground);
+  border-radius: 50%;
+}
+
+.qa-mark.box {
+  border-radius: 4px;
+}
+
+.qa-option.selected .qa-mark {
+  color: var(--vscode-editor-background);
+  background: var(--oc-ok);
+  border-color: var(--oc-ok);
+}
+
+.qa-option-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.qa-option-label {
+  font-weight: 500;
+}
+
+.qa-option.selected .qa-option-label {
+  font-weight: 600;
+}
+
+.qa-option-desc {
+  font-size: 11.5px;
+  color: var(--vscode-descriptionForeground);
+}
+
+/* A typed answer (matches no option). */
+.qa-own {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  width: 100%;
+  padding: 5px 8px;
+  color: var(--vscode-foreground);
+  border: 1px solid color-mix(in srgb, var(--oc-ok) 55%, transparent);
+  border-radius: var(--oc-radius-sm);
+  background: color-mix(in srgb, var(--oc-ok) 12%, transparent);
+}
+
+.qa-own svg {
+  flex: none;
+  align-self: center;
+  color: var(--oc-ok);
+}
+
+.qa-own-label {
+  flex: none;
+  color: var(--vscode-descriptionForeground);
+}
+
+.qa-own-text {
+  font-weight: 600;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 /* ---------- Chat list: delete ---------- */
 
 .session-confirm-text {

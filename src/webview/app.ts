@@ -29,6 +29,7 @@ import type {
   SubagentResult,
   CompactionView,
   SessionTotals,
+  QuestionItem,
   TodoItem,
   WebviewToExtension,
   WorktreeView,
@@ -4010,6 +4011,7 @@ export class ChatApp {
       case "tool":
         if (part.subagent) return this.buildSubagentCard(part);
         if (part.todos) return this.buildTodoPart(part.todos);
+        if (part.questions) return this.buildQuestionPart(part, part.questions);
         return this.buildToolPart(part);
       case "shell":
         return this.buildShellPart(part);
@@ -4292,6 +4294,88 @@ export class ChatApp {
   }
 
   /** The agent's task list (todowrite) as a checklist. */
+  /**
+   * `question` tool call: always-open card with every question, its
+   * options and the answer the user picked (highlighted); a typed answer
+   * that matches no option is shown as "Your answer".
+   */
+  private buildQuestionPart(part: ChatPart, questions: QuestionItem[]): HTMLElement {
+    const L = this.locale;
+    const status = part.toolStatus ?? "running";
+    const state =
+      status === "running" ? "waiting" : status === "success" ? "answered" : "dismissed";
+    const box = el("div", "qa-card " + state);
+    const head = el("div", "qa-head");
+    head.appendChild(icon("chat", 13));
+    head.appendChild(
+      el(
+        "span",
+        "qa-title",
+        t(L, questions.length > 1 ? "questionCardTitlePlural" : "questionCardTitle")
+      )
+    );
+    const badge = el("span", "qa-status");
+    if (state === "waiting") badge.appendChild(spinner());
+    else badge.appendChild(icon(state === "answered" ? "check" : "x", 12));
+    badge.appendChild(
+      el(
+        "span",
+        "",
+        t(
+          L,
+          state === "waiting"
+            ? "questionCardWaiting"
+            : state === "answered"
+              ? "questionCardAnswered"
+              : "questionCardDismissed"
+        )
+      )
+    );
+    head.appendChild(badge);
+    box.appendChild(head);
+
+    for (const q of questions) {
+      const block = el("div", "qa-item");
+      if (q.header) {
+        const h = el("span", "qa-header", q.header);
+        h.dir = "auto";
+        block.appendChild(h);
+      }
+      const text = el("div", "qa-question", q.question);
+      text.dir = "auto";
+      block.appendChild(text);
+      const picked = new Set(q.answers ?? []);
+      const list = el("ul", "qa-options");
+      for (const o of q.options) {
+        const selected = picked.has(o.label);
+        const li = el("li", "qa-option" + (selected ? " selected" : ""));
+        li.dir = "auto";
+        const mark = el("span", "qa-mark" + (q.multiple ? " box" : ""));
+        if (selected) mark.appendChild(icon("check", 11));
+        li.appendChild(mark);
+        const body = el("span", "qa-option-body");
+        body.appendChild(el("span", "qa-option-label", o.label));
+        if (o.description) body.appendChild(el("span", "qa-option-desc", o.description));
+        li.appendChild(body);
+        list.appendChild(li);
+      }
+      if (q.options.length > 0) block.appendChild(list);
+      // Answers typed by the user (no matching option).
+      const known = new Set(q.options.map((o) => o.label));
+      for (const a of q.answers ?? []) {
+        if (known.has(a)) continue;
+        const own = el("div", "qa-own");
+        own.dir = "auto";
+        own.appendChild(icon("pencil", 11));
+        own.appendChild(el("span", "qa-own-label", t(L, "questionCardOwnAnswer") + ":"));
+        own.appendChild(el("span", "qa-own-text", a));
+        block.appendChild(own);
+      }
+      box.appendChild(block);
+    }
+    return box;
+  }
+
   private buildTodoPart(todos: TodoItem[]): HTMLElement {
     const L = this.locale;
     const box = el("div", "todo-card");

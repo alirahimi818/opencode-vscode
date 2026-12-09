@@ -521,6 +521,21 @@ export interface SubagentInfo {
 }
 
 /** An entry of the agent's todo list (tool `todowrite`). */
+/**
+ * One question of a `question` tool call (`input.questions[]`) plus the
+ * answer the user gave (`metadata.answers[i]`, live verified 2.4.x: one
+ * array of labels per question; a typed answer is a label that matches no
+ * option).
+ */
+export interface QuestionItem {
+  question: string;
+  header?: string;
+  options: Array<{ label: string; description?: string }>;
+  multiple?: boolean;
+  /** Selected labels; undefined = not answered (yet). */
+  answers?: string[];
+}
+
 export interface TodoItem {
   content: string;
   /** pending | in_progress | completed | cancelled (server values, possibly more). */
@@ -555,6 +570,8 @@ export interface ChatPart {
   subagent?: SubagentInfo;
   /** "tool" = todo list (checklist instead of tool line). */
   todos?: TodoItem[];
+  /** "tool" = `question` call (questions + answers instead of tool line). */
+  questions?: QuestionItem[];
   /** "tool" = changed files (edit/patch: `metadata.files`), patch with short context. */
   fileDiffs?: ToolFileDiff[];
 }

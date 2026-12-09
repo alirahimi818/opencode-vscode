@@ -3,7 +3,14 @@
  * Pure: `reduceChatEvent(state, event)` returns the new state plus the
  * webview messages that reflect the result.
  */
-import { stripSubagentEnvelope, subagentOf, subagentResultOf, todosOf } from "./agentParts";
+import {
+  questionsOf,
+  stripSubagentEnvelope,
+  subagentOf,
+  subagentResultOf,
+  todosOf,
+  withAnswers
+} from "./agentParts";
 import type {
   AttachmentRef,
   ChatMessageView,
@@ -633,6 +640,8 @@ export function reduceChatEvent(
       }
       const todos = todosOf(toolName, ev.input);
       if (todos) part.todos = todos;
+      const questions = questionsOf(toolName, ev.input);
+      if (questions) part.questions = questions;
       const state = setPart(prev, ev.assistantMessageID, part);
       emitted.push({
         type: "partUpdated",
@@ -671,6 +680,7 @@ export function reduceChatEvent(
             : existing.toolDetail,
         ...(ev.fileDiffs ? { fileDiffs: ev.fileDiffs } : {})
       };
+      if (part.questions && ev.answers) part.questions = withAnswers(part.questions, ev.answers);
       if (part.subagent && ev.childSessionID) {
         part.subagent = { ...part.subagent, sessionID: ev.childSessionID };
       }

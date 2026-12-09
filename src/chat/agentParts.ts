@@ -10,7 +10,13 @@
  *   `metadata { source: "subagent", childID, agent, state }`.
  * - Tool `todowrite`: `input { todos: [{ content, status }] }`.
  */
-import type { SubagentInfo, SubagentResult, TodoItem, ToolFileDiff } from "../protocol";
+import type {
+  QuestionItem,
+  SubagentInfo,
+  SubagentResult,
+  TodoItem,
+  ToolFileDiff
+} from "../protocol";
 
 /** Max length (chars) of a per-file patch sent to the webview. */
 const MAX_TOOL_PATCH = 20000;
@@ -88,6 +94,60 @@ export function todosOf(tool: string | undefined, input: unknown): TodoItem[] | 
     if (content) out.push({ content, status: str(t.status) ?? "pending" });
   }
   return out;
+}
+
+/**
+ * Questions of a `question` tool call from its input
+ * (`{ questions: [{ question, header, options: [{ label, description }], multiple }] }`).
+ * undefined = not a question tool / no usable question.
+ */
+export function questionsOf(tool: string | undefined, input: unknown): QuestionItem[] | undefined {
+  if (tool !== "question") return undefined;
+  const list = isRecord(input) && Array.isArray(input.questions) ? input.questions : undefined;
+  if (!list) return undefined;
+  const out: QuestionItem[] = [];
+  for (const q of list) {
+    if (!isRecord(q)) continue;
+    const question = str(q.question);
+    if (!question) continue;
+    const options: QuestionItem["options"] = [];
+    for (const o of Array.isArray(q.options) ? q.options : []) {
+      if (!isRecord(o)) continue;
+      const label = str(o.label);
+      if (!label) continue;
+      const description = str(o.description);
+      options.push(description ? { label, description } : { label });
+    }
+    const item: QuestionItem = { question, options };
+    const header = str(q.header);
+    if (header) item.header = header;
+    if (q.multiple === true) item.multiple = true;
+    out.push(item);
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+/**
+ * Answers of a `question` tool call from its metadata
+ * (`{ answers: [["label", …], …] }`, one array per question).
+ */
+export function questionAnswersOf(metadata: unknown): string[][] | undefined {
+  if (!isRecord(metadata) || !Array.isArray(metadata.answers)) return undefined;
+  return metadata.answers.map((a) =>
+    Array.isArray(a) ? a.filter((x): x is string => typeof x === "string" && x.length > 0) : []
+  );
+}
+
+/** Questions with the answers merged in (by index). */
+export function withAnswers(
+  questions: QuestionItem[],
+  answers: string[][] | undefined
+): QuestionItem[] {
+  if (!answers) return questions;
+  return questions.map((q, i) => {
+    const a = answers[i];
+    return a ? { ...q, answers: a } : q;
+  });
 }
 
 /** Subagent result from the metadata of a synthetic message. */

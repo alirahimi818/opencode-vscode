@@ -13,10 +13,13 @@ import { filesToAttachments, summarizeToolInput } from "./chatState";
 import {
   childSessionOf,
   fileDiffsOf,
+  questionAnswersOf,
+  questionsOf,
   stripSubagentEnvelope,
   subagentOf,
   subagentResultOf,
-  todosOf
+  todosOf,
+  withAnswers
 } from "./agentParts";
 
 export function messagesToViews(
@@ -142,6 +145,11 @@ function toolToView(part: SessionMessageAssistantTool, locale: Locale = "de"): C
   }
   const todos = todosOf(part.name, input);
   if (todos) base.todos = todos;
+  const questions = questionsOf(part.name, input);
+  if (questions) {
+    const metadata = (part.state as { metadata?: unknown }).metadata;
+    base.questions = withAnswers(questions, questionAnswersOf(metadata));
+  }
   switch (part.state.status) {
     case "pending":
       return { ...base, toolStatus: "running", toolDetail: truncateText(part.state.input, 2000) };
