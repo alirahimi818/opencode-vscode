@@ -296,6 +296,20 @@ describe("follow-up suggestions (mock server)", () => {
     expect(webview.suggestion()).toBeUndefined();
   });
 
+  it("ignores the idle of a session no webview shows (another window's scratch)", async () => {
+    const { mock, webview } = h!;
+    const creates = () =>
+      mock.requests.filter((r) => r.method === "POST" && r.path === "/api/session").length;
+    const before = creates();
+    // Another VS Code window shares the server: its hidden scratch session
+    // finishes a reply. Answering it with a scratch of our own would make
+    // the windows trigger each other endlessly.
+    driveTurn(mock, "ses_other_window_scratch", "Run the tests next.", "title");
+    await new Promise((r) => setTimeout(r, 150));
+    expect(creates()).toBe(before);
+    expect(webview.suggestion()).toBeUndefined();
+  });
+
   it("a newer prompt abandons the in-flight scratch run", async () => {
     const { mock, webview, targetID } = h!;
     driveTurn(mock, targetID, "First answer.");

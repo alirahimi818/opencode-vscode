@@ -1467,6 +1467,12 @@ export class ChatController {
     }
     if (!this.cfg?.followUpSuggestions || this.disposed) return;
     if (this.suggestionRuns.has(sessionID)) return;
+    // Only for a chat this window actually shows. The event stream carries
+    // every session of the shared server – including other windows' hidden
+    // scratch sessions, which this window cannot tell apart from real chats.
+    // Answering their `idle` with a new scratch made windows trigger each
+    // other in an endless loop (hundreds of model requests per minute).
+    if (![...this.webviews].some((wv) => this.sessionOf(wv) === sessionID)) return;
     const st = this.sessionStates.get(sessionID);
     if (!st) return;
     if (extractSuggestionText(st).trim().length === 0) return; // e.g. tools only

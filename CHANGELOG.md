@@ -4,6 +4,18 @@ All notable changes to this project are documented in this file. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.7.1] – 2026-12-09
+
+### Fixed
+
+- **Follow-up suggestions no longer loop between VS Code windows.**
+  Several windows share one OpenCode server, and each saw the other
+  windows' hidden suggestion sessions finish and answered them with a
+  suggestion session of its own – an endless loop of model requests
+  (hundreds per minute) that exhausted the provider's parallel-request
+  limit even after the user stopped their chat. Suggestions now start
+  only for a chat that a webview of the same window shows.
+
 ## [1.7.0] – 2026-12-07
 
 ### Added
