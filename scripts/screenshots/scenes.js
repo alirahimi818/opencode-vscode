@@ -168,6 +168,72 @@
     send({ type: "catalog", data: { what, hasWorkspace: true, ...data } });
   }
 
+  /** Scheduled prompts of the demo project (`automations` message). */
+  function automations() {
+    const now = Date.now();
+    const base = { projectID: "proj_shop", directory: "/home/me/shop", tz: "Europe/Berlin" };
+    return {
+      type: "automations",
+      agents: ["explore", "general"],
+      items: [
+        {
+          ...base,
+          id: "aut_1",
+          name: "Daily test report",
+          sessionID: SES,
+          trigger: { type: "cron", cron: "0 9 * * 1-5", tz: "Europe/Berlin" },
+          action: {
+            type: "prompt",
+            prompt:
+              "Run the full test suite, summarize failures with file and line and propose fixes for the top three."
+          },
+          status: "active",
+          nextDueAt: now + 5.5 * 3600000,
+          runCount: 12,
+          lastRunAt: now - 18.5 * 3600000,
+          lastOutcome: "fired",
+          created: 5
+        },
+        {
+          ...base,
+          id: "aut_2",
+          name: "Watch the checkout error log",
+          sessionID: "ses_b",
+          sessionTitle: "Fix flaky checkout e2e test",
+          trigger: { type: "every", every: "2 hours" },
+          action: {
+            type: "prompt",
+            prompt:
+              "Check the checkout error log for new failures since the last run and report them.",
+            subagent: "explore"
+          },
+          status: "active",
+          nextDueAt: now + 40 * 60000,
+          runCount: 31,
+          lastRunAt: now - 80 * 60000,
+          lastOutcome: "fired",
+          expires: now + 6 * 86400000,
+          created: 4
+        },
+        {
+          ...base,
+          id: "aut_3",
+          name: "Nightly lint and typecheck",
+          sessionID: SES,
+          trigger: { type: "cron", cron: "30 2 * * *", tz: "Europe/Berlin" },
+          action: { type: "shell", command: "npm run lint && npm run typecheck" },
+          status: "paused",
+          runCount: 6,
+          lastRunAt: now - 2 * 86400000,
+          lastOutcome: "failed",
+          lastOutput:
+            "Exit code: 1\nsrc/signup.ts:12:7  error  'legacyCheck' is defined but never used\n✖ 1 problem (1 error, 0 warnings)",
+          created: 3
+        }
+      ]
+    };
+  }
+
   const SIGNUP_PATCH = [
     "--- src/validation.ts",
     "+++ src/validation.ts",
@@ -932,6 +998,81 @@
       });
     },
 
+    /** Scheduled prompts: the list behind the header clock. */
+    async schedules() {
+      base();
+      chatState([
+        user("msg_u1", 14, 50, "Add input validation to the signup form and write tests for it."),
+        assistant("msg_a1", 14, 52, [text("x1", "Done – 14 new tests, all green.")])
+      ]);
+      send(automations());
+      await wait();
+      $(".auto-btn").click();
+      send(automations());
+      await wait();
+      // Project scope: this chat's schedules plus the other chats'.
+      document.querySelectorAll(".auto-scope .cm-seg-btn")[1]?.click();
+    },
+
+    /** Scheduled prompts: "Schedule…" from the send menu, cron preset. */
+    async "schedule-form"() {
+      base();
+      chatState([
+        user("msg_u1", 14, 50, "Add input validation to the signup form and write tests for it."),
+        assistant("msg_a1", 14, 52, [text("x1", "Done – 14 new tests, all green.")])
+      ]);
+      send(automations());
+      await wait();
+      type(
+        input(),
+        "Run the full test suite, summarize failures with file and line and propose fixes."
+      );
+      $('.send-menu-item[data-delivery="schedule"]').click();
+      await wait();
+      document.querySelectorAll(".auto-when-box .cm-seg-btn")[2]?.click();
+      await wait();
+      document.querySelectorAll(".auto-chip")[0]?.click();
+      const ends = document.querySelectorAll(".auto-when-box select");
+      const sel = ends[ends.length - 1];
+      if (sel) {
+        sel.value = "in 30 days";
+        sel.dispatchEvent(new Event("change"));
+      }
+    },
+
+    /** Scheduled prompts: the agent schedules one itself (automation_create). */
+    async "schedule-agent"() {
+      base();
+      chatState([
+        user(
+          "msg_u1",
+          9,
+          2,
+          "Every weekday at 9, run the tests and tell me what broke overnight. Stop after a month."
+        ),
+        assistant("msg_a1", 9, 3, [
+          tool("t1", "automation_create", "Daily test report", {
+            automation: {
+              op: "create",
+              name: "Daily test report",
+              trigger: { type: "cron", cron: "0 9 * * 1-5" },
+              action: {
+                type: "prompt",
+                prompt:
+                  "Run the full test suite, list what broke since yesterday with file and line, and propose fixes."
+              },
+              expires: "in 30 days"
+            }
+          }),
+          text(
+            "x1",
+            "Scheduled: weekdays at 09:00 in this chat, for the next 30 days. Pause or delete it from the clock in the header."
+          )
+        ])
+      ]);
+      send(automations());
+    },
+
     /** Setup banner: OpenCode missing, one click to install. */
     async setup() {
       send({ type: "connection", status: "unreachable", detail: "ECONNREFUSED" });
@@ -966,7 +1107,10 @@
     rules: 560,
     providers: 430,
     stats: 900,
-    permissions: 560
+    permissions: 560,
+    schedules: 760,
+    "schedule-form": 860,
+    "schedule-agent": 520
   };
 
   const name = new URLSearchParams(location.search).get("scene") || "chat";

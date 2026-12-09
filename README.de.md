@@ -85,12 +85,27 @@ Eingabefeld zeigt, was noch läuft.
   ein bestehender). Mehrere Agenten arbeiten gleichzeitig, ohne sich
   gegenseitig Dateien zu überschreiben; der Worktree-Chip öffnet den Ordner in
   einem neuen Fenster.
+- **Geplante Prompts** – den Agenten später oder regelmäßig arbeiten lassen:
+  einmal zu einem Zeitpunkt, alle N Minuten/Stunden/Tage oder per Cron
+  (werktags um 9:00, …), im aktuellen Chat oder als Subagent; auch ein
+  Shell-Befehl geht. Die Uhr im Kopf listet alle Zeitpläne des Projekts mit
+  nächstem und letztem Lauf, Ergebnis und Ausgabe und pausiert, setzt fort
+  oder löscht sie. **Planen…** im Senden-Menü plant den gerade getippten
+  Text. **Jetzt ausführen** probiert einen aus, **Bearbeiten** ändert ihn, und
+  nach einem Lauf gibt es eine Benachrichtigung (von ihm gesendete Nachrichten
+  tragen ein „Geplant“-Abzeichen). Bitte den Agenten darum („werktags um 9 die Tests laufen lassen“), und
+  er plant es selbst – der Chat zeigt eine Karte mit Wann und Was. (Nutzt die
+  experimentellen Automations von OpenCode.)
 
-| Subagenten                                            | Hintergrund-Aufgaben                                      |
-| ----------------------------------------------------- | --------------------------------------------------------- |
-| ![Subagenten-Karten](media/screenshots/subagents.png) | ![Hintergrund-Aufgaben](media/screenshots/background.png) |
-| **Neuer Chat im Worktree**                            | **Ein Chat in seinem Worktree**                           |
-| ![Worktree-Chats](media/screenshots/sessions.png)     | ![Worktree-Chip](media/screenshots/worktree.png)          |
+| Subagenten                                                        | Hintergrund-Aufgaben                                      |
+| ----------------------------------------------------------------- | --------------------------------------------------------- |
+| ![Subagenten-Karten](media/screenshots/subagents.png)             | ![Hintergrund-Aufgaben](media/screenshots/background.png) |
+| **Neuer Chat im Worktree**                                        | **Ein Chat in seinem Worktree**                           |
+| ![Worktree-Chats](media/screenshots/sessions.png)                 | ![Worktree-Chip](media/screenshots/worktree.png)          |
+| **Geplante Prompts**                                              | **Planen aus dem Senden-Menü**                            |
+| ![Geplante Prompts](media/screenshots/schedules.png)              | ![Planungsformular](media/screenshots/schedule-form.png)  |
+| **Der Agent plant selbst**                                        |                                                           |
+| ![Agent plant einen Prompt](media/screenshots/schedule-agent.png) |                                                           |
 
 ### Steuern, während er arbeitet
 
@@ -206,6 +221,7 @@ Die meisten brauchen keine davon.
 | `opencodeChat.password`                 | _(leer)_          | Festes Server-Passwort für einen eigenen Server (schlägt das gespeicherte; ein erkannter Dienst nutzt immer sein eigenes) – besser den Befehl **Server-Passwort setzen** nutzen (verschlüsselt gespeichert) |
 | `opencodeChat.followUpSuggestions`      | `true`            | Nach der finalen Antwort einen nächsten Prompt vorschlagen (Platzhalter im Eingabefeld, **Tab** füllt ihn als Entwurf ein)                                                                                  |
 | `opencodeChat.followUpSuggestionsModel` | _(leer)_          | Modell für den Vorschlag als `providerID/modelID`; leer = das Modell der Session                                                                                                                            |
+| `opencodeChat.scheduleNotifications`    | `true`            | Benachrichtigen, wenn ein geplanter Prompt oder Befehl gelaufen ist (Fehler immer; still bei einem Prompt, dessen Chat offen ist)                                                                           |
 
 **Eigener Server?** Selbst starten mit `OPENCODE_SERVER_PASSWORD=… opencode serve --port 4096`
 und dasselbe Passwort über **OpenCode Chat: Server-Passwort setzen** eintragen.
@@ -218,7 +234,7 @@ Nachricht einreihen, während der Agent arbeitet (Rechtsklick auf Senden für
 alle Optionen) · `Esc` Antwort stoppen. Nicht gesendeter Text bleibt pro Chat erhalten, auch über
 Reloads hinweg.
 Alles Weitere steht in der Befehlspalette unter **OpenCode Chat:** – im Editor
-öffnen, im Chat suchen, Hintergrund-Aufgaben, Einrichtung prüfen, Server
+öffnen, im Chat suchen, Hintergrund-Aufgaben, geplante Prompts, Einrichtung prüfen, Server
 starten / neu starten / stoppen, Passwort setzen,
 Server-Adresse setzen, Verbindung neu aufbauen, Diagnose ausgeben, Skills
 verwalten, MCP-Server verwalten.

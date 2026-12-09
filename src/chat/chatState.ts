@@ -11,6 +11,7 @@ import {
   todosOf,
   withAnswers
 } from "./agentParts";
+import { automationCallOf } from "./automations";
 import type {
   AttachmentRef,
   ChatMessageView,
@@ -449,6 +450,7 @@ export function reduceChatEvent(
         timestamp: ev.timestamp,
         text: ev.text,
         attachments: filesToAttachments(ev.files, locale),
+        ...(ev.scheduled ? { scheduled: ev.scheduled } : {}),
         // Only sent while busy does it wait in the inbox – an idle session
         // delivers within milliseconds (no badge flicker).
         ...(prev.busy && ev.delivery ? { queued: ev.delivery } : {})
@@ -642,6 +644,8 @@ export function reduceChatEvent(
       if (todos) part.todos = todos;
       const questions = questionsOf(toolName, ev.input);
       if (questions) part.questions = questions;
+      const automation = automationCallOf(toolName, ev.input);
+      if (automation) part.automation = automation;
       const state = setPart(prev, ev.assistantMessageID, part);
       emitted.push({
         type: "partUpdated",

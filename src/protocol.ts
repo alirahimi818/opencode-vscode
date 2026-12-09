@@ -570,6 +570,8 @@ export interface ChatPart {
   subagent?: SubagentInfo;
   /** "tool" = todo list (checklist instead of tool line). */
   todos?: TodoItem[];
+  /** "tool" = the agent's automation tool (card instead of tool line). */
+  automation?: AutomationCallView;
   /** "tool" = `question` call (questions + answers instead of tool line). */
   questions?: QuestionItem[];
   /** "tool" = changed files (edit/patch: `metadata.files`), patch with short context. */
@@ -626,6 +628,24 @@ export interface ChatMessageView {
    * summary as well (copy).
    */
   compaction?: CompactionView;
+  /**
+   * role "user": sent by a scheduled prompt (`metadata.automation` on the
+   * message; the server's own runs and "Run now" from the modal).
+   */
+  scheduled?: ScheduledRun;
+}
+
+/** `metadata.automation` of a message a scheduled prompt sent. */
+export interface ScheduledRun {
+  /** Automation ID (aut_…). */
+  id: string;
+  name: string;
+  /** Run number (server runs; absent for "Run now"). */
+  run?: number;
+  /** The server was down when it was due: it ran late. */
+  late?: boolean;
+  /** Started by hand ("Run now"). */
+  manual?: boolean;
 }
 
 export interface CompactionView {
@@ -709,6 +729,71 @@ export interface ChatUsage {
   sessionCost: number;
 }
 
+/** When a scheduled prompt runs (server `Automation.Trigger`). */
+export type AutomationTrigger =
+  | { type: "at"; at: string; tz?: string }
+  | { type: "every"; every: string; tz?: string }
+  | { type: "cron"; cron: string; tz?: string }
+  /** Push event of an MCP server (only the agent's tool creates these). */
+  | { type: "event"; server: string; event: string };
+
+/** What a scheduled automation does (server `Automation.Action`). */
+export type AutomationActionView =
+  | { type: "prompt"; prompt: string; subagent?: string; session?: string }
+  | { type: "shell"; command: string }
+  /** Code Mode program (only the agent's tool creates these). */
+  | { type: "code"; code: string };
+
+/** A scheduled automation of the server (management modal). */
+export interface AutomationView {
+  id: string;
+  name: string;
+  projectID: string;
+  /** Session it belongs to (prompts go there unless `action.subagent`). */
+  sessionID?: string;
+  /** Display title of that session (if known to the extension). */
+  sessionTitle?: string;
+  directory: string;
+  trigger: AutomationTrigger;
+  /** Effective time zone (server default when none was given). */
+  tz: string;
+  action: AutomationActionView;
+  status: "active" | "paused" | "done";
+  /** Epoch ms after which it stops (absent = never). */
+  expires?: number;
+  nextDueAt?: number;
+  runCount: number;
+  lastRunAt?: number;
+  lastOutcome?: "fired" | "late" | "skipped" | "disabled" | "failed" | "expired";
+  lastOutput?: string;
+  created: number;
+}
+
+/** A call of the agent's automation tools (card in the chat). */
+export interface AutomationCallView {
+  op: "create" | "pause" | "resume" | "delete";
+  /** pause/resume/delete: the automation. */
+  id?: string;
+  /** create: what the agent scheduled (may still be streaming in). */
+  name?: string;
+  trigger?: AutomationTrigger;
+  action?: AutomationActionView;
+  expires?: string;
+}
+
+/** A new scheduled prompt from the modal's form. */
+export interface AutomationDraft {
+  name: string;
+  trigger:
+    | { type: "at"; at: string; tz?: string }
+    | { type: "every"; every: string; tz?: string }
+    | { type: "cron"; cron: string; tz?: string };
+  action:
+    { type: "prompt"; prompt: string; subagent?: string } | { type: "shell"; command: string };
+  /** Relative expiry such as "in 7 days" (repeating triggers only). */
+  expires?: string;
+}
+
 export type WebviewToExtension =
   | { type: "ready" }
   | { type: "webviewError"; message: string }
@@ -721,6 +806,18 @@ export type WebviewToExtension =
   | { type: "openWorktree"; directory: string }
   /** Branch names of the project (suggestions for the worktree form). */
   | { type: "listBranches" }
+  /** Scheduled prompts of the project (answer: `automations`). */
+  | { type: "listAutomations" }
+  /** Schedule a prompt in the webview's chat (an empty chat gets a new session). */
+  | { type: "createAutomation"; draft: AutomationDraft }
+  /** Pause, resume, delete or run a scheduled prompt now ("run": extension side). */
+  | { type: "automationAction"; id: string; op: "pause" | "resume" | "delete" | "run" }
+  /**
+   * Replace a scheduled prompt with an edited one (the server cannot edit:
+   * create the new one in the same chat, then delete the old one; answer:
+   * `automationCreated`).
+   */
+  | { type: "updateAutomation"; id: string; draft: AutomationDraft }
   | { type: "newChatTab" }
   /** Activate a chat tab in the panel (right area). */
   | { type: "selectChatTab"; id: string }
@@ -945,7 +1042,26 @@ export type ExtensionToWebview =
   /** Git branch of the webview's chat changed (absent = none / detached). */
   | { type: "gitBranch"; branch?: GitBranchView }
   /** Answer to `listBranches`. */
-  | { type: "branches"; branches: string[] };
+  | { type: "branches"; branches: string[] }
+  /** Open the scheduled-prompts modal (command). */
+  | { type: "openAutomations" }
+  /**
+   * Scheduled prompts of the project; `agents` = subagents a prompt can be
+   * sent to; `error` = listing failed (e.g. server without the feature).
+   */
+  | {
+      type: "automations";
+      items: AutomationView[];
+      agents: string[];
+      error?: string;
+      /**
+       * "window": the server was started by this VS Code window and stops
+       * with it – schedules due meanwhile run late (hint in the modal).
+       */
+      serverLifetime?: "window";
+    }
+  /** Outcome of `createAutomation` (the form closes on success). */
+  | { type: "automationCreated"; ok: boolean; error?: string };
 
 // ---------------------------------------------------------------------------
 // Defensive decoding (extension side)
@@ -987,6 +1103,73 @@ function isAttachmentRef(x: unknown): x is AttachmentRef {
   return x.kind === "file" || x.kind === "selection" || x.kind === "workspace";
 }
 
+function isOptNumber(x: unknown): boolean {
+  return x === undefined || (typeof x === "number" && Number.isFinite(x));
+}
+
+function isAutomationTrigger(x: unknown): x is AutomationTrigger {
+  if (!isRecord(x)) return false;
+  switch (x.type) {
+    case "at":
+      return isNonEmptyString(x.at) && isOptString(x.tz);
+    case "every":
+      return isNonEmptyString(x.every) && isOptString(x.tz);
+    case "cron":
+      return isNonEmptyString(x.cron) && isOptString(x.tz);
+    case "event":
+      return isNonEmptyString(x.server) && isNonEmptyString(x.event);
+    default:
+      return false;
+  }
+}
+
+function isAutomationView(x: unknown): x is AutomationView {
+  if (!isRecord(x)) return false;
+  const a = x.action;
+  const actionOk =
+    isRecord(a) &&
+    ((a.type === "prompt" &&
+      typeof a.prompt === "string" &&
+      isOptString(a.subagent) &&
+      isOptString(a.session)) ||
+      (a.type === "shell" && typeof a.command === "string") ||
+      (a.type === "code" && typeof a.code === "string"));
+  return (
+    isNonEmptyString(x.id) &&
+    typeof x.name === "string" &&
+    typeof x.projectID === "string" &&
+    isOptString(x.sessionID) &&
+    isOptString(x.sessionTitle) &&
+    typeof x.directory === "string" &&
+    isAutomationTrigger(x.trigger) &&
+    typeof x.tz === "string" &&
+    actionOk &&
+    (x.status === "active" || x.status === "paused" || x.status === "done") &&
+    isOptNumber(x.expires) &&
+    isOptNumber(x.nextDueAt) &&
+    typeof x.runCount === "number" &&
+    isOptNumber(x.lastRunAt) &&
+    isOptString(x.lastOutcome) &&
+    isOptString(x.lastOutput) &&
+    typeof x.created === "number"
+  );
+}
+
+/** Shape check only; the controller validates the content (`draftProblem`). */
+function isAutomationDraft(x: unknown): x is AutomationDraft {
+  if (!isRecord(x) || typeof x.name !== "string") return false;
+  const tr = x.trigger;
+  if (!isAutomationTrigger(tr) || tr.type === "event") return false;
+  const a = x.action;
+  const actionOk =
+    isRecord(a) &&
+    ((a.type === "prompt" &&
+      typeof a.prompt === "string" &&
+      (a.subagent === undefined || isNonEmptyString(a.subagent))) ||
+      (a.type === "shell" && typeof a.command === "string"));
+  return actionOk && isOptString(x.expires);
+}
+
 export function isWebviewMessage(x: unknown): x is WebviewToExtension {
   if (!isRecord(x)) return false;
   const t = x.type;
@@ -1013,7 +1196,18 @@ export function isWebviewMessage(x: unknown): x is WebviewToExtension {
     case "setPassword":
     case "setServerUrl":
     case "listBranches":
+    case "listAutomations":
       return Object.keys(x).length <= 1;
+    case "createAutomation":
+      return isAutomationDraft(x.draft);
+    case "automationAction":
+      return (
+        isNonEmptyString(x.id) &&
+        x.id.startsWith("aut_") &&
+        (x.op === "pause" || x.op === "resume" || x.op === "delete" || x.op === "run")
+      );
+    case "updateAutomation":
+      return isNonEmptyString(x.id) && x.id.startsWith("aut_") && isAutomationDraft(x.draft);
     case "setupAction":
       return typeof x.action === "string" && SETUP_ACTIONS.has(x.action);
     case "loadChanges":
@@ -1567,7 +1761,19 @@ export function isExtensionMessage(x: unknown): x is ExtensionToWebview {
     case "openSearch":
     case "openWorktreeModal":
     case "openJobs":
+    case "openAutomations":
       return Object.keys(x).length === 1;
+    case "automations":
+      return (
+        Array.isArray(x.items) &&
+        x.items.every(isAutomationView) &&
+        Array.isArray(x.agents) &&
+        x.agents.every(isNonEmptyString) &&
+        (x.error === undefined || typeof x.error === "string") &&
+        (x.serverLifetime === undefined || x.serverLifetime === "window")
+      );
+    case "automationCreated":
+      return typeof x.ok === "boolean" && (x.error === undefined || typeof x.error === "string");
     case "jobs":
       return Array.isArray(x.jobs) && x.jobs.every(isJobView);
     case "sessionChanges":

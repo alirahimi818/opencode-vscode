@@ -112,7 +112,11 @@ export type IconName =
   | "chart"
   | "download"
   | "expand"
-  | "reply";
+  | "reply"
+  | "clock"
+  | "pause"
+  | "play"
+  | "chevron-left";
 
 const ICON_PATHS: Record<IconName, string[]> = {
   chat: [
@@ -210,6 +214,10 @@ const ICON_PATHS: Record<IconName, string[]> = {
   // project). Big strokes on purpose – this renders at 16 px in the header.
   "layers-plus": ["M12 2.5v9", "M7.5 7h9", "M3 14l9 4.5 9-4.5", "M3 18l9 4.5 9-4.5"],
   "chevron-down": ["M6 9l6 6 6-6"],
+  "chevron-left": ["M15 6l-6 6 6 6"],
+  clock: ["M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z", "M12 7v5l3 2"],
+  pause: ["M9 5v14", "M15 5v14"],
+  play: ["M7 5l12 7-12 7z"],
   archive: ["M3 4h18v4H3z", "M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8", "M10 12h4"],
   unarchive: [
     "M3 4h18v4H3z",

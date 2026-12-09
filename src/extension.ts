@@ -259,6 +259,8 @@ export function activate(context: vscode.ExtensionContext): void {
   const controller = new ChatController({
     config,
     titles,
+    // A server this window started stops with it: scheduled prompts then run late.
+    serverLifetime: () => (server.isRunning() ? "window" : undefined),
     workspaceState: context.workspaceState,
     actions,
     locale,
@@ -753,6 +755,11 @@ export function activate(context: vscode.ExtensionContext): void {
       const active = [...editorPanels.values()].find((p) => p.active);
       if (!active) await vscode.commands.executeCommand("workbench.view.extension.opencodeChat");
       controller.openWorktreeModal(active?.webview);
+    }),
+    vscode.commands.registerCommand("opencodeChat.scheduledPrompts", async () => {
+      const active = [...editorPanels.values()].find((p) => p.active);
+      if (!active) await vscode.commands.executeCommand("workbench.view.extension.opencodeChat");
+      controller.openAutomations(active?.webview);
     }),
     vscode.commands.registerCommand("opencodeChat.backgroundTasks", async () => {
       const active = [...editorPanels.values()].find((p) => p.active);
@@ -1320,7 +1327,12 @@ function createActions(
     catalogAction: catalog?.action,
     setupAction,
     setTodoEnabled,
-    setSearchOpen
+    setSearchOpen,
+    notifyAction: async (text, kind, label) => {
+      const show =
+        kind === "error" ? vscode.window.showErrorMessage : vscode.window.showInformationMessage;
+      return (await show(text, label)) === label;
+    }
   };
 }
 

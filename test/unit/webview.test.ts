@@ -2943,12 +2943,12 @@ it("send/stop in one button, context menu and Alt+Enter; search without tool row
   input.dispatchEvent(new Event("input"));
   expect(btn.classList.contains("stop-mode")).toBe(false);
 
-  // Right click → menu with three delivery modes; "Queue" sends with delivery queue.
+  // Right click → menu with three delivery modes plus "Schedule…"; "Queue" sends with delivery queue.
   btn.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
   const menu = document.querySelector<HTMLElement>(".send-menu")!;
   expect(menu.hidden).toBe(false);
   const items = Array.from(menu.querySelectorAll<HTMLButtonElement>(".send-menu-item"));
-  expect(items.map((i) => i.dataset.delivery)).toEqual(["steer", "queue", "interrupt"]);
+  expect(items.map((i) => i.dataset.delivery)).toEqual(["steer", "queue", "interrupt", "schedule"]);
   items[1]!.click();
   expect(posts).toContainEqual({
     type: "send",
@@ -4576,4 +4576,367 @@ it("suggested follow-up prompt: shows as placeholder, Tab accepts, Esc dismisses
   expect(input.value).toBe("");
   expect(input.classList.contains("chat-input--suggestion")).toBe(false);
   expect(input.placeholder).toBe(base);
+});
+
+it("scheduled prompts: header badge, list actions, form → createAutomation", async () => {
+  const send = (data: unknown): void => {
+    window.dispatchEvent(new MessageEvent("message", { data }));
+  };
+  send({
+    type: "chatState",
+    sessionID: "ses_auto",
+    busy: false,
+    attachments: [],
+    permissions: [],
+    questions: [],
+    model: null,
+    models: [],
+    permissionMode: "ask",
+    messages: []
+  });
+  await new Promise((r) => setTimeout(r, 10));
+  const item = (over: Record<string, unknown>) => ({
+    id: "aut_1",
+    name: "Daily tests",
+    projectID: "p",
+    sessionID: "ses_auto",
+    directory: "/w",
+    trigger: { type: "cron", cron: "0 9 * * 1-5", tz: "Europe/Berlin" },
+    tz: "Europe/Berlin",
+    action: { type: "prompt", prompt: "Run the tests" },
+    status: "active",
+    nextDueAt: Date.now() + 3_600_000,
+    runCount: 2,
+    lastRunAt: Date.now() - 60_000,
+    lastOutcome: "fired",
+    lastOutput: "ok",
+    created: 2,
+    ...over
+  });
+  const items = [
+    item({}),
+    item({
+      id: "aut_2",
+      name: "Nightly lint",
+      sessionID: "ses_other",
+      sessionTitle: "Lint chat",
+      trigger: { type: "every", every: "2 hours" },
+      action: { type: "shell", command: "npm run lint" },
+      status: "paused",
+      created: 1
+    })
+  ];
+
+  // Badge: one active schedule in this chat.
+  send({ type: "automations", items, agents: ["explore"] });
+  await new Promise((r) => setTimeout(r, 10));
+  const badge = document.querySelector<HTMLElement>(".auto-btn .auto-badge")!;
+  expect(badge.hidden).toBe(false);
+  expect(badge.textContent).toBe("1");
+
+  // Header button opens the modal and asks for a fresh list.
+  posts.length = 0;
+  document.querySelector<HTMLButtonElement>(".auto-btn")!.click();
+  const modal = document.querySelector<HTMLElement>(".auto-modal")!;
+  expect(modal).not.toBeNull();
+  expect(posts).toContainEqual({ type: "listAutomations" });
+  // Default scope "this chat": only the chat's own schedule.
+  expect(modal.querySelectorAll(".auto-item").length).toBe(1);
+  const row = modal.querySelector<HTMLElement>('.auto-item[data-id="aut_1"]')!;
+  expect(row.classList.contains("active")).toBe(true);
+  expect(row.querySelector(".auto-when")?.textContent).toContain("09:00");
+  expect(row.querySelector(".auto-prompt")?.textContent).toBe("Run the tests");
+  expect(row.querySelector(".auto-output-pre")?.textContent).toBe("ok");
+  // Project scope shows both, the other chat's with its title.
+  const segBtns = modal.querySelectorAll<HTMLButtonElement>(".auto-scope .cm-seg-btn");
+  segBtns[1]!.click();
+  expect(modal.querySelectorAll(".auto-item").length).toBe(2);
+  const other = modal.querySelector<HTMLElement>('.auto-item[data-id="aut_2"]')!;
+  expect(other.classList.contains("paused")).toBe(true);
+  expect(other.querySelector(".auto-cmd")?.textContent).toBe("npm run lint");
+  expect(other.textContent).toContain("Lint chat");
+
+  // Resume (paused) and delete (needs a second press).
+  posts.length = 0;
+  const tools = (r: HTMLElement) =>
+    Array.from(r.querySelectorAll<HTMLButtonElement>(".auto-tools button"));
+  const byLabel = (r: HTMLElement, label: string) =>
+    r.querySelector<HTMLButtonElement>(`.auto-tools button[aria-label="${label}"]`)!;
+  byLabel(other, "Resume").click();
+  expect(posts).toContainEqual({ type: "automationAction", id: "aut_2", op: "resume" });
+  const del = tools(modal.querySelector<HTMLElement>('.auto-item[data-id="aut_2"]')!).at(-1)!;
+  del.click();
+  expect(posts).not.toContainEqual({ type: "automationAction", id: "aut_2", op: "delete" });
+  modal.querySelector<HTMLButtonElement>(".auto-delete-confirm")!.click();
+  expect(posts).toContainEqual({ type: "automationAction", id: "aut_2", op: "delete" });
+  // Open the other chat.
+  posts.length = 0;
+  const open = byLabel(
+    modal.querySelector<HTMLElement>('.auto-item[data-id="aut_2"]')!,
+    "Open chat"
+  );
+  open.click();
+  expect(posts).toContainEqual({ type: "switchSession", sessionID: "ses_other" });
+  expect(document.querySelector(".auto-modal")).toBeNull();
+
+  // Send menu "Schedule…" opens the form prefilled with the composer text.
+  const input = document.querySelector<HTMLTextAreaElement>(".chat-input")!;
+  input.value = "Run the test suite every morning";
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  document.querySelector<HTMLButtonElement>('.send-menu-item[data-delivery="schedule"]')!.click();
+  const form = document.querySelector<HTMLFormElement>(".auto-modal .auto-form")!;
+  expect(form).not.toBeNull();
+  expect(form.querySelector<HTMLTextAreaElement>("textarea")!.value).toBe(
+    "Run the test suite every morning"
+  );
+  const nameInput = form.querySelector<HTMLInputElement>(".auto-field input.cm-input")!;
+  expect(nameInput.value).toBe("Run the test suite every morning");
+  // Subagent targets come from the list message.
+  const target = form.querySelector<HTMLSelectElement>(".auto-agent-select")!;
+  expect(Array.from(target.options).map((o) => o.value)).toEqual(["", "explore"]);
+
+  // When: repeat every 2 hours.
+  const whenSeg = form.querySelectorAll<HTMLElement>(".auto-when-box .cm-seg-btn");
+  whenSeg[1]!.click();
+  const n = form.querySelector<HTMLInputElement>(".auto-number")!;
+  n.value = "2";
+  n.dispatchEvent(new Event("input"));
+  expect(form.querySelector(".auto-summary")?.classList.contains("muted")).toBe(false);
+  posts.length = 0;
+  form.dispatchEvent(new Event("submit", { cancelable: true }));
+  const created = posts.find((p) => (p as { type: string }).type === "createAutomation") as {
+    draft: Record<string, unknown>;
+  };
+  expect(created.draft).toMatchObject({
+    name: "Run the test suite every morning",
+    trigger: { type: "every", every: "2 hours" },
+    action: { type: "prompt", prompt: "Run the test suite every morning" }
+  });
+  expect(form.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true);
+
+  // Server error: shown in the form, button usable again.
+  send({ type: "automationCreated", ok: false, error: "every must be at least 1 minute" });
+  expect(form.querySelector(".auto-form-error")?.textContent).toBe(
+    "every must be at least 1 minute"
+  );
+  expect(form.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(false);
+
+  // Success: back to the list, composer consumed.
+  send({ type: "automationCreated", ok: true });
+  expect(document.querySelector(".auto-modal .auto-form")).toBeNull();
+  expect(document.querySelector(".auto-modal .auto-list")).not.toBeNull();
+  expect(input.value).toBe("");
+
+  // A one-shot in the past is refused in the form (nothing posted).
+  document.querySelector<HTMLButtonElement>(".auto-head-actions .cm-btn.primary")!.click();
+  const form2 = document.querySelector<HTMLFormElement>(".auto-modal .auto-form")!;
+  const ta = form2.querySelector<HTMLTextAreaElement>("textarea")!;
+  ta.value = "Remind me";
+  ta.dispatchEvent(new Event("input"));
+  const at = form2.querySelector<HTMLInputElement>(".auto-datetime")!;
+  at.value = "2020-01-01T09:00";
+  at.dispatchEvent(new Event("input"));
+  posts.length = 0;
+  form2.dispatchEvent(new Event("submit", { cancelable: true }));
+  expect(posts.some((p) => (p as { type: string }).type === "createAutomation")).toBe(false);
+  expect(form2.querySelector<HTMLElement>(".auto-form-error")!.hidden).toBe(false);
+
+  // Esc closes.
+  form2.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  document
+    .querySelector(".auto-modal")
+    ?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  expect(document.querySelector(".auto-modal")).toBeNull();
+});
+
+it("automation tool card: create shows when/what, other ops a row, Manage opens the modal", async () => {
+  const send = (data: unknown): void => {
+    window.dispatchEvent(new MessageEvent("message", { data }));
+  };
+  const tool = (id: string, status: string, automation: unknown) => ({
+    id,
+    kind: "tool",
+    toolName: "automation_create",
+    toolStatus: status,
+    automation
+  });
+  send({
+    type: "chatState",
+    sessionID: "ses_ac",
+    busy: false,
+    attachments: [],
+    permissions: [],
+    questions: [],
+    model: null,
+    models: [],
+    permissionMode: "ask",
+    messages: [
+      {
+        id: "a1",
+        sessionID: "ses_ac",
+        role: "assistant",
+        timestamp: 1,
+        parts: [
+          tool("t1", "success", {
+            op: "create",
+            name: "Daily tests",
+            trigger: { type: "cron", cron: "0 9 * * 1-5" },
+            action: { type: "prompt", prompt: "Run the tests" },
+            expires: "in 7 days"
+          }),
+          tool("t2", "error", { op: "pause", id: "aut_9" })
+        ]
+      }
+    ]
+  });
+  await new Promise((r) => setTimeout(r, 10));
+  const card = document.querySelector<HTMLElement>(".auto-call")!;
+  expect(card).not.toBeNull();
+  expect(card.textContent).toContain("Daily tests");
+  expect(card.querySelector(".auto-when")!.textContent).toContain("Weekdays at 09:00");
+  expect(card.querySelector(".auto-what")!.textContent).toContain("Run the tests");
+  const row = document.querySelector<HTMLElement>(".auto-call-row")!;
+  expect(row.querySelector(".auto-call-id")!.textContent).toBe("aut_9");
+  card.querySelector<HTMLButtonElement>("button")!.click();
+  await new Promise((r) => setTimeout(r, 10));
+  expect(document.querySelector(".auto-modal")).not.toBeNull();
+  document
+    .querySelector(".auto-modal")
+    ?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+});
+
+it("scheduled prompts: run now, edit (prefilled, save = update), insert output, warnings, badge", async () => {
+  const send = (data: unknown): void => {
+    window.dispatchEvent(new MessageEvent("message", { data }));
+  };
+  send({
+    type: "chatState",
+    sessionID: "ses_ed",
+    busy: false,
+    attachments: [],
+    permissions: [],
+    questions: [],
+    model: null,
+    models: [],
+    permissionMode: "ask",
+    messages: [
+      {
+        id: "msg_aut_1_3",
+        sessionID: "ses_ed",
+        role: "user",
+        timestamp: 1,
+        text: "Run the tests",
+        scheduled: { id: "aut_1", name: "Daily tests", run: 3, late: true }
+      }
+    ]
+  });
+  await new Promise((r) => setTimeout(r, 10));
+  const badge = document.querySelector<HTMLElement>(".msg-scheduled")!;
+  expect(badge.textContent).toContain("Daily tests");
+  expect(badge.classList.contains("late")).toBe(true);
+  expect(badge.title).toContain("run 3");
+
+  const items = [
+    {
+      id: "aut_1",
+      name: "Daily tests",
+      projectID: "p",
+      sessionID: "ses_ed",
+      directory: "/w",
+      trigger: { type: "cron", cron: "0 9 * * 1-5", tz: "Europe/Berlin" },
+      tz: "Europe/Berlin",
+      action: { type: "prompt", prompt: "Run the tests", subagent: "explore" },
+      status: "active",
+      expires: Date.now() + 3 * 86_400_000,
+      runCount: 3,
+      created: 2
+    },
+    {
+      id: "aut_2",
+      name: "Lint",
+      projectID: "p",
+      sessionID: "ses_ed",
+      directory: "/w",
+      trigger: { type: "every", every: "2 hours" },
+      tz: "Europe/Berlin",
+      action: { type: "shell", command: "npm run lint" },
+      status: "active",
+      runCount: 1,
+      lastOutcome: "failed",
+      lastOutput: "error: x is unused\n",
+      created: 1
+    }
+  ];
+  // The badge opens the list.
+  badge.click();
+  send({ type: "automations", items, agents: ["explore"], serverLifetime: "window" });
+  const modal = document.querySelector<HTMLElement>(".auto-modal")!;
+  expect(modal.querySelector(".auto-banner.warn")?.textContent).toContain("stops with it");
+  const row = (id: string) => modal.querySelector<HTMLElement>(`.auto-item[data-id="${id}"]`)!;
+  const btn = (id: string, label: string) =>
+    row(id).querySelector<HTMLButtonElement>(`.auto-tools button[aria-label="${label}"]`)!;
+
+  // Insert the failed command's output into the composer.
+  row("aut_2").querySelector<HTMLButtonElement>(".auto-insert")!.click();
+  expect(document.querySelector(".auto-modal")).toBeNull();
+  const input = document.querySelector<HTMLTextAreaElement>(".chat-input")!;
+  expect(input.value).toContain("Output of the scheduled command “Lint” (failed):");
+  expect(input.value).toContain("```\nerror: x is unused\n```");
+
+  // Run now: posts and closes.
+  badge.click();
+  send({ type: "automations", items, agents: ["explore"] });
+  posts.length = 0;
+  btn("aut_2", "Run now").click();
+  expect(posts).toContainEqual({ type: "automationAction", id: "aut_2", op: "run" });
+  expect(document.querySelector(".auto-modal")).toBeNull();
+
+  // Edit: the form comes prefilled; saving sends updateAutomation.
+  badge.click();
+  send({ type: "automations", items, agents: ["explore"] });
+  btn("aut_1", "Edit").click();
+  const form = document.querySelector<HTMLFormElement>(".auto-modal .auto-form")!;
+  expect(document.querySelector(".auto-modal .auto-title")?.textContent).toContain(
+    "Edit scheduled prompt"
+  );
+  expect(form.querySelector<HTMLInputElement>(".auto-field input.cm-input")!.value).toBe(
+    "Daily tests"
+  );
+  expect(form.querySelector<HTMLTextAreaElement>("textarea")!.value).toBe("Run the tests");
+  expect(form.querySelector<HTMLSelectElement>(".auto-agent-select")!.value).toBe("explore");
+  expect(form.querySelector<HTMLInputElement>(".auto-mono")!.value).toBe("0 9 * * 1-5");
+  expect(form.querySelector<HTMLSelectElement>(".auto-tz-select")!.value).toBe("Europe/Berlin");
+  const selects = form.querySelectorAll<HTMLSelectElement>(".auto-when-box select");
+  const ends = selects[selects.length - 1]!;
+  expect(ends.value).toBe("keep");
+  expect(form.textContent).toContain("run count starts again at 0");
+  expect(form.querySelector<HTMLElement>(".auto-warn")!.hidden).toBe(true);
+  // Every 5 minutes: cost warning.
+  const cron = form.querySelector<HTMLInputElement>(".auto-mono")!;
+  cron.value = "*/5 * * * *";
+  cron.dispatchEvent(new Event("input"));
+  expect(form.querySelector<HTMLElement>(".auto-warn")!.hidden).toBe(false);
+  expect(form.querySelector(".auto-warn")!.textContent).toContain("every 5 min");
+  posts.length = 0;
+  form.dispatchEvent(new Event("submit", { cancelable: true }));
+  const upd = posts.find((p) => (p as { type: string }).type === "updateAutomation") as {
+    id: string;
+    draft: { trigger: { cron: string; tz: string }; expires?: string; action: unknown };
+  };
+  expect(upd.id).toBe("aut_1");
+  expect(upd.draft.trigger).toEqual({ type: "cron", cron: "*/5 * * * *", tz: "Europe/Berlin" });
+  expect(upd.draft.expires).toMatch(/^in \d+ hours$/);
+  expect(upd.draft.action).toEqual({
+    type: "prompt",
+    prompt: "Run the tests",
+    subagent: "explore"
+  });
+  expect(form.querySelector<HTMLButtonElement>('button[type="submit"]')!.textContent).toBe(
+    "Saving…"
+  );
+  send({ type: "automationCreated", ok: true });
+  expect(document.querySelector(".auto-modal .auto-list")).not.toBeNull();
+  document
+    .querySelector(".auto-modal")
+    ?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
 });

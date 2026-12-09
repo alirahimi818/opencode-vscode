@@ -26,6 +26,11 @@ export interface WirePromptInput extends Omit<PromptInput, "files"> {
    */
   delivery?: "steer" | "queue";
   /**
+   * Stored on the message, the model does not see it (server 2.4.3, live
+   * verified). Scheduled prompts send `{ automation: { id, name, … } }`.
+   */
+  metadata?: Record<string, unknown>;
+  /**
    * Explicitly attached skills (`PromptInput.SkillAttachment`, server 2.3.x,
    * live verified: unknown ID → 400 `field: "skills"`). SDK 1.19.6 lacks
    * this field.

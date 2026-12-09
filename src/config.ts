@@ -35,6 +35,8 @@ export interface ServerConfig {
   followUpSuggestions: boolean;
   /** Model override for follow-up suggestions ("" = session model). */
   followUpSuggestionsModel: string;
+  /** Notification when a scheduled prompt ran (absent = on). */
+  scheduleNotifications?: boolean;
   /**
    * true: the target came from service discovery (OpenCode desktop app,
    * `opencode serve --service`). The extension must not start its own
@@ -80,6 +82,7 @@ function readConfig(): ServerConfig {
   const followUpSuggestions = cfg.get<boolean>("followUpSuggestions", true);
   // "" = follow the session model (or the defaultModel setting).
   const followUpSuggestionsModel = cfg.get<string>("followUpSuggestionsModel", "");
+  const scheduleNotifications = cfg.get<boolean>("scheduleNotifications", true);
   // Raw setting value; get() replaces it with the effective password.
   const password = cfg.get<string>("password", "");
   return {
@@ -91,7 +94,8 @@ function readConfig(): ServerConfig {
     autoStartServer,
     serverCommand,
     followUpSuggestions,
-    followUpSuggestionsModel
+    followUpSuggestionsModel,
+    scheduleNotifications
   };
 }
 

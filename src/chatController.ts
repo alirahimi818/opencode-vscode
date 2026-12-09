@@ -10,6 +10,8 @@ import type { SessionV2Info, V2Event } from "@opencode-ai/sdk/v2/types";
 import type { OpencodeClient } from "@opencode-ai/sdk/v2/client";
 import type {
   AttachmentRef,
+  AutomationDraft,
+  AutomationView,
   ChatMessageView,
   ChatRuleView,
   PlanLimitsView,
@@ -75,6 +77,8 @@ import {
 } from "./chat/suggestions";
 import type { SubagentJobStatus } from "./chat/chatEvent";
 import { subagentResultOf } from "./chat/agentParts";
+import { draftProblem, newRuns, type RunWatch } from "./chat/automations";
+import type { WirePromptInput } from "./chat/context";
 import {
   SessionService,
   isEmptySession,
@@ -177,6 +181,11 @@ export interface ChatControllerActions {
   setTodoEnabled?: (enabled: boolean) => void | Promise<void>;
   /** Optional: action from the setup banner (src/setup.ts). */
   setupAction?: (action: SetupAction) => void | Promise<void>;
+  /**
+   * Optional: notification with one button; resolves true when it was
+   * pressed. Without it: plain `notify` (no button).
+   */
+  notifyAction?: (text: string, kind: "info" | "error", label: string) => Promise<boolean>;
 }
 
 /** Structural minimum of ConfigService (settings + SecretStorage). */
@@ -232,9 +241,19 @@ export interface ChatControllerOptions {
    * (worktree starts detached).
    */
   ensureBranch?: (repoDir: string, name: string) => Promise<string | undefined>;
+  /**
+   * "window": the server was started by this window and stops with it
+   * (scheduled prompts then run late); undefined = a lasting service or
+   * unknown.
+   */
+  serverLifetime?: () => "window" | undefined;
+  /** Test override: how often the extension looks for finished scheduled runs. */
+  automationPollMs?: number;
 }
 
 const MAX_STATES = 30;
+/** How often the extension looks for finished scheduled runs. */
+const AUTOMATION_POLL_MS = 60_000;
 const META_REFRESH_DELAY_MS = 500;
 /** agent/model/command.updated: the server sends these in bursts; one shared
  * re-fetch timeout is enough. */
@@ -531,6 +550,14 @@ export class ChatController {
   private readonly suggestionTurns = new Map<string, number>();
   /** Sessions interrupted by the user: no suggestion for the next idle. */
   private readonly suggestionSkipped = new Set<string>();
+  /** Subagent names for scheduled prompts (refetched after a few minutes). */
+  private automationAgentCache: { at: number; names: string[] } | null = null;
+  private automationRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Looks for finished scheduled runs (notifications, header badge). */
+  private automationPollTimer: ReturnType<typeof setInterval> | null = null;
+  /** Run counts at the last look (`newRuns`); reset with every connection. */
+  private runWatch: RunWatch = { primed: false, counts: new Map() };
+  private readonly serverLifetime: (() => "window" | undefined) | undefined;
 
   constructor(options: ChatControllerOptions) {
     this.config = options.config;
@@ -550,6 +577,15 @@ export class ChatController {
     this.catalogRefreshDelayMs = options.catalogRefreshDelayMs ?? CATALOG_REFRESH_DELAY_MS;
     this.locale = options.locale ?? "de";
     this.ensureBranchFn = options.ensureBranch ?? ensureBranch;
+    this.serverLifetime = options.serverLifetime;
+    // The server sends no automation events: look now and then (only while
+    // connected and a chat view exists).
+    this.automationPollTimer = setInterval(() => {
+      if (this.disposed || !this.sessions || this.getStatus() !== "connected") return;
+      if (this.webviews.size === 0) return;
+      void this.postAutomations();
+    }, options.automationPollMs ?? AUTOMATION_POLL_MS);
+    if (typeof this.automationPollTimer.unref === "function") this.automationPollTimer.unref();
     const stored = this.state.get<unknown>(SELECTED_MODEL_KEY);
     this.selectedModel = isModelRefValue(stored) ? stored : null;
     const storedSession = this.state.get<string>(ACTIVE_SESSION_KEY);
@@ -637,6 +673,8 @@ export class ChatController {
     );
     this.setStatus("connecting");
     const client = this.makeClient(cfg.baseUrl, cfg.password);
+    // Another server: its run counts mean nothing here (no notification burst).
+    this.runWatch = { primed: false, counts: new Map() };
     this.sessions = new SessionService(
       client.v2 as SessionApi,
       cfg.baseUrl,
@@ -1424,6 +1462,14 @@ export class ChatController {
     this.maybeScheduleStuckCheck(sessionID);
     if (ev.kind === "toolSuccess" && ev.childSessionID) {
       this.childParent.set(ev.childSessionID, sessionID);
+    }
+    // The agent changed a schedule itself: refresh lists and badges (the
+    // server sends no automation events).
+    if (
+      (ev.kind === "toolSuccess" || ev.kind === "toolFailed") &&
+      emitted.some((m) => m.type === "partUpdated" && m.part.automation !== undefined)
+    ) {
+      this.scheduleAutomationRefresh();
     }
     const finalEmitted = this.maybeAutoApproveEmit(sessionID, emitted);
     this.broadcastMany(finalEmitted);
@@ -2733,6 +2779,308 @@ export class ChatController {
     return toSavedPermissions(await s.listSavedPermissions(this.catalogLocation()));
   }
 
+  // ---- Scheduled prompts (automations) ---------------------------------------
+
+  /** Opens the scheduled-prompts modal in the target webview (command). */
+  openAutomations(target?: WebviewLike): void {
+    const wv = target ?? this.panelWebview;
+    if (wv) this.postTo(wv, { type: "openAutomations" });
+  }
+
+  /** Debounced list refresh after the agent's automation tools ran. */
+  private scheduleAutomationRefresh(): void {
+    if (this.automationRefreshTimer) clearTimeout(this.automationRefreshTimer);
+    this.automationRefreshTimer = setTimeout(() => {
+      this.automationRefreshTimer = null;
+      if (!this.disposed) void this.postAutomations();
+    }, 300);
+    if (typeof this.automationRefreshTimer.unref === "function") {
+      this.automationRefreshTimer.unref();
+    }
+  }
+
+  /** Subagents a scheduled prompt can start (cached for a few minutes). */
+  private async automationAgents(): Promise<string[]> {
+    const s = this.sessions;
+    if (!s) return [];
+    const now = Date.now();
+    if (this.automationAgentCache && now - this.automationAgentCache.at < 5 * 60_000) {
+      return this.automationAgentCache.names;
+    }
+    const ws = this.getWorkspace?.()?.path;
+    try {
+      const views = await s.listAgentViews(ws ? { directory: ws } : undefined);
+      const names = views.filter((a) => a.mode !== "primary").map((a) => a.name);
+      this.automationAgentCache = { at: now, names };
+      return names;
+    } catch {
+      return this.automationAgentCache?.names ?? [];
+    }
+  }
+
+  /**
+   * Sends the project's scheduled prompts to one webview (or to all). The
+   * server's `directory` filter does not filter, so the list is narrowed to
+   * the workspace's project here; without a workspace everything is shown.
+   */
+  async postAutomations(target?: WebviewLike): Promise<void> {
+    const s = this.sessions;
+    const send = (msg: ExtensionToWebview): void => {
+      if (target) this.postTo(target, msg);
+      else this.broadcast(msg);
+    };
+    if (!s) {
+      send({
+        type: "automations",
+        items: [],
+        agents: [],
+        error: t(this.locale, "notifyNoConnection")
+      });
+      return;
+    }
+    try {
+      const [all, agents, pid] = await Promise.all([
+        s.listAutomations(),
+        this.automationAgents(),
+        this.workspaceProjectID().catch(() => undefined)
+      ]);
+      const open = this.boundSessionIDs();
+      const titles = new Map(this.sessionList.map((x) => [x.id, x.localTitle ?? x.title]));
+      const items = all
+        .filter(
+          (a) =>
+            pid === undefined ||
+            a.projectID === pid ||
+            (a.sessionID !== undefined && open.has(a.sessionID))
+        )
+        .map((a) => {
+          const title =
+            a.sessionID !== undefined
+              ? (titles.get(a.sessionID) ?? this.titles.titleOf(a.sessionID))
+              : undefined;
+          return title ? { ...a, sessionTitle: title } : a;
+        });
+      for (const a of newRuns(this.runWatch, items)) void this.notifyRun(a);
+      const lifetime = this.serverLifetime?.();
+      send({
+        type: "automations",
+        items,
+        agents,
+        ...(lifetime === "window" ? { serverLifetime: lifetime } : {})
+      });
+    } catch (err) {
+      const e = classifyError(err, this.cfg?.baseUrl ?? "", this.locale);
+      this.logLine(`Automations: list failed: ${describeCause(err)}`);
+      send({ type: "automations", items: [], agents: [], error: e.message });
+    }
+  }
+
+  /**
+   * Schedules a prompt in the webview's chat. Every automation needs a
+   * session (server rule), so an empty chat first gets one – named after
+   * the schedule so it stays in the chat list before its first run.
+   */
+  async createAutomation(draft: AutomationDraft, target?: WebviewLike): Promise<void> {
+    const reply = (ok: boolean, error?: string): void => {
+      const msg: ExtensionToWebview = {
+        type: "automationCreated",
+        ok,
+        ...(error ? { error } : {})
+      };
+      if (target) this.postTo(target, msg);
+      else this.broadcast(msg);
+    };
+    const problem = draftProblem(draft);
+    if (problem !== null) {
+      reply(false, t(this.locale, "automationInvalid"));
+      return;
+    }
+    const s = this.sessions;
+    if (!s) {
+      reply(false, t(this.locale, "notifyNoConnection"));
+      return;
+    }
+    try {
+      let sessionID = this.sessionOf(target);
+      if (!sessionID) {
+        const ws = this.getWorkspace?.() ?? null;
+        const previousGlobal = this.activeSessionID;
+        const info = await s.createSession(
+          this.effectiveModelRef() ?? undefined,
+          ws ? { directory: ws.path } : undefined,
+          this.pendingAgentFor(target)
+        );
+        sessionID = info.id;
+        this.logLine(`Session created for a scheduled prompt: ${sessionID}`);
+        this.applyPendingCreation(sessionID, target);
+        if (target !== undefined) this.setWebviewSession(target, sessionID);
+        else this.rebindGlobalFollowers(previousGlobal, sessionID);
+        if (target === this.panelWebview) this.promotePanelTab(sessionID);
+        this.sessionStates.set(sessionID, createChatSessionState(sessionID));
+        this.setActive(sessionID);
+        await this.titles.set(sessionID, draft.name.trim());
+        this.notifyWebviewsOf(sessionID);
+      }
+      const created = await s.createAutomation(sessionID, draft);
+      this.logLine(`Automation created: ${created.id} (${created.trigger.type}) in ${sessionID}`);
+      reply(true);
+    } catch (err) {
+      const e = classifyError(err, this.cfg?.baseUrl ?? "", this.locale);
+      this.logLine(`Automation create failed: ${describeCause(err)}`);
+      reply(false, e.message);
+      return;
+    }
+    await this.refreshSessions();
+    await this.postAutomations();
+  }
+
+  /** Pause, resume, delete or run now; every webview gets the fresh list. */
+  async automationAction(
+    id: string,
+    op: "pause" | "resume" | "delete" | "run",
+    target?: WebviewLike
+  ): Promise<void> {
+    const s = this.sessions;
+    if (!s) return;
+    if (op === "run") {
+      await this.runAutomationNow(id, target);
+      return;
+    }
+    try {
+      await s.automationAction(id, op);
+      this.logLine(`Automation ${op}: ${id}`);
+    } catch (err) {
+      this.notifyError(err);
+    }
+    await this.postAutomations();
+  }
+
+  /**
+   * "Run now": the server has no route for it, so the extension does what a
+   * run does – a prompt goes to the automation's chat with `delivery:
+   * "steer"` and `metadata.automation` (badge in the chat; a subagent is
+   * addressed as `agents`), a shell command runs in the chat's folder
+   * (`/shell`, output in the chat). Not counted as a server run. The
+   * requesting webview then shows that chat.
+   */
+  private async runAutomationNow(id: string, target?: WebviewLike): Promise<void> {
+    const s = this.sessions;
+    if (!s) return;
+    try {
+      const a = (await s.listAutomations()).find((x) => x.id === id);
+      if (!a) throw new ChatServerError("unknown", t(this.locale, "autoNotFound"));
+      const sessionID = a.sessionID;
+      if (!sessionID) throw new ChatServerError("unknown", t(this.locale, "autoRunNoChat"));
+      const act = a.action;
+      if (act.type === "prompt") {
+        const input: WirePromptInput = {
+          text: act.prompt,
+          delivery: "steer",
+          metadata: { automation: { id: a.id, name: a.name, manual: true } },
+          ...(act.subagent ? { agents: [{ name: act.subagent }] } : {})
+        };
+        await s.sendPrompt(sessionID, input);
+      } else if (act.type === "shell") {
+        await s.runShell(sessionID, act.command);
+      } else {
+        throw new ChatServerError("unknown", t(this.locale, "autoRunUnsupported"));
+      }
+      this.logLine(`Automation run now: ${id} (${act.type}) in ${sessionID}`);
+      if (target && this.sessionOf(target) !== sessionID) await this.openSession(sessionID, target);
+    } catch (err) {
+      this.logLine(`Automation run now failed: ${describeCause(err)}`);
+      this.notifyError(err);
+    }
+  }
+
+  /**
+   * Edit = replace (the server cannot change an automation): the new one is
+   * created in the old one's chat, paused when the old one was, then the
+   * old one is deleted. Answer: `automationCreated`.
+   */
+  async updateAutomation(id: string, draft: AutomationDraft, target?: WebviewLike): Promise<void> {
+    const reply = (ok: boolean, error?: string): void => {
+      const msg: ExtensionToWebview = {
+        type: "automationCreated",
+        ok,
+        ...(error ? { error } : {})
+      };
+      if (target) this.postTo(target, msg);
+      else this.broadcast(msg);
+    };
+    if (draftProblem(draft) !== null) {
+      reply(false, t(this.locale, "automationInvalid"));
+      return;
+    }
+    const s = this.sessions;
+    if (!s) {
+      reply(false, t(this.locale, "notifyNoConnection"));
+      return;
+    }
+    try {
+      const old = (await s.listAutomations()).find((x) => x.id === id);
+      if (!old?.sessionID) {
+        reply(false, t(this.locale, "autoNotFound"));
+        return;
+      }
+      const created = await s.createAutomation(old.sessionID, draft);
+      if (old.status === "paused") {
+        await s.automationAction(created.id, "pause").catch((err: unknown) => {
+          this.logLine(`Automation pause after edit failed: ${describeCause(err)}`);
+        });
+      }
+      try {
+        await s.automationAction(old.id, "delete");
+      } catch (err) {
+        // The new one exists; the old one stays visible in the list.
+        this.notifyError(err);
+      }
+      this.logLine(`Automation edited: ${old.id} → ${created.id}`);
+      reply(true);
+    } catch (err) {
+      const e = classifyError(err, this.cfg?.baseUrl ?? "", this.locale);
+      this.logLine(`Automation edit failed: ${describeCause(err)}`);
+      reply(false, e.message);
+      return;
+    }
+    await this.postAutomations();
+  }
+
+  /**
+   * A scheduled run happened (seen by the poll). Quiet for a prompt whose
+   * chat is open here (it shows up there); failures and shell commands
+   * (output only in the list) always notify. Setting
+   * `opencodeChat.scheduleNotifications`.
+   */
+  private async notifyRun(a: AutomationView): Promise<void> {
+    if (this.cfg?.scheduleNotifications === false) return;
+    const L = this.locale;
+    const failed = a.lastOutcome === "failed";
+    const act = a.action;
+    const inChat = act.type === "prompt";
+    if (!failed && inChat && a.sessionID && this.boundSessionIDs().has(a.sessionID)) return;
+    const late = a.lastOutcome === "late" ? " " + t(L, "autoRunLateSuffix") : "";
+    const text = failed
+      ? t(L, "autoRunFailedNote", { name: a.name })
+      : t(L, inChat ? "autoRunPromptNote" : "autoRunShellNote", { name: a.name }) + late;
+    const kind = failed ? "error" : "info";
+    const openChat = inChat && a.sessionID !== undefined;
+    const label = t(L, openChat ? "autoOpenChat" : "autoRunShowOutput");
+    if (!this.actions.notifyAction) {
+      this.notify(text, kind);
+      return;
+    }
+    const pressed = await this.actions.notifyAction(text, kind, label);
+    if (!pressed || this.disposed) return;
+    const wv = this.panelWebview ?? [...this.webviews][0];
+    if (openChat && a.sessionID) {
+      if (this.actions.openEditorPanel) this.actions.openEditorPanel(a.sessionID);
+      else if (wv) await this.openSession(a.sessionID, wv);
+    } else if (wv) {
+      this.postTo(wv, { type: "openAutomations" });
+    }
+  }
+
   // ---- Git worktrees ---------------------------------------------------------
 
   /** Project ID of the workspace (cached per folder). */
@@ -3883,6 +4231,18 @@ export class ChatController {
       case "listBranches":
         if (target) this.postTo(target, { type: "branches", branches: await this.listBranches() });
         return;
+      case "listAutomations":
+        await this.postAutomations(target);
+        return;
+      case "createAutomation":
+        await this.createAutomation(msg.draft, target);
+        return;
+      case "automationAction":
+        await this.automationAction(msg.id, msg.op, target);
+        break;
+      case "updateAutomation":
+        await this.updateAutomation(msg.id, msg.draft, target);
+        return;
       case "newSession":
         // Panel: "+" creates a new empty tab, otherwise a new global session.
         if (target === this.panelWebview) this.createPanelTab(null);
@@ -4153,6 +4513,10 @@ export class ChatController {
     }
     this.suggestionRuns.clear();
     this.suggestionScratch.clear();
+    if (this.automationRefreshTimer) clearTimeout(this.automationRefreshTimer);
+    this.automationRefreshTimer = null;
+    if (this.automationPollTimer) clearInterval(this.automationPollTimer);
+    this.automationPollTimer = null;
     this.sessionStates.clear();
     this.pendingEvents.clear();
   }

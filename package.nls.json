@@ -4,6 +4,7 @@
   "cmdOpenEditor": "OpenCode Chat: Open Chat in Editor",
   "cmdNewChat": "OpenCode Chat: New Chat",
   "cmdNewWorktreeChat": "OpenCode Chat: New Chat in Worktree",
+  "cmdScheduledPrompts": "OpenCode Chat: Scheduled Prompts",
   "cmdStop": "OpenCode Chat: Stop Response",
   "cmdReconnect": "OpenCode Chat: Reconnect",
   "cmdDiagnose": "OpenCode Chat: Output Diagnostics",
@@ -30,5 +31,6 @@
   "cmdManageMcp": "OpenCode Chat: Manage MCP Servers",
   "cmdCheckSetup": "OpenCode Chat: Check Setup (install/start OpenCode)",
   "cmdFindInChat": "OpenCode Chat: Find in Chat",
-  "cmdBackgroundTasks": "OpenCode Chat: Background Tasks"
+  "cmdBackgroundTasks": "OpenCode Chat: Background Tasks",
+  "cfgScheduleNotifications": "Show a notification when a scheduled prompt or command has run (failures always; a prompt whose chat is open stays quiet)."
 }

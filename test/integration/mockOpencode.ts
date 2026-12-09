@@ -79,6 +79,8 @@ export class MockOpencode {
   private readonly forms = new Map<string, Array<Record<string, unknown>>>();
   /** File changes per session (GET /api/session/:id/diff, server 2.4.3). */
   private readonly diffs = new Map<string, Array<Record<string, unknown>>>();
+  /** Scheduled prompts (/api/experimental/automation, server 2.4.3). */
+  private readonly automations = new Map<string, Record<string, unknown>>();
   /** Subagent jobs (GET /api/experimental/job, server 2.4.3). */
   private readonly jobs = new Map<string, Record<string, unknown>>();
   private readonly active = new Set<string>();
@@ -97,6 +99,20 @@ export class MockOpencode {
   }
 
   // ---- Test API -----------------------------------------------------------
+
+  /** Seed an automation (e.g. one of another project). */
+  addAutomation(info: Record<string, unknown>): void {
+    this.automations.set(String(info.id), info);
+  }
+
+  /** Current automation (undefined = deleted). */
+  automation(id: string): Record<string, unknown> | undefined {
+    return this.automations.get(id);
+  }
+
+  automationIDs(): string[] {
+    return [...this.automations.keys()];
+  }
 
   /** Seed a session into the mock (e.g. for history tests). */
   addSession(info: SessionV2Info): void {
@@ -285,6 +301,77 @@ export class MockOpencode {
       return this.handleSse(res);
     }
 
+    // Project of a directory (GET /api/location, server 2.4.3)
+    if (seg[1] === "location" && seg.length === 2 && method === "GET") {
+      return this.json(res, 200, {
+        directory: query.directory ?? this.directory,
+        project: { id: "proj_mock" }
+      });
+    }
+
+    // Automations (experimental, server 2.4.3, live verified): every action
+    // needs a session; `every` at least 1 minute; the directory query does
+    // not filter.
+    if (seg[1] === "experimental" && seg[2] === "automation") {
+      const bad = (message: string): void =>
+        this.json(res, 400, { _tag: "InvalidRequestError", message, kind: "automation" });
+      if (seg.length === 3 && method === "GET") {
+        return this.json(res, 200, { data: [...this.automations.values()] });
+      }
+      if (seg.length === 3 && method === "POST") {
+        const b = isRecord(body) ? body : {};
+        const trigger = isRecord(b.trigger) ? b.trigger : {};
+        const action = isRecord(b.action) ? b.action : {};
+        const sessionID = typeof b.sessionID === "string" ? b.sessionID : undefined;
+        if (!sessionID) return bad("A prompt action needs `to` when there is no session");
+        if (!this.sessions.has(sessionID)) {
+          return this.json(res, 404, {
+            _tag: "SessionNotFoundError",
+            sessionID,
+            message: "session not found"
+          });
+        }
+        if (trigger.type === "every" && /second/.test(String(trigger.every))) {
+          return bad("every must be at least 1 minute");
+        }
+        const now = Date.now();
+        const id = `aut_mock_${++this.counter}`;
+        const info: Record<string, unknown> = {
+          id,
+          name: b.name,
+          projectID: "proj_mock",
+          sessionID,
+          directory: this.directory,
+          trigger,
+          tz: typeof trigger.tz === "string" ? trigger.tz : "Europe/Berlin",
+          action:
+            action.type === "prompt" && !isRecord(action.to)
+              ? { ...action, to: { session: sessionID } }
+              : action,
+          status: "active",
+          nextDueAt: now + 3_600_000,
+          runCount: 0,
+          time: { created: now, updated: now },
+          ...(typeof b.expires === "string" ? { expires: now + 7 * 86_400_000 } : {})
+        };
+        this.automations.set(id, info);
+        return this.json(res, 200, { data: info });
+      }
+      const info = this.automations.get(seg[3] ?? "");
+      if (!info) {
+        return this.json(res, 404, { _tag: "AutomationNotFoundError", message: "not found" });
+      }
+      if (seg.length === 4 && method === "GET") return this.json(res, 200, { data: info });
+      if (seg.length === 4 && method === "DELETE") {
+        this.automations.delete(String(info.id));
+        return this.noContent(res);
+      }
+      if (seg.length === 5 && method === "POST" && (seg[4] === "pause" || seg[4] === "resume")) {
+        info.status = seg[4] === "pause" ? "paused" : "active";
+        return this.json(res, 200, { data: info });
+      }
+    }
+
     // Jobs API (experimental, server 2.4.3, live verified)
     if (seg[1] === "experimental" && seg[2] === "job") {
       if (seg.length === 3 && method === "GET") {
@@ -365,6 +452,17 @@ export class MockOpencode {
           return this.listMessages(sessionID, query, res);
         }
         if (sub === "prompt" && method === "POST") return this.prompt(sessionID, body, res);
+        // POST /api/session/:id/shell { command } → 204 (live 2.4.3; the
+        // output would follow as session.shell.* events).
+        if (sub === "shell" && method === "POST") {
+          if (!this.sessions.has(sessionID)) {
+            return this.json(res, 404, {
+              _tag: "SessionNotFoundError",
+              message: "session not found"
+            });
+          }
+          return this.noContent(res);
+        }
         if (sub === "interrupt" && method === "POST") {
           if (!this.sessions.has(sessionID)) {
             return this.json(res, 404, {
@@ -574,8 +672,12 @@ export class MockOpencode {
         kind: "Payload"
       });
     }
-    const prompt: { text: string; files?: unknown[] } = { text: b.text };
+    const prompt: { text: string; files?: unknown[]; metadata?: Record<string, unknown> } = {
+      text: b.text
+    };
     if (Array.isArray(b.files)) prompt.files = b.files;
+    // Live 2.4.3: metadata is stored on the message (echo in the payload).
+    if (isRecord(b.metadata)) prompt.metadata = b.metadata;
     const delivery = b.delivery === "steer" ? "steer" : "queue";
     const admittedSeq = ++this.counter;
     const admitted = {

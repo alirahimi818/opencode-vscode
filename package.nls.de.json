@@ -4,6 +4,7 @@
   "cmdOpenEditor": "OpenCode Chat: Chat im Editor öffnen",
   "cmdNewChat": "OpenCode Chat: Neuer Chat",
   "cmdNewWorktreeChat": "OpenCode Chat: Neuer Chat im Worktree",
+  "cmdScheduledPrompts": "OpenCode Chat: Geplante Prompts",
   "cmdStop": "OpenCode Chat: Antwort stoppen",
   "cmdReconnect": "OpenCode Chat: Verbindung neu aufbauen",
   "cmdDiagnose": "OpenCode Chat: Diagnose ausgeben",
@@ -30,5 +31,6 @@
   "cmdManageMcp": "OpenCode Chat: MCP-Server verwalten",
   "cmdCheckSetup": "OpenCode Chat: Einrichtung prüfen (OpenCode installieren/starten)",
   "cmdFindInChat": "OpenCode Chat: Im Chat suchen",
-  "cmdBackgroundTasks": "OpenCode Chat: Hintergrund-Aufgaben"
+  "cmdBackgroundTasks": "OpenCode Chat: Hintergrund-Aufgaben",
+  "cfgScheduleNotifications": "Benachrichtigung, wenn ein geplanter Prompt oder Befehl gelaufen ist (Fehler immer; ein Prompt, dessen Chat offen ist, bleibt still)."
 }

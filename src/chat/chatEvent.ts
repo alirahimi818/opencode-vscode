@@ -13,12 +13,14 @@ import type {
   QuestionOption,
   JobView,
   QueuedDelivery,
+  ScheduledRun,
   SubagentStatus,
   ToolFileDiff
 } from "../protocol";
 import type { ModelRefLite } from "../modelref";
 import type { MessageFile } from "./chatState";
 import { t, type Locale } from "../i18n";
+import { scheduledField } from "./automations";
 
 export type ChatBusyStatus =
   | { type: "idle" }
@@ -78,6 +80,8 @@ export type ChatEvent =
       timestamp: number;
       /** Inbox delivery (`item.delivery`, 2.4.3). */
       delivery?: QueuedDelivery;
+      /** Sent by a scheduled prompt (`payload.metadata.automation`). */
+      scheduled?: ScheduledRun;
     }
   /** Inbox item handed to the model (`session.inbox.delivered`). */
   | { kind: "inboxDelivered"; sessionID: string; inboxID: string }
@@ -715,7 +719,8 @@ export function toChatEvent(ev: V2Event, locale: Locale = "de"): ChatEvent | nul
         timestamp: created,
         ...(item.delivery === "steer" || item.delivery === "queue"
           ? { delivery: item.delivery }
-          : {})
+          : {}),
+        ...scheduledField(payload.metadata)
       };
     }
     case "session.inbox.delivered":
@@ -911,7 +916,8 @@ export function toChatEvent(ev: V2Event, locale: Locale = "de"): ChatEvent | nul
         messageID: data.messageID,
         text: isStr(data.prompt.text) ? data.prompt.text : "",
         files: filesOf(data.prompt),
-        timestamp: num(data.timestamp)
+        timestamp: num(data.timestamp),
+        ...scheduledField(isRecord(data.metadata) ? data.metadata : data.prompt.metadata)
       };
     }
     case "session.tool.input.started":

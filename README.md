@@ -81,12 +81,26 @@ and the line above the input tells you what is still running.
   branch (a new branch with the worktree's name, or an existing one). Several
   agents can work at the same time without overwriting each other's files; the
   worktree chip opens the folder in a new window.
+- **Scheduled prompts** – let the agent work later or on a schedule: once at a
+  time, every N minutes/hours/days, or on a cron (weekdays at 9:00, …), in the
+  current chat or as a subagent; a shell command works too. The clock in the
+  header lists every schedule of the project with its next and last run, the
+  outcome and output, and pauses, resumes or deletes it. **Schedule…** in the
+  send menu schedules what you just typed. **Run now** tries one out,
+  **Edit** changes it, and you get a notification when one has run (messages a
+  schedule sent carry a "Scheduled" badge). Ask the agent ("every weekday at 9,
+  run the tests") and it schedules it itself – the chat shows a card with when
+  and what. (Uses OpenCode's experimental automations.)
 
-| Subagents                                          | Background tasks                                      |
-| -------------------------------------------------- | ----------------------------------------------------- |
-| ![Subagent cards](media/screenshots/subagents.png) | ![Background tasks](media/screenshots/background.png) |
-| **New chat in a worktree**                         | **A chat working in its worktree**                    |
-| ![Worktree chats](media/screenshots/sessions.png)  | ![Worktree chip](media/screenshots/worktree.png)      |
+| Subagents                                                         | Background tasks                                      |
+| ----------------------------------------------------------------- | ----------------------------------------------------- |
+| ![Subagent cards](media/screenshots/subagents.png)                | ![Background tasks](media/screenshots/background.png) |
+| **New chat in a worktree**                                        | **A chat working in its worktree**                    |
+| ![Worktree chats](media/screenshots/sessions.png)                 | ![Worktree chip](media/screenshots/worktree.png)      |
+| **Scheduled prompts**                                             | **Schedule from the send menu**                       |
+| ![Scheduled prompts](media/screenshots/schedules.png)             | ![Schedule form](media/screenshots/schedule-form.png) |
+| **The agent schedules it itself**                                 |                                                       |
+| ![Agent schedules a prompt](media/screenshots/schedule-agent.png) |                                                       |
 
 ### Steer it while it works
 
@@ -198,6 +212,7 @@ Most people need none of these.
 | `opencodeChat.password`                 | _(empty)_  | Fixed server password for your own server (beats the stored one; a detected service always uses its own) – prefer the **Set server password** command (stored encrypted) |
 | `opencodeChat.followUpSuggestions`      | `true`     | Suggest a next prompt after the final answer (composer placeholder, **Tab** fills it in as a draft)                                                                      |
 | `opencodeChat.followUpSuggestionsModel` | _(empty)_  | Model for the suggestion as `providerID/modelID`; empty = the session's model                                                                                            |
+| `opencodeChat.scheduleNotifications`    | `true`     | Notify when a scheduled prompt or command has run (failures always; quiet for a prompt whose chat is open)                                                               |
 
 **Own server?** Start it yourself with `OPENCODE_SERVER_PASSWORD=… opencode serve --port 4096`
 and enter the same password via **OpenCode Chat: Set server password**.
@@ -209,7 +224,7 @@ and enter the same password via **OpenCode Chat: Set server password**.
 queue a message while the agent works (right-click Send for all options) ·
 `Esc` stop the answer. Unsent text is kept per chat, also across reloads.
 Everything else is in the Command Palette under **OpenCode Chat:** – open in
-editor, find in chat, background tasks, check setup, start / restart / stop
+editor, find in chat, background tasks, scheduled prompts, check setup, start / restart / stop
 server, set password, set server address, rebuild connection, print
 diagnostics, manage skills, manage MCP servers.
 

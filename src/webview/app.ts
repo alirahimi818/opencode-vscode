@@ -29,6 +29,7 @@ import type {
   SubagentResult,
   CompactionView,
   SessionTotals,
+  AutomationCallView,
   QuestionItem,
   TodoItem,
   WebviewToExtension,
@@ -63,6 +64,7 @@ type SlashEntry =
   | { kind: "manageSkills"; name: string };
 import { isExtensionMessage } from "../protocol";
 import { CatalogModal } from "./catalogModal";
+import { AutomationModal, describeTrigger } from "./automationModal";
 import { markdownToPlainText } from "./plainText";
 import { usageFor } from "../usage";
 import { PERMISSION_MODES, type PermissionMode } from "../chat/permissionMode";
@@ -283,6 +285,10 @@ export class ChatApp {
   /** Status of the subagents (child session → status) from the extension. */
   private subagentStatus: Record<string, SubagentStatus> = {};
   private catalog: CatalogModal | null = null;
+  /** Scheduled prompts (modal + header badge). */
+  private automations: AutomationModal | null = null;
+  private automationBtn!: HTMLButtonElement;
+  private automationBadge!: HTMLElement;
   private headerStatus!: HTMLElement;
   private headerTitle!: HTMLElement;
   private modelPill!: HTMLButtonElement;
@@ -438,6 +444,16 @@ export class ChatApp {
     this.root = root;
     this.buildDom();
     this.catalog = new CatalogModal(root, this.locale, (m) => this.post(m));
+    this.automations = new AutomationModal(
+      root,
+      this.locale,
+      (m) => this.post(m),
+      () => this.state.activeSessionID,
+      () => this.renderAutomationBadge(),
+      (text) => this.insertIntoComposer(text)
+    );
+    // The badge stays fresh without a timer here: the extension looks for
+    // scheduled runs every minute and sends the list to every view.
     this.outsidePointer = (e: MouseEvent) => this.onOutsidePointer(e);
     document.addEventListener("mousedown", this.outsidePointer, true);
     this.installErrorBridge();
@@ -465,6 +481,7 @@ export class ChatApp {
 
   dispose(): void {
     this.disposed = true;
+    this.automations?.close();
     if (this.outsidePointer) {
       document.removeEventListener("mousedown", this.outsidePointer, true);
       this.outsidePointer = null;
@@ -517,6 +534,14 @@ export class ChatApp {
       this.searchBar.hidden ? this.openSearch() : this.closeSearch()
     );
     this.searchToggle.setAttribute("aria-expanded", "false");
+    // Scheduled prompts: clock with a count of this chat's active schedules.
+    this.automationBtn = iconButton("clock", t(this.locale, "autoHeaderButton"), () =>
+      this.automations?.open()
+    );
+    this.automationBtn.classList.add("auto-btn");
+    this.automationBadge = el("span", "auto-badge");
+    this.automationBadge.hidden = true;
+    this.automationBtn.appendChild(this.automationBadge);
     this.buildSettingsMenu();
     header.append(
       this.sessionsToggle,
@@ -524,6 +549,7 @@ export class ChatApp {
       this.headerTitle,
       this.searchToggle,
       this.changesToggle,
+      this.automationBtn,
       newBtn,
       this.worktreeNewBtn,
       editorBtn,
@@ -1063,6 +1089,28 @@ export class ChatApp {
       row.addEventListener("click", () => this.send(delivery));
       menu.appendChild(row);
     }
+    // Schedule the composer text instead of sending it now.
+    const schedule = el("button", "settings-item send-menu-item");
+    schedule.type = "button";
+    schedule.setAttribute("role", "menuitem");
+    schedule.dataset.delivery = "schedule";
+    schedule.appendChild(icon("clock", 14));
+    const scheduleText = el("span", "settings-item-text");
+    scheduleText.append(
+      el("span", "settings-item-label", t(this.locale, "sendSchedule")),
+      el("span", "settings-item-desc", t(this.locale, "sendScheduleDesc"))
+    );
+    schedule.appendChild(scheduleText);
+    schedule.addEventListener("click", () => {
+      this.closeSendMenu();
+      this.automations?.open("create", this.input.value, () => {
+        // Scheduled instead of sent: the composer is consumed.
+        this.input.value = "";
+        this.scheduleDraftSave();
+        this.autogrow();
+      });
+    });
+    menu.appendChild(schedule);
     menu.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -1082,7 +1130,11 @@ export class ChatApp {
     const empty = this.input.value.trim().length === 0 && this.state.attachments.length === 0;
     for (const row of Array.from(this.sendMenu.querySelectorAll<HTMLButtonElement>("button"))) {
       // Without text there is nothing to send; "Stop and send" only while a response is running.
-      row.disabled = empty || (row.dataset.delivery === "interrupt" && !this.state.busy);
+      row.disabled =
+        empty ||
+        (row.dataset.delivery === "interrupt" && !this.state.busy) ||
+        // A schedule carries text only (no attachments).
+        (row.dataset.delivery === "schedule" && this.input.value.trim().length === 0);
     }
     this.sendMenu.hidden = false;
     this.sendMenu.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
@@ -2602,6 +2654,9 @@ export class ChatApp {
     if (!isExtensionMessage(raw)) return;
     switch (raw.type) {
       case "connection":
+        if (raw.status === "connected" && this.state.status !== "connected") {
+          this.post({ type: "listAutomations" });
+        }
         this.state.status = raw.status;
         this.state.statusDetail = raw.detail;
         this.renderHeaderStatus();
@@ -2668,6 +2723,7 @@ export class ChatApp {
           this.requestChanges();
           // The suggestion belongs to the chat it was generated in.
           this.setSuggestion(null);
+          this.renderAutomationBadge();
         }
         this.state.activeSessionID = raw.sessionID === "" ? null : raw.sessionID;
         // Every chat has its own draft (also after reload/restart).
@@ -2735,6 +2791,15 @@ export class ChatApp {
       case "worktreeDirty":
         this.dirtyWorktree = raw.directory;
         this.renderSessionList();
+        break;
+      case "automations":
+        this.automations?.setData(raw.items, raw.agents, raw.error, raw.serverLifetime);
+        break;
+      case "automationCreated":
+        this.automations?.setCreated(raw.ok, raw.error);
+        break;
+      case "openAutomations":
+        this.automations?.open();
         break;
       case "openWorktreeModal": {
         // Command: open the worktree modal, name selected.
@@ -2994,6 +3059,20 @@ export class ChatApp {
    * Hover tooltips: context (one row per value + compact) and usage
    * (tokens, cost, context).
    */
+  /** Header clock: count of this chat's active schedules (dot: only elsewhere in the project). */
+  private renderAutomationBadge(): void {
+    const badge = this.automationBadge;
+    if (!badge || !this.automations) return;
+    const active = this.automations.all.filter((a) => a.status === "active");
+    const sid = this.state.activeSessionID;
+    const here = sid ? active.filter((a) => a.sessionID === sid).length : 0;
+    badge.hidden = active.length === 0;
+    badge.classList.toggle("dot", here === 0);
+    badge.textContent = here > 0 ? String(here) : "";
+    const label = t(this.locale, "autoHeaderButton");
+    this.automationBtn.title = here > 0 ? `${label} (${here})` : label;
+  }
+
   private renderUsage(): void {
     const usage =
       this.state.activeSessionID !== null
@@ -3795,6 +3874,19 @@ export class ChatApp {
     }
   }
 
+  /** Appends text to the composer (blank line between), e.g. a command's output. */
+  private insertIntoComposer(text: string): void {
+    const cur = this.input.value.replace(/\s+$/, "");
+    this.input.value = cur ? `${cur}\n\n${text}` : text;
+    this.historyIndex = -1;
+    this.renderSuggestionPlaceholder();
+    this.scheduleDraftSave();
+    this.autogrow();
+    this.updateComposerDirection();
+    this.input.focus();
+    this.input.setSelectionRange(this.input.value.length, this.input.value.length);
+  }
+
   private fillMessageEl(
     wrap: HTMLElement,
     msg: ChatMessageView,
@@ -3837,6 +3929,36 @@ export class ChatApp {
       });
       cancel.classList.add("msg-queued-cancel");
       meta.appendChild(cancel);
+    }
+    // Sent by a scheduled prompt (server run or "Run now").
+    if (msg.role === "user" && msg.scheduled) {
+      const sch = msg.scheduled;
+      const badge = el("span", "msg-scheduled");
+      const extra =
+        sch.manual === true
+          ? t(this.locale, "scheduledManual")
+          : sch.run !== undefined
+            ? t(this.locale, "scheduledRun", { n: sch.run })
+            : "";
+      const label = el(
+        "span",
+        "msg-scheduled-name",
+        `${t(this.locale, "scheduledBadge")} · ${sch.name}`
+      );
+      label.dir = "auto";
+      badge.append(icon("clock", 11), label);
+      if (sch.late) badge.classList.add("late");
+      const parts = [sch.name, extra, sch.late ? t(this.locale, "scheduledLate") : ""];
+      badge.title = parts.filter((x) => x).join(" · ");
+      badge.addEventListener("click", () => this.automations?.open());
+      badge.addEventListener("keydown", (e) => {
+        if (e.key !== "Enter" && e.key !== " ") return;
+        e.preventDefault();
+        this.automations?.open();
+      });
+      badge.setAttribute("role", "button");
+      badge.tabIndex = 0;
+      meta.appendChild(badge);
     }
     if (msg.role === "assistant" && msg.model) meta.appendChild(el("span", "msg-model", msg.model));
     if (msg.role === "assistant") {
@@ -4012,6 +4134,7 @@ export class ChatApp {
         if (part.subagent) return this.buildSubagentCard(part);
         if (part.todos) return this.buildTodoPart(part.todos);
         if (part.questions) return this.buildQuestionPart(part, part.questions);
+        if (part.automation) return this.buildAutomationCall(part, part.automation);
         return this.buildToolPart(part);
       case "shell":
         return this.buildShellPart(part);
@@ -4374,6 +4497,105 @@ export class ChatApp {
       box.appendChild(block);
     }
     return box;
+  }
+
+  /**
+   * The agent's automation tools: `create` as a card (name, schedule, what
+   * runs, status), pause/resume/delete as a compact row – both with
+   * "Manage", which opens the scheduled-prompts modal.
+   */
+  private buildAutomationCall(part: ChatPart, call: AutomationCallView): HTMLElement {
+    const L = this.locale;
+    const status = part.toolStatus ?? "running";
+    const manage = el("button", "cm-btn cm-btn-small auto-call-manage", t(L, "autoCallManage"));
+    manage.type = "button";
+    manage.addEventListener("click", () => this.automations?.open());
+    if (call.op !== "create") {
+      const row = el("div", "auto-call-row " + status);
+      row.appendChild(
+        status === "running"
+          ? spinner()
+          : icon(call.op === "pause" ? "pause" : call.op === "resume" ? "play" : "trash", 13)
+      );
+      const key =
+        status === "failed"
+          ? "autoCallFailedOp"
+          : call.op === "pause"
+            ? "autoCallPaused"
+            : call.op === "resume"
+              ? "autoCallResumed"
+              : "autoCallDeleted";
+      row.appendChild(el("span", "auto-call-text", t(L, key)));
+      if (call.id) row.appendChild(el("code", "auto-call-id", call.id));
+      row.appendChild(manage);
+      if (part.toolError) row.title = part.toolError;
+      return row;
+    }
+    const card = el("div", "auto-call " + status);
+    const head = el("div", "auto-call-head");
+    head.append(icon("clock", 13), el("span", "auto-call-title", t(L, "autoCallTitle")));
+    const badge = el("span", "auto-call-status");
+    if (status === "running") badge.appendChild(spinner());
+    else badge.appendChild(icon(status === "success" ? "check" : "alert", 12));
+    badge.appendChild(
+      el(
+        "span",
+        undefined,
+        t(
+          L,
+          status === "running"
+            ? "autoCreating"
+            : status === "success"
+              ? "autoCallScheduled"
+              : "autoCallFailed"
+        )
+      )
+    );
+    head.append(badge, manage);
+    card.appendChild(head);
+    if (call.name) {
+      const name = el("div", "auto-call-name", call.name);
+      name.dir = "auto";
+      card.appendChild(name);
+    }
+    if (call.trigger) {
+      const when = el("div", "auto-when");
+      const text = el("span", undefined, describeTrigger(call.trigger, L));
+      text.dir = "auto";
+      when.append(icon("clock", 12), text);
+      if (call.expires && call.trigger.type !== "at") {
+        const ends = el("span", "auto-tz", `${t(L, "autoExpires")} ${call.expires}`);
+        ends.dir = "auto";
+        when.appendChild(ends);
+      }
+      card.appendChild(when);
+    }
+    const act = call.action;
+    if (act) {
+      const what = el("div", "auto-what " + act.type);
+      if (act.type === "prompt") {
+        if (act.subagent) {
+          const to = el("span", "auto-to");
+          to.append(icon("agents", 11), el("span", undefined, act.subagent));
+          what.appendChild(to);
+        }
+        const p = el("div", "auto-prompt", act.prompt);
+        p.dir = "auto";
+        what.appendChild(p);
+      } else if (act.type === "shell") {
+        const cmd = el("code", "auto-cmd", act.command);
+        cmd.dir = "ltr";
+        what.append(icon("terminal", 12), cmd);
+      } else {
+        what.append(icon("tool", 12), el("span", "auto-code", t(L, "autoCodeAction")));
+        what.title = act.code;
+      }
+      card.appendChild(what);
+    }
+    if (status === "failed" && part.toolError) {
+      card.appendChild(el("div", "auto-call-error", part.toolError));
+    }
+    return card;
   }
 
   private buildTodoPart(todos: TodoItem[]): HTMLElement {

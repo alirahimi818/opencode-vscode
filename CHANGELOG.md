@@ -4,6 +4,64 @@ All notable changes to this project are documented in this file. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.8.0] – 2026-12-09
+
+### Added
+
+- **Scheduled prompts.** Let the agent work later or on a schedule,
+  built on OpenCode's experimental automations (server 2.4.x):
+  - **Modal behind the clock in the header** (also
+    `OpenCode Chat: Scheduled Prompts`): every schedule of the project
+    with its status, a readable schedule ("Weekdays at 09:00", "Every
+    2 hours", "Once · Tue 5 Jan, 09:30"), the prompt or command, next
+    and last run with its outcome, the run count, the end date and the
+    last output. Pause, resume, delete (with a second confirming press)
+    and open the chat a schedule belongs to. Filter "This chat" /
+    "Project".
+  - **Run now:** a prompt goes to its chat the way a scheduled run
+    sends it (to a subagent as an agent mention), a shell command runs
+    in the chat's folder with its output in the chat; the view switches
+    to that chat.
+  - **Edit:** the form opens with the schedule's values; saving
+    replaces it (the server cannot change one), in the same chat,
+    paused if it was paused, with the old end kept if wanted. The run
+    count starts again.
+  - **Last output → message:** a command's output goes into the
+    composer as a code block, to hand it to the agent ("fix this").
+  - **Form:** a prompt (to this chat or to a subagent) or a shell
+    command; once (date and time, quick picks), repeating (every N
+    minutes/hours/days) or cron (presets for weekdays, daily, hourly,
+    Mondays); optional end after 1/7/30 days; a time zone for one-shots
+    and cron (the computer's by default). A live summary shows when and
+    where it runs; server errors appear in the form. Prompts that run
+    every 15 minutes or more often get a warning (every run is a model
+    call: cost, rate limits). A note says that triggers on events (e.g.
+    of an MCP server) can only be set up by the agent.
+  - **Schedule…** in the send menu schedules the composer text.
+  - **When the agent schedules something itself** (its
+    `automation_create` tool), the chat shows a card with the name,
+    when it runs, how long, and the prompt or command, plus a button
+    to open the list; pausing, resuming and deleting by the agent show
+    as a short row. The header and the list update right away.
+  - **Notifications:** the extension looks for runs every minute and
+    tells when one happened – with "Open chat" for a prompt, "Show
+    output" for a command; quiet for a prompt whose chat is open here,
+    failures always; a run that came late says so. Setting
+    `opencodeChat.scheduleNotifications` (on by default).
+  - **Badge on scheduled messages:** a message a schedule sent shows
+    "Scheduled · name" (run number in the tooltip, yellow when it ran
+    late); a click opens the list.
+  - **Server started by VS Code:** the list and the form say that it
+    stops with the window and that anything due meanwhile runs late at
+    the next start.
+  - The header clock counts this chat's active schedules (a dot when
+    only other chats of the project have some).
+  - Every schedule belongs to a chat (server rule); scheduling in an
+    empty chat creates one, named after the schedule.
+  - The list refreshes while the modal is open (the server sends no
+    automation events) and is narrowed to the workspace's project (the
+    server's directory filter does not filter).
+
 ## [1.7.2] – 2026-12-09
 
 ### Changed

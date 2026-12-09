@@ -17,6 +17,8 @@ import type {
 } from "@opencode-ai/sdk/v2/types";
 import type {
   AgentView,
+  AutomationDraft,
+  AutomationView,
   JobView,
   RevertFile,
   RevertView,
@@ -34,6 +36,8 @@ import { isPathInside } from "./paths";
 import { t, type Locale } from "../i18n";
 import { buildAuthHeader, payloadOf } from "../server/client";
 import { toFormFieldInfos, toJobView, toQuestionInfos } from "./chatEvent";
+import { automationPayload, toAutomationView, toAutomationViews } from "./automations";
+import type { WirePromptInput } from "./context";
 import { ChatServerError, classifyError } from "../server/errors";
 
 /** Admitted-input response of the prompt endpoint (flat `{ data }` body). */
@@ -575,7 +579,10 @@ export class SessionService {
    * server answers `InvalidRequestError "Missing key at ["text"]"` – hence a
    * direct POST instead of `api.session.prompt`.
    */
-  async sendPrompt(sessionID: string, input: PromptInput): Promise<AdmittedPrompt> {
+  async sendPrompt(
+    sessionID: string,
+    input: PromptInput | WirePromptInput
+  ): Promise<AdmittedPrompt> {
     const res = await this.call((signal) =>
       this.postJson(`/api/session/${encodeURIComponent(sessionID)}/prompt`, input, signal)
     );
@@ -970,6 +977,62 @@ export class SessionService {
     const e = res.error;
     if (isRecord(e) && isRecord(e.data) && e.data.forceRequired === true) return "dirty";
     throw worktreeError(res, this.baseUrl, this.locale);
+  }
+
+  // ---- Scheduled prompts (`/api/experimental/automation`, live verified 2.4.3) ----
+
+  /** All automations of the server (its `directory` filter does not filter). */
+  async listAutomations(): Promise<AutomationView[]> {
+    const res = await this.call((signal) =>
+      this.request("GET", "/api/experimental/automation", undefined, signal)
+    );
+    this.assertOk(res);
+    return toAutomationViews(res.data);
+  }
+
+  /** Creates a scheduled prompt in a session (server 400 → ChatServerError with its message). */
+  async createAutomation(sessionID: string, draft: AutomationDraft): Promise<AutomationView> {
+    const res = await this.call((signal) =>
+      this.request(
+        "POST",
+        "/api/experimental/automation",
+        automationPayload(sessionID, draft),
+        signal
+      )
+    );
+    this.assertOk(res);
+    const view = toAutomationView(isRecord(res.data) ? res.data.data : undefined);
+    if (!view) throw new ChatServerError("unknown", t(this.locale, "errUnknownServer"));
+    return view;
+  }
+
+  /** Pause, resume or delete an automation. */
+  async automationAction(id: string, op: "pause" | "resume" | "delete"): Promise<void> {
+    const path = `/api/experimental/automation/${encodeURIComponent(id)}`;
+    const res = await this.call((signal) =>
+      op === "delete"
+        ? this.request("DELETE", path, undefined, signal)
+        : this.request("POST", `${path}/${op}`, undefined, signal)
+    );
+    this.ensureNoError(res);
+  }
+
+  /**
+   * Runs one shell command in the session's folder (`POST
+   * /api/session/{id}/shell { command }` → 204, live verified 2.4.3). The
+   * output arrives in the chat as a shell message (`session.shell.*`).
+   * Not in SDK 1.19.6.
+   */
+  async runShell(sessionID: string, command: string): Promise<void> {
+    const res = await this.call((signal) =>
+      this.request(
+        "POST",
+        `/api/session/${encodeURIComponent(sessionID)}/shell`,
+        { command },
+        signal
+      )
+    );
+    this.ensureNoError(res);
   }
 
   // ---- Git (`/api/vcs`, live verified 2.4.3) ----

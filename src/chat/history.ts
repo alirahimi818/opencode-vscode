@@ -21,6 +21,7 @@ import {
   todosOf,
   withAnswers
 } from "./agentParts";
+import { automationCallOf, scheduledField } from "./automations";
 
 export function messagesToViews(
   sessionID: string,
@@ -37,7 +38,8 @@ export function messagesToViews(
           role: "user",
           timestamp: m.time.created,
           text: m.text,
-          attachments: filesToAttachments(m.files, locale)
+          attachments: filesToAttachments(m.files, locale),
+          ...scheduledField((m as { metadata?: unknown }).metadata)
         });
         break;
       }
@@ -145,6 +147,8 @@ function toolToView(part: SessionMessageAssistantTool, locale: Locale = "de"): C
   }
   const todos = todosOf(part.name, input);
   if (todos) base.todos = todos;
+  const automation = automationCallOf(part.name, input);
+  if (automation) base.automation = automation;
   const questions = questionsOf(part.name, input);
   if (questions) {
     const metadata = (part.state as { metadata?: unknown }).metadata;
