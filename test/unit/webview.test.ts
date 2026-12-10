@@ -4154,7 +4154,7 @@ it("paragraph direction: content blocks get dir=auto (Persian aligns right, UI s
   expect(app.querySelector(".tool-sum-text")?.getAttribute("dir")).toBe("auto");
 });
 
-it("code detection: bare code runs become code blocks; inline code gets an inline copy button", async () => {
+it("code blocks follow the Markdown standard: fenced code becomes a code block; bare code and inline spans stay in the text", async () => {
   vi.resetModules();
   document.documentElement.setAttribute("dir", "ltr");
   document.documentElement.setAttribute("data-locale", "en");
@@ -4183,7 +4183,7 @@ it("code detection: bare code runs become code blocks; inline code gets an inlin
               {
                 id: "p1",
                 kind: "text",
-                text: 'Use this:\ndef add(a, b):\n    return a + b\n\nor set the `dir="auto"` attribute.'
+                text: 'Use this:\n```python\ndef add(a, b):\n    return a + b\n```\n\nBare lines stay prose: def add(a, b) returns a + b.\nor set the `dir="auto"` attribute.'
               }
             ]
           }
@@ -4195,7 +4195,7 @@ it("code detection: bare code runs become code blocks; inline code gets an inlin
 
   const app = document.querySelector(".chat-app")!;
   const blocks = Array.from(app.querySelectorAll(".codeblock"));
-  // Only the bare Python run becomes a code block …
+  // Only the fenced Python block becomes a code block …
   expect(blocks.length).toBe(1);
   const python = blocks[0]!;
   expect(python.querySelector(".codeblock-lang")?.textContent).toBe("python");
@@ -4213,8 +4213,10 @@ it("code detection: bare code runs become code blocks; inline code gets an inlin
   posts.length = 0;
   inline.querySelector<HTMLButtonElement>(".icon-btn")!.click();
   expect(posts).toEqual([{ type: "copyText", text: 'dir="auto"' }]);
-  // The surrounding prose stays plain text.
+  // The surrounding prose stays plain text – bare code-like lines are not
+  // promoted to a block.
   expect(app.querySelector(".md")?.textContent).toContain("Use this:");
+  expect(app.querySelector(".md")?.textContent).toContain("Bare lines stay prose:");
   expect(app.querySelector(".md")?.textContent).toContain('or set the dir="auto" attribute.');
 });
 

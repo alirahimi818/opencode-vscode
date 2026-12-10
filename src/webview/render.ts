@@ -24,7 +24,6 @@ import sql from "highlight.js/lib/languages/sql";
 import typescript from "highlight.js/lib/languages/typescript";
 import xml from "highlight.js/lib/languages/xml";
 import yaml from "highlight.js/lib/languages/yaml";
-import { autoFenceCode } from "./codeFence";
 import type { WebviewToExtension } from "../protocol";
 import { intlTag, t, type Locale } from "../i18n";
 
@@ -260,9 +259,12 @@ export function icon(name: IconName, size = 16): SVGElement {
 
 /** Produces sanitized HTML from Markdown source. */
 export function renderMarkdown(text: string): string {
-  // autoFenceCode fences bare code runs, so multi-line code sent without
-  // backticks becomes a real code block (header + copy button).
-  const html = md.parse(autoFenceCode(text), { async: false }) as string;
+  // No pre-processing: a code block is exactly what the Markdown standard
+  // defines (a fenced or 4-space-indented block in the agent's reply). The
+  // parser decides, so prose – in any language – is never reflowed into a
+  // code block, and real blocks (including code with non-Latin comments)
+  // render and highlight as usual.
+  const html = md.parse(text, { async: false }) as string;
   return DOMPurify.sanitize(html);
 }
 

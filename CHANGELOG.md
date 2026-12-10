@@ -4,6 +4,30 @@ All notable changes to this project are documented in this file. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.8.1] – 2026-12-10
+
+### Removed
+
+- **Automatic detection of bare (unfenced) code runs** (1.5.0). The
+  heuristic that promoted bare lines to code blocks was a non-standard
+  way of "detecting code": a sentence that merely contained a code-like
+  token (an arrow, a `"key":` pair, a line starting with `git`/`class`
+  …) became a whole-line code block – in Persian chat replies whole
+  sentences were rendered as code. There is no reliable standard
+  detector for unfenced text (highlight.js auto-detection was verified
+  and mislabels short snippets in both directions), so the feature is
+  removed.
+
+### Fixed
+
+- **Code blocks now follow the Markdown standard.** What renders as a
+  code block is exactly what the agent's Markdown defines: fenced
+  blocks (``` / ~~~) and 4-space-indented blocks, parsed by marked
+  (CommonMark + GFM). Prose with embedded `inline code` is never
+  reflowed into a block anymore, while real code blocks – including
+  code with non-Latin (e.g. Persian) comments – render and highlight as
+  before.
+
 ## [1.8.0] – 2026-12-09
 
 ### Added
