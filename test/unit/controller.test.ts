@@ -1683,6 +1683,35 @@ describe("ChatController: Permission Modes", () => {
     expect(confirm).not.toHaveBeenCalled();
   });
 
+  it("last explicitly chosen mode is persisted to workspace state", async () => {
+    const h = makeHarness();
+    const c = makeController(h);
+    const wv = await sendInConnected(c);
+    wv.send({ type: "setPermissionMode", mode: "auto" });
+    await settle();
+    expect(h.memento.map.get("opencodeChat.lastPermissionMode")).toBe("auto");
+  });
+
+  it("empty chat defaults to the last explicitly chosen mode", async () => {
+    const h = makeHarness();
+    const c = makeController(h);
+    const wv = await sendInConnected(c);
+    wv.send({ type: "setPermissionMode", mode: "auto" });
+    await settle();
+    await c.controller.openSession(null, wv.wv);
+    const cs = wv.last("chatState");
+    expect(cs && cs.type === "chatState" ? cs.permissionMode : undefined).toBe("auto");
+  });
+
+  it("new session inherits the persisted last mode (controller restart)", async () => {
+    const h = makeHarness();
+    h.memento.map.set("opencodeChat.lastPermissionMode", "bypass");
+    const c = makeController(h);
+    const wv = await sendInConnected(c);
+    const cs = wv.last("chatState");
+    expect(cs && cs.type === "chatState" ? cs.permissionMode : undefined).toBe("bypass");
+  });
+
   it("mode auto approves file permissions automatically (reply once)", async () => {
     const h = makeHarness();
     const c = makeController(h);

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  isPermissionMode,
   PERMISSION_MODES,
   sessionRulesFor,
   shouldAutoApprove,
@@ -35,6 +36,13 @@ describe("permissionMode", () => {
   it("covers all defined modes (truth table without gaps)", () => {
     const modes: PermissionMode[] = ["ask", "auto", "bypass"];
     for (const m of modes) expect(PERMISSION_MODES).toContain(m);
+  });
+
+  it("isPermissionMode accepts exactly the three modes", () => {
+    for (const m of ["ask", "auto", "bypass"]) expect(isPermissionMode(m)).toBe(true);
+    for (const bad of ["yolo", "ask ", "", null, undefined, 1, ["ask"]]) {
+      expect(isPermissionMode(bad)).toBe(false);
+    }
   });
 });
 

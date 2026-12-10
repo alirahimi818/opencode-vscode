@@ -24,6 +24,11 @@ export type PermissionMode = "ask" | "auto" | "bypass";
 /** Order of the modes in the menu (pill label = short form). */
 export const PERMISSION_MODES: readonly PermissionMode[] = ["ask", "auto", "bypass"];
 
+/** Type guard for stored or untrusted mode values (e.g. from workspace state). */
+export function isPermissionMode(value: unknown): value is PermissionMode {
+  return value === "ask" || value === "auto" || value === "bypass";
+}
+
 /** v2 groups file changes under "edit"; v1 events send the individual names. */
 const FILE_ACTIONS: ReadonlySet<string> = new Set(["edit", "write", "patch"]);
 

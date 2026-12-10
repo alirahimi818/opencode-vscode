@@ -4,6 +4,18 @@ All notable changes to this project are documented in this file. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.8.2] – 2026-12-10
+
+### Added
+
+- **The permission mode (Ask/Auto/Bypass) now remembers the last
+  explicit choice.** Previously every new chat started on "Ask" again:
+  the mode was stored per session only. The mode you last picked – in
+  any chat – becomes the default for all new sessions and is persisted
+  per workspace, so it also survives window and extension-host
+  restarts. Selecting "Ask" again in any chat resets the default. The
+  bypass confirmation still applies to explicit switches.
+
 ## [1.8.1] – 2026-12-10
 
 ### Removed

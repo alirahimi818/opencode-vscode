@@ -48,7 +48,7 @@ import type {
 import { isWebviewMessage } from "./protocol";
 import type { ServerConfig } from "./config";
 import type { PermissionMode } from "./chat/permissionMode";
-import { sessionRulesFor, shouldAutoApprove } from "./chat/permissionMode";
+import { isPermissionMode, sessionRulesFor, shouldAutoApprove } from "./chat/permissionMode";
 import type { ChatEvent } from "./chat/chatEvent";
 import type { ChatSessionState } from "./chat/chatState";
 import { createChatSessionState, messagesOf, reduceChatEvent } from "./chat/chatState";
@@ -262,6 +262,7 @@ const CATALOG_REFRESH_DELAY_MS = 500;
 // waiting on an invisible request; after this delay, actively ask the server.
 const STUCK_CHECK_DELAY_MS = 15000;
 const SELECTED_MODEL_KEY = "opencodeChat.selectedModel";
+const LAST_MODE_KEY = "opencodeChat.lastPermissionMode";
 const ACTIVE_SESSION_KEY = "opencodeChat.activeSession";
 /** How many finished background jobs the list still shows. */
 const MAX_FINISHED_JOBS = 30;
@@ -466,11 +467,17 @@ export class ChatController {
   private readonly changes = new Map<string, SessionFileDiff[]>();
   private selectedModel: ModelRef | null = null;
   /**
-   * Permission mode per session (default "ask"). Extension-side; survives
-   * webview reloads via the chatState snapshot, falls back to "ask" on
-   * extension host restart.
+   * Permission mode per session (default: the last explicitly chosen mode).
+   * Extension-side; survives webview reloads via the chatState snapshot,
+   * falls back to the persisted last choice on extension host restart.
    */
   private readonly permissionModes = new Map<string, PermissionMode>();
+  /**
+   * Last permission mode the user explicitly selected; becomes the default
+   * for new sessions instead of the built-in "ask" (persisted in workspace
+   * state under LAST_MODE_KEY).
+   */
+  private lastSetMode: PermissionMode | undefined;
   /**
    * Agent before entering plan mode (per session), restored when leaving
    * plan (choosing Ask/Auto/Bypass); without an entry (e.g. plan entered
@@ -588,6 +595,8 @@ export class ChatController {
     if (typeof this.automationPollTimer.unref === "function") this.automationPollTimer.unref();
     const stored = this.state.get<unknown>(SELECTED_MODEL_KEY);
     this.selectedModel = isModelRefValue(stored) ? stored : null;
+    const storedMode = this.state.get<unknown>(LAST_MODE_KEY);
+    if (isPermissionMode(storedMode)) this.lastSetMode = storedMode;
     const storedSession = this.state.get<string>(ACTIVE_SESSION_KEY);
     this.activeSessionID =
       typeof storedSession === "string" && storedSession.length > 0 ? storedSession : null;
@@ -1013,12 +1022,13 @@ export class ChatController {
   }
 
   /**
-   * Session's permission mode; "ask" by default.
+   * Session's permission mode; defaults to the last mode the user
+   * explicitly chose (built-in fallback: "ask").
    * Empty chat: the target webview's remembered mode choice.
    */
   private modeFor(sessionID: string | null, target?: WebviewLike): PermissionMode {
-    if (sessionID) return this.permissionModes.get(sessionID) ?? "ask";
-    return (target ? this.pendingModes.get(target) : undefined) ?? "ask";
+    if (sessionID) return this.permissionModes.get(sessionID) ?? this.lastSetMode ?? "ask";
+    return (target ? this.pendingModes.get(target) : undefined) ?? this.lastSetMode ?? "ask";
   }
 
   /**
@@ -4040,6 +4050,8 @@ export class ChatController {
       const hadPlan = this.pendingPlanWebviews.delete(target);
       if (!hadPlan && this.pendingModes.get(target) === mode) return;
       this.pendingModes.set(target, mode);
+      this.lastSetMode = mode;
+      void this.state.update(LAST_MODE_KEY, mode);
       this.postTo(target, this.chatStateFor(null, target));
       this.logLine(`Permission mode chosen for the next session: ${mode}`);
       return;
@@ -4052,6 +4064,8 @@ export class ChatController {
     const prev = this.modeFor(id);
     if (prev === mode) return;
     this.permissionModes.set(id, mode);
+    this.lastSetMode = mode;
+    void this.state.update(LAST_MODE_KEY, mode);
     this.logLine(`Permission mode for ${id}: ${prev} -> ${mode}`);
     void this.applySessionRules(id);
     // Running subagents follow their main chat's mode.
